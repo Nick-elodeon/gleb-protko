@@ -85,9 +85,9 @@ describe("server build: the main video", () => {
     expect(mainSegments([{ clip: 0, start: 1, end: 5 }, { clip: 2, start: 0, end: 3 }], 0)).toEqual([{ clip: 0, start: 1, end: 5 }]);
     expect(mainClipRule(0, 4)).toMatch(/ОСНОВНОЕ.*только подсъёмы/su);
   });
-  it("b-roll is not read for speech (no pcm → no recognition); the main one goes to the server engines, not the browser", () => {
+  it("a clip's sound is read only when it is listened to (owner 13.12: every clip within the build's limit); the engines are the server's, not the browser's", () => {
     const src = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
-    expect(src).toContain("if (info.hasAudio && !broll)");
+    expect(src).toContain("if (info.hasAudio && listens)");
     expect(src).toContain("recogniseMainOnServer(");
     const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
     expect(start).not.toMatch(/transcribeLocal|client\/asr/u);

@@ -2,15 +2,16 @@
  * «Новый ролик» → «Смонтировать» (server build): основное видео (с речью) + подсъёмы из пула (бот принимает до 2 ГБ) → черновик до 60 с.
  *   1. лимиты по данным пула ДО скачивания; основное скачивается целиком, подсъём — по одному (кадры → файл удаляется, позже только
  *      ради выбранного куска); кадры (≈ 24 на клип, 270×480) — всех клипов, люди в кадре ИИ видны (владелец 10.12); никогда — здоровье, дети, особые данные, удержание;
- *   2. речь — только основного видео, на нашем сервере (main-speech.ts: сохранённые слова → движки бренда; Polar — только whisper.cpp);
- *   3. ИИ (основная модель шлюза) по кадрам и расшифровке выбирает куски основного видео и подсъёмы поверх, 15–58 с;
+ *   2. речь — КАЖДОГО выбранного клипа (владелец 13.12, listen.ts): сохранённые слова → движки бренда (main-speech.ts), ≤ 10 мин нового
+ *      звука за сборку; клип с осмысленной речью «говорит», без речи — подсъём; человек может перевернуть роль одним нажатием;
+ *   3. ИИ (основная модель шлюза) по кадрам и расшифровкам выбирает куски ЛЮБЫХ говорящих клипов (одна история) и подсъёмы поверх, 15–58 с;
  *   4. ffmpeg режет куски, приводит к 1080×1920 30 к/с и склеивает; файл ложится в пул материалом этого бизнеса;
  *   5. проект «Видео» с титрами на языке титров, подсъёмами-слоями и музыкой — дальше автомонтаж графики в редакторе.
  * Дети, особые данные, удержание, классы здоровья — никогда. Листы кадров удаляются после вызова.
  * Задача долгая (минуты): маршрут запускает её в фоне (вкладку можно закрыть), страница опрашивает этап. Одна сборка на сервер за раз.
  */
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -52,6 +53,8 @@ import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 import { roughSignals } from "./intent";
 import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
+import { hearingLine, judgeSpeech, listenPlan, LISTEN, rememberHearing, resolveRoles, speakersRule, speakingSegments, unheard, type ClipRole, type Hearing, type HearReason } from "./listen";
+import { cachedSpeech } from "./speech-cache";
 
 export const FROM_MATERIALS = {
   /** a main video + up to 9 b-roll (owner 09.12: «основное + 7–8 подсъёмов») */
@@ -268,7 +271,12 @@ export type FromMaterialsInput = { business: Business; materialIds: string[]; la
    */
   plaques?: boolean;
   /** false: «без титров» — the captions stay hidden on the whole timeline */
-  captions?: boolean };
+  captions?: boolean;
+  /**
+   * Owner 13.12: the person's taps on the list (material id → «говорят» / «только картинка»); every other clip gets its role by listening
+   * (listen.ts). Not used with «не резать» / «Только титры» (the main video only talks there).
+   */
+  roles?: Record<string, ClipRole> };
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
@@ -285,6 +293,8 @@ export type FromMaterialsResult = {
   captionsOnly?: boolean;
   /** b-roll videos left out because their stored file is lost (one human line each; the summary carries them too) */
   lost?: string[];
+  /** what every clip was in this build (listened to: talks / b-roll, and why) */
+  roles?: Array<{ materialId: string; role: ClipRole; reason: HearReason; quote: string; overridden: boolean }>;
 };
 
 type PickedRow = { m: MaterialItem; a: typeof schema.assets.$inferSelect };
@@ -406,7 +416,11 @@ type Clip = { m: MaterialItem; name: string;
   /** a big original read directly (no proxy yet): only the needed parts are decoded (key frames, the chosen pieces) */
   big?: boolean; storageKey: string; assetId: string; bytes: number | null; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }>;
   /** the sound has something voice-like (VAD after the gain): decides «нет речи» vs «не распозналось» when no word comes back */
-  voiced?: boolean; motion?: MotionPoint[] };
+  voiced?: boolean; motion?: MotionPoint[];
+  /** how its words came (the journal): stored, this device, the engine */
+  heardVia?: string;
+  /** its recognition failed (a time limit, an engine error): «not heard», never «no speech» */
+  heardFailed?: boolean };
 
 const PICK_SCHEMA = {
   type: "object", additionalProperties: false, required: ["title", "summary", "genre", "segments", "broll"],
@@ -845,6 +859,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const wantPlaques = !captionsOnly && input.plaques !== false;
   // «не резать» always has a main video: the one named, else the first
   const main = input.mainId && ids[0] === input.mainId ? 0 : keepWhole ? 0 : null;
+  // owner 13.12: every clip is listened to and the ones that talk give spoken pieces (one story); «не резать» / «Только титры» keep the main only
+  const multi = main !== null && !keepWhole;
   log(`start: ${input.business}, ${ids.length} video(s), main ${main === null ? "—" : "clip 1"}, b-roll ${main === null ? 0 : ids.length - 1}, captions ${input.language}, speech ${input.speechLanguage ?? "auto"}${captionsOnly ? ", CAPTIONS ONLY (no director, no b-roll, no cuts)" : keepWhole ? ", KEEP WHOLE (no cuts)" : ""}`);
   if (!ids.length || ids.length > FROM_MATERIALS.maxClips) throw new HttpError(400, `Выберите от 1 до ${FROM_MATERIALS.maxClips} видео.`);
   // «Только титры»: no frame and no clip goes to the AI director (only the heard text to the text fix, as in the editor)
@@ -889,13 +905,28 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   }
   if (totalSec > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
   // the server plaques (one montage call + one fix pass, each up to 10 min) get their own time on top
-  ctl.ceiling?.(buildCeilingMs(main !== null ? (picked[0]?.a.durationSec ?? totalSec) : totalSec) + (wantPlaques ? PLAQUES_CEILING_MS : 0));
+  // every clip is listened to now: the ceiling grows with the sound recognised besides the main video (at most LISTEN.maxAudioSec)
+  const otherSec = multi ? Math.min(LISTEN.maxAudioSec, Math.max(0, totalSec - (picked[0]?.a.durationSec ?? 0))) : 0;
+  ctl.ceiling?.(buildCeilingMs(main !== null ? (picked[0]?.a.durationSec ?? totalSec) + otherSec : totalSec) + (wantPlaques ? PLAQUES_CEILING_MS : 0));
   // every chosen file is there (or fetched again from Telegram) BEFORE anything is downloaded: a lost main video stops here with a human
   // 410, a lost b-roll is left out with a note in the result (owner 12.12, never a raw «ffprobe … No such file»)
   onStage("prepare");
   const orig = await checkPickedOriginals(picked as PickedRow[], main, { recover: true, log });
   const lostNotes = orig.lost;
   if (lostNotes.length) { picked = orig.keep; log(`left out (file lost on the server): ${lostNotes.length}`); }
+  // which clips are listened to (owner 13.12): stored / cached / device words cost nothing; new sound up to LISTEN.maxAudioSec per build
+  const speechLang = input.speechLanguage ?? null;
+  const rowsNow = picked as PickedRow[];
+  const forced = rowsNow.map((r) => (multi ? input.roles?.[r.m.id] : undefined));
+  const storedOf = multi ? await storedSpeech(rowsNow.slice(1).map((r) => r.a.id), speechLang).catch(() => new Map<string, { words: LocalWord[]; language: string }>()) : new Map<string, { words: LocalWord[]; language: string }>();
+  const knownWords = (k: number) => k > 0 && (storedOf.has(rowsNow[k].a.id) || !!cachedSpeech(rowsNow[k].a.id, speechLang)?.words.length || !!input.deviceWords?.[rowsNow[k].m.id]?.length);
+  const plan = multi ? listenPlan(rowsNow.map((r, k) => ({ duration: r.a.durationSec ?? LISTEN.minClipSec, known: knownWords(k), force: forced[k] }))) : null;
+  const listenTotal = plan ? plan.listen.filter(Boolean).length : 0;
+  const listenMany = listenTotal > 1;
+  if (plan) {
+    for (const x of plan.skipped) if (x.why === "limit") log(`listening: clip ${x.clip + 1} (${(rowsNow[x.clip].a.durationSec ?? 0).toFixed(0)} s) not listened — over ${LISTEN.maxAudioSec / 60} min of new sound in this build → b-roll unless the person says it talks`);
+    log(`listening: ${listenTotal} of ${rowsNow.length} clip(s), ${plan.seconds} s of new sound to recognise (cap ${LISTEN.maxAudioSec} s)${storedOf.size ? `, ${storedOf.size} with stored words` : ""}`);
+  }
   await sweepStaleDirs().catch(() => undefined);
   // b-roll is downloaded one at a time and removed after use: the disk holds the main video + the largest b-roll + the output
   const biggest = Math.max(0, ...(picked as NonNullable<(typeof picked)[number]>[]).map((r) => r.a.bytes ?? 0));
@@ -929,7 +960,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const speechNote = () => t("montage.build.speechNote", { pct: Math.round(speechP * 100) });
     const onSpeechProgress = (p: number) => {
       speechP = Math.max(speechP, Math.min(1, p));
-      if (stageNow === "speech" && Date.now() - speechTickAt >= 1000) { speechTickAt = Date.now(); onStage("speech", speechNote(), speechP); }
+      // several clips listened to: the step says «n/m» clips (listenNote), not the main clip's percent
+      if (stageNow === "speech" && !listenMany && Date.now() - speechTickAt >= 1000) { speechTickAt = Date.now(); onStage("speech", speechNote(), speechP); }
     };
     const recogniseDraft = async (pcm16: Float32Array) => {
       const { recogniseMainOnServer } = await import("./main-speech");
@@ -946,19 +978,38 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`), onProgress: onSpeechProgress, signal: ctl.signal });
         mc.words = r.words;
         speechFailed = r.failed;
+        mc.heardFailed = !!r.failed;
+        mc.heardVia = `${r.via}${r.engine ? ` ${r.engine}` : ""}`;
         log(`main speech: ${r.words.length} words via ${r.via}${r.engine ? ` (${r.engine})` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         // never silent: the main video has speech but nothing recognised it
         if (!r.words.length && mc.voiced) speechMissed = true;
       } else if (!mc.words.length) log("main speech: not run — no sound to recognise");
-      else log(`main speech: ${mc.words.length} words from this device`);
+      else { mc.heardVia = "this device"; log(`main speech: ${mc.words.length} words from this device`); }
+    };
+    /**
+     * Owner 13.12: another clip is listened to the same way — stored / device words first (no recognition), else the brand's engines
+     * (main-speech.ts, stored whisper words preferred, cloud words cached per asset + language). Never throws: a failure is «not heard».
+     */
+    const otherSpeech = async (c: Clip, k: number) => {
+      if (c.words.length) return;
+      if (!c.pcm || !(c.spans.length || speechLevel(c.pcm).p95Db > SILENT_DB)) return;
+      const t0 = Date.now();
+      try {
+        const { recogniseMainOnServer } = await import("./main-speech");
+        const r = await recogniseMainOnServer({ pcm: c.pcm, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} speech: ${l}`), signal: ctl.signal, preferStored: true });
+        c.words = r.words;
+        c.heardFailed = !!r.failed;
+        c.heardVia = `${r.via}${r.engine ? ` ${r.engine}` : ""}, ${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      } catch (e) { c.heardFailed = true; log(`clip ${k + 1} speech: failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`); }
     };
     /** a work file whose stored source copy may be dropped (a download into this build's folder, never the stored file / a cached proxy) */
     const dropIfCopy = async (c: Clip) => { if (c.file && !c.proxied && (await dropWorkingCopy(c.file, dir))) c.file = ""; };
     for (const [k, r] of (picked as NonNullable<(typeof picked)[number]>[]).entries()) {
       onStage("prepare", `${k + 1}/${picked.length}`);
       const t0 = Date.now();
-      // b-roll: its sound is not used (only its pictures go over the main speech), so it is not read, not recognised
+      // not the main clip: its pictures may be b-roll (stills every ~3 s, motion); its sound is read only when it is listened to (owner 13.12)
       const broll = main !== null && k !== main;
+      const listens = !broll || (!!plan && plan.listen[k]);
       const source = () => objectToFile(r.a.storageKey, dir);
       // a ready proxy (made at upload) → it; else the source itself, read only where needed (never a whole-file transcode here)
       let work: WorkFile;
@@ -977,7 +1028,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       let spans: Span[] = [];
       let samples: Float32Array | undefined;
       let voiced = false;
-      if (info.hasAudio && !broll) {
+      if (info.hasAudio && listens) {
         // the sound only (-vn: no picture is decoded), from the proxy when there is one
         const raw = await pcm(work.file).catch(() => Buffer.alloc(0));
         if (raw.length >= 4 * ANALYSIS_RATE) {
@@ -989,15 +1040,18 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
           voiced = spans.length > 0 || speechRegions(samples, ANALYSIS_RATE, 0, samples.length / ANALYSIS_RATE, { loose: true }).length > 0;
           log(`clip ${k + 1} sound: loud frames ${n.level.p95Db} dB, peak ${n.level.peakDb} dB${n.gainDb ? `, gain +${n.gainDb} dB` : ""}; VAD ${spans.length} span(s)${voiced ? "" : " — no voice found"}`);
         } else log(`clip ${k + 1}: sound track could not be read`);
-      } else if (!broll) log(`clip ${k + 1}: no sound track`);
+      } else if (listens) log(`clip ${k + 1}: no sound track`);
       const c: Clip = { m: r.m, name: r.a.originalName ?? `clip${k + 1}`, file: work.file, proxied: work.proxied, big: !work.proxied && !!proxySize(info.width, info.height), storageKey: r.a.storageKey, assetId: r.a.id, bytes: r.a.bytes ?? null, probe: info, spans, pcm: samples, texts: [], words: [], stills: [], voiced };
       // words from the person's computer (Whisper in the browser, as in Social Assist) — the loop guard (08.12) on them too; a clip where a
       // loop took a real part goes to the server's whisper.cpp
       const dw = input.deviceWords?.[c.m.id];
       if (dw?.length && c.pcm) {
         const g = guardWords(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), { duration: c.pcm.length / ANALYSIS_RATE });
-        if (!g.significant) c.words = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+        if (!g.significant) { c.words = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })); c.heardVia = "this device"; }
       }
+      // another clip whose words the server already has (the background recognition at upload): taken as they are, nothing recognised
+      const storedWords = k !== main && listens && c.pcm && !c.words.length ? storedOf.get(r.a.id) : undefined;
+      if (storedWords && c.pcm) { c.words = fitWordsToSound(storedWords.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })); c.heardVia = "stored"; }
       // the main video's speech starts now and runs while the b-roll clips are prepared (it waits for nothing else)
       if (main !== null && k === main) speechRun = mainSpeech(c).catch((e) => { log(`main speech: failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`); if (c.voiced) speechMissed = true; });
       // frames only of clips the gate lets the AI see: one decode pass of the proxy / small file; a big b-roll without a proxy → its key frames
@@ -1023,21 +1077,50 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         // b-roll: where the clip moves (the rule that places b-roll takes its liveliest parts)
         if (broll) c.motion = motionOf(await Promise.all(c.stills.map(async (f) => ({ t: f.t, grey: new Uint8Array(await sharp(f.jpeg).resize(24, 42, { fit: "fill" }).greyscale().raw().toBuffer()) })))).filter((m) => Number.isFinite(m.score));
       }
-      log(`clip ${k + 1}${broll ? " (b-roll)" : ""}: ${info.duration.toFixed(1)} s ${info.width}×${info.height}, ${work.proxied ? (work.prewarmed ? "proxy: prewarmed" : "proxy reused") : c.big ? "proxy: none — read from the source (pieces only)" : "source as is"}, frames ${c.stills.length}${framesVia ? ` ${framesVia}` : ""}${framesOk.has(r.m.id) ? "" : " (frames not shown to the AI)"} — ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      // «(b-roll)» only where it is sure already (not listened to, or no sound): a listened clip's role is said after listening
+      log(`clip ${k + 1}${broll && !(listens && info.hasAudio) ? " (b-roll)" : ""}: ${info.duration.toFixed(1)} s ${info.width}×${info.height}, ${work.proxied ? (work.prewarmed ? "proxy: prewarmed" : "proxy reused") : c.big ? "proxy: none — read from the source (pieces only)" : "source as is"}, frames ${c.stills.length}${framesVia ? ` ${framesVia}` : ""}${framesOk.has(r.m.id) ? "" : " (frames not shown to the AI)"} — ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       // a downloaded b-roll copy leaves the disk at once; it comes back only if the director takes a piece of it
       if (broll) await dropIfCopy(c);
       clips.push(c);
     }
 
-    // 2. speech: the main video's (already running, see above); without a main video every clip's, on the server's whisper.cpp
-    if (speechRun) {
-      onStage("speech", speechNote(), speechP);
-      await speechRun;
-      if (speechMissed) onStage("speech", "речь не распозналась");
+    // 2. speech: the main video's (already running, see above) and every other listened clip's (owner 13.12: «Слушаю видео 3/7»);
+    //    without a main video every clip's, on the server's whisper.cpp
+    const others = plan ? clips.flatMap((c, k) => (k !== main && plan.listen[k] ? [{ c, k }] : [])) : [];
+    if (speechRun || others.length) {
+      let heardN = 0;
+      const listenNote = () => t("montage.build.listenNote", { n: Math.min(listenTotal, heardN + 1), of: listenTotal });
+      const heard = () => { heardN++; if (listenMany) onStage("speech", listenNote(), Math.min(0.99, heardN / listenTotal)); };
+      onStage("speech", listenMany ? listenNote() : speechNote(), listenMany ? 0 : speechP);
+      await Promise.all([
+        speechRun ? speechRun.then(heard) : Promise.resolve(),
+        eachLimit(others, LISTEN.parallel, async ({ c, k }) => { await otherSpeech(c, k); heard(); }),
+      ]);
+      if (speechMissed && !others.some(({ c }) => c.words.length)) onStage("speech", "речь не распозналась");
     } else if (main === null) await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`), (l) => log(`speech: ${l}`));
+    // the roles (owner 13.12): what was heard decides, the person's tap wins; «не резать» / no main video: as before
+    let roles: ClipRole[] = clips.map((_, k) => (main === null || k === main ? "speaking" : "broll"));
+    const hearings: Array<Hearing | null> = clips.map(() => null);
+    if (plan) {
+      clips.forEach((c, k) => {
+        const skip = plan.skipped.find((x) => x.clip === k);
+        const h = skip ? unheard(skip.why) : c.heardFailed && !c.words.length ? unheard("not_heard")
+          : judgeSpeech({ words: c.words, duration: c.probe.duration, hasAudio: c.probe.hasAudio, voiced: c.voiced, language: speechLang });
+        hearings[k] = h;
+        // what was heard is what the screen shows next time (a failure / a skipped clip is not remembered)
+        if (!skip && h.reason !== "not_heard") rememberHearing(c.assetId, speechLang, h);
+      });
+      const rr = resolveRoles(hearings, forced, main ?? 0);
+      roles = rr.roles;
+      clips.forEach((c, k) => log(hearingLine(k, hearings[k]!, roles[k], c.heardVia ?? "", !!forced[k])));
+      if (rr.fallback) log("listening: no clip talks — clip 1 gives the pieces (the director picks by frames)");
+      log(`roles: speaking ${roles.flatMap((r, k) => (r === "speaking" ? [`c${k + 1}`] : [])).join(", ")}; b-roll ${roles.flatMap((r, k) => (r === "broll" ? [`c${k + 1}`] : [])).join(", ") || "none"}`);
+    }
+    const speakers = new Set(roles.flatMap((r, k) => (r === "speaking" ? [k] : [])));
     // the AI writes the heard speech right (one call per clip, several clips at once: one after another took ~20 s × 7 clips with no stage
     // shown); HomeStory: the main model; Polar (owner 10.12): the quick correction (main model, no thinking), ≤ 20 s, then the heard words stay
-    const heardClips = clips.filter((c) => c.words.length);
+    // only the talking clips' words are written right (a b-roll clip's stray words give no captions)
+    const heardClips = clips.filter((c, k) => c.words.length && speakers.has(k));
     let fixedN = 0;
     const fixT0 = Date.now();
     if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
@@ -1072,9 +1155,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
       const content: Block[] = [];
       const brand = await brandFor(input.business);
-      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null ? `\n${mainClipRule(main, clips.length)}` : ""}${keepWhole ? `\n${keepWholeRule(clips.length)}` : ""}` });
+      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null ? `\n${multi && speakers.size > 1 ? speakersRule(roles) : mainClipRule(multi ? [...speakers][0] ?? main : main, clips.length)}` : ""}${keepWhole ? `\n${keepWholeRule(clips.length)}` : ""}` });
       for (const [ci, c] of clips.entries()) {
-        const speech = main !== null && ci !== main ? "(подсъём: речь не нужна и не расшифрована — бери отсюда только картинку в broll)"
+        const speech = main !== null && roles[ci] === "broll" ? "(подсъём: речи нет или она не нужна — бери отсюда только картинку в broll)"
           : c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";
         content.push({ type: "text", text: `Клип ${ci + 1} (clip=${ci}), длительность ${c.probe.duration.toFixed(1)} с, ${c.probe.width}×${c.probe.height}.${framesOk.has(c.m.id) ? "" : " Кадры этого клипа не показаны — выбирай по речи и длительности."}\nРечь по отрезкам:\n<untrusted id="c${ci}" source="video:transcript">\n${escapeUntrusted(speech)}\n</untrusted>` });
         for (const [si, id] of stored.assetIds.entries()) {
@@ -1104,7 +1187,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     log(captionsOnly ? "director: not asked («Только титры»)" : `director: ${((Date.now() - chooseT0) / 1000).toFixed(1)} s`);
     log(`director: ${picks.segments?.length ?? 0} segment(s) [${(picks.segments ?? []).map((x) => `c${x.clip + 1} ${x.start}–${x.end}`).join(", ").slice(0, 160)}], ${picks.broll?.length ?? 0} b-roll [${(picks.broll ?? []).map((x) => `c${x.clip + 1}@${x.at}`).join(", ").slice(0, 120)}], genre ${picks.genre ?? "—"}`);
     // b-roll pieces the director put among the cut (a main video's cut takes only its own pieces): they become b-roll, never vanish
-    const stray = main !== null && !keepWhole ? strayBroll(picks.segments ?? [], main) : [];
+    const stray = main !== null && !keepWhole ? strayBroll(picks.segments ?? [], speakers) : [];
     if (stray.length) log(`director put ${stray.length} b-roll piece(s) into the cut: used as b-roll`);
     const withStray = stray.length ? { ...picks, broll: [...(picks.broll ?? []), ...stray] } : picks;
     // pieces start and end on phrase edges; with words the phrases are word-exact (never inside a word), without them by loudness
@@ -1113,11 +1196,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // every b-roll the cleaning leaves out is said in the journal (10.12: «b-roll after cleaning 2» — the c5 one vanished without a word)
     const dropLog = (b: { clip: number; at: number }, why: string) => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} left out: ${why}`);
     const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
-      : assembleCut(main !== null ? { ...withStray, segments: mainSegments(withStray.segments ?? [], main) } : withStray, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })), dropLog, undefined,
-        { speaker: main !== null, brollGiven: main !== null && clips.length > 1 });
+      : assembleCut(main !== null ? { ...withStray, segments: speakingSegments(withStray.segments ?? [], speakers) } : withStray, clips.map((c, k) => ({ duration: c.probe.duration, words: speakers.has(k) ? c.words : [], spans: c.spans })), dropLog, undefined,
+        { speaker: main !== null, brollGiven: main !== null && roles.includes("broll") });
     for (const n of cut.faceNotes) log(`b-roll: ${n}`);
     // a short main video (a 12 s talk + b-roll) gives a short reel: not an error
-    const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, clips[main].probe.duration * 0.5)) : FROM_MATERIALS.minOut;
+    const talkSec = [...speakers].reduce((n, k) => n + clips[k].probe.duration, 0);
+    const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, talkSec * 0.5)) : FROM_MATERIALS.minOut;
     if (!keepWhole && cut.chosenSec < minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
     const { segments } = cut;
     log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll candidates ${cut.candidates.length} of ${(picks.broll?.length ?? 0) + stray.length}`);
@@ -1128,10 +1212,11 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // the one before had fitted → 1 insert): the open windows after the protected face (hook, CTA, interview, edges of a talk); every
     // director / stray insert slid and shortened into a window (1.5–2.5 s), long windows split, free slots filled ≈ one per 4 s from the
     // b-roll videos (round-robin, never the same clip twice in a row). Nothing after this drops an insert.
-    let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
+    // the captions: the words of whatever talking piece is on screen, each from its own clip (cut and moved onto the output timeline)
+    let outWords = wordsOnOutput(segments, clips.map((c, k) => (speakers.has(k) ? c.words : [])));
     const planSec = Math.min(cut.seconds, VIDEO_LIMITS.maxWholeSeconds);
     const durations = clips.map((c) => c.probe.duration);
-    const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => x.clip !== main);
+    const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => roles[x.clip] === "broll");
     const candClips = brollClips.length ? brollClips : [...new Set(cut.candidates.map((b) => b.clip))].map((i) => ({ clip: i, duration: durations[i], motion: clips[i]?.motion }));
     const place = placeBroll({ pieces: cut.candidates, outSec: planSec, faces: cut.faces, clips: candClips, clipDur: durations, fill: brollClips.length > 0, onDrop: dropLog });
     for (const n of place.notes) log(`b-roll: ${n}`);
@@ -1159,25 +1244,17 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         catch (e) { log(`render: the proxy copy failed, encoding — ${(e as Error).message.slice(0, 160)}`); }
       }
     }
+    // pieces of several talking clips (owner 13.12): ONE cut, each piece from its own clip with its own sound, brought to one loudness
+    const fromClips = new Set(segments.map((sg) => sg.clip));
+    if (!copied) for (const k of fromClips) { const c = clips[k]; if (!c.file) c.file = await objectToFile(c.storageKey, dir); }
+    const pieces = segments.map((sg) => { const c = clips[sg.clip]; return { start: sg.start, end: sg.end, file: c.file, hasAudio: c.probe.hasAudio, big: !!c.big, ...(fromClips.size > 1 ? { norm: true } : {}) }; });
     if (!copied) for (const crf of [23, 28]) {
       const src = clips[segments[0]?.clip ?? 0];
-      if (segments.every((sg) => sg.clip === segments[0].clip)) await renderCut(src.file, src.probe.hasAudio, segments, out, crf, src.big, { maxKbps, onTime });
-      else {
-        // several source clips (no main video): each piece from its own clip, joined without a second encode
-        const parts: string[] = [];
-        for (const [i, sg] of segments.entries()) {
-          const part = path.join(dir, `p${i}.mp4`);
-          await renderCut(clips[sg.clip].file, clips[sg.clip].probe.hasAudio, [sg], part, crf, clips[sg.clip].big, { maxKbps });
-          parts.push(part);
-        }
-        const list = path.join(dir, "list.txt");
-        await writeFile(list, parts.map((p) => `file '${p}'`).join("\n"));
-        await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
-      }
+      await renderCut(src.file, src.probe.hasAudio, pieces, out, crf, src.big, { maxKbps, onTime });
       // the base only: b-roll is NOT burned in (07.12) — it becomes editable layers of the project below
       if ((await stat(out)).size <= VIDEO_LIMITS.maxBytes * 0.95) break;
     }
-    log(`render: ${copied ? "the whole proxy copied (no encode)" : `${segments.length} piece(s) in one pass`}, ${((Date.now() - renderT0) / 1000).toFixed(1)} s${copied ? "" : clips[segments[0]?.clip ?? 0]?.big ? ` (from the 4K source, ${segments.reduce((n, sg) => n + sg.end - sg.start, 0).toFixed(1)} s decoded)` : ""}`);
+    log(`render: ${copied ? "the whole proxy copied (no encode)" : `${segments.length} piece(s) in one pass${fromClips.size > 1 ? ` from ${fromClips.size} clips (sound brought to one loudness)` : ""}`}, ${((Date.now() - renderT0) / 1000).toFixed(1)} s${copied ? "" : clips[segments[0]?.clip ?? 0]?.big ? ` (from the 4K source, ${segments.reduce((n, sg) => n + sg.end - sg.start, 0).toFixed(1)} s decoded)` : ""}`);
     // the words of the draft: the main speech on the output timeline. Lead 09.12 (Polar, main + 5 b-roll): the main video's speech was not
     // recognised inside the build, the project was saved without words, and the editor then recognised the draft in the BROWSER (hung at
     // 93 % in a background tab). The build is finished only with its words: the draft's own sound (≤ 3 min) is recognised here, on the server.
@@ -1253,8 +1330,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // the speech language from the words themselves; the captions are put into the asked language right away
     const speechLanguage = detectLanguage(kept.map((w) => w.raw ?? w.text)) ?? input.language;
     // never a silent empty result: no words → the project says whether there was no voice or recognition failed (start screen + «Титры»)
-    const speaker = clips[main ?? 0];
-    const speech = speechOutcome({ words: kept.length, hasAudio: speaker.probe.hasAudio, voiced: clips.some((c) => c.voiced) });
+    const speech = speechOutcome({ words: kept.length, hasAudio: [...speakers].some((k) => clips[k].probe.hasAudio), voiced: clips.some((c, k) => c.voiced && speakers.has(k)) });
     const savedInserts = inserts.filter((x) => x.end <= duration + 0.5);
     log(`saved: ${duration} s, words ${kept.length} (speech ${speech}), b-roll inserts ${savedInserts.length}${brollFailed ? ` (${brollFailed} failed)` : ""}, music ${auto ? "catalogue" : defaults.defaultTrack ? "brand track" : "none"}`);
     const autoAt = new Date().toISOString();
@@ -1303,6 +1379,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
       seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length, speech, inserts: savedInserts.length, keepWhole, plaques,
       ...(captionsOnly ? { captionsOnly: true } : {}), ...(lostNotes.length ? { lost: lostNotes } : {}),
+      ...(plan ? { roles: clips.map((c, k) => ({ materialId: c.m.id, role: roles[k], reason: hearings[k]?.reason ?? "not_heard", quote: hearings[k]?.quote ?? "", overridden: !!forced[k] })) } : {}),
     };
   } finally {
     if (needProxy.length) {

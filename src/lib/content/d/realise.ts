@@ -29,6 +29,8 @@ export type RealiseInput = {
   assetIds?: string[];
   /** Reels: pool video materials (material ids), the main one (with speech) among them; the others are b-roll */
   materialIds?: string[]; mainId?: string | null; speechLanguage?: RealiseLang;
+  /** owner 13.12: the person's taps on the clips (material id → talks / only the picture); the rest are decided by listening */
+  roles?: Record<string, "speaking" | "broll">;
 };
 
 const futureOrNull = (d: Date | null) => (d && d.getTime() > Date.now() ? d : null);
@@ -218,6 +220,7 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
       const jobId = mod.startFromMaterials(s, {
         business, materialIds: mod.mainFirst(materialIds, mainId), mainId, language, ...(input.speechLanguage ? { speechLanguage: input.speechLanguage } : {}),
         request: request.slice(0, 2000), aiConsent: true, speechConsent: true,
+        ...(input.roles ? { roles: Object.fromEntries(Object.entries(input.roles).filter(([k]) => materialIds.includes(k))) } : {}),
       });
       // the idea's Reels post: the one it already has (a retry), else a new empty draft with the plan caption (nothing is generated or rendered)
       const [old] = prev?.postId ? await db().select().from(schema.posts).where(eq(schema.posts.id, prev.postId)) : idea.postId ? await db().select().from(schema.posts).where(eq(schema.posts.id, idea.postId)) : [];

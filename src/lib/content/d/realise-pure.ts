@@ -208,14 +208,17 @@ export function pickProblem(format: RealiseFormat, picked: { photos: number; vid
 export const realiseDraftKey = (ideaId: string) => `gp-realise:${ideaId}`;
 export type RealiseDraft = { format: RealiseFormat; request: string; language: RealiseLang; photos: string[]; videos: string[]; main: string | null; edited: boolean;
   /** Reels: the language spoken in the video («Язык видео»), apart from the captions' `language` */
-  speech?: RealiseLang | null };
+  speech?: RealiseLang | null;
+  /** Reels (owner 13.12): the person's taps on the clips (material id → talks / only the picture) */
+  roles?: Record<string, "speaking" | "broll"> };
 export function readRealiseDraft(raw: string | null): RealiseDraft | null {
   if (!raw) return null;
   try {
     const o = JSON.parse(raw) as Partial<RealiseDraft>;
     if (!isRealiseFormat(o.format) || typeof o.request !== "string" || !isLang(o.language)) return null;
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 20) : []);
-    return { format: o.format, request: humanRequestText(o.request).slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true, speech: isLang(o.speech) ? o.speech : null };
+    return { format: o.format, request: humanRequestText(o.request).slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true, speech: isLang(o.speech) ? o.speech : null,
+      ...(o.roles && typeof o.roles === "object" ? { roles: Object.fromEntries(Object.entries(o.roles).filter((e): e is [string, "speaking" | "broll"] => e[1] === "speaking" || e[1] === "broll").slice(0, 20)) } : {}) };
   } catch { return null; }
 }
 

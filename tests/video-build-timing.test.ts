@@ -55,7 +55,7 @@ describe("время распознавания в журнале сборки",
   it("the build: a person waits for all of it; the journal times every step (source)", () => {
     const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
     expect(fm).toMatch(/whileInteractive\(\(\) => buildFromMaterials\(/u);
-    for (const re of [/proxy reused/u, /main speech: \$\{r\.words\.length\} words via \$\{r\.via\}.* in \$\{/u, /text fix: /u, /director: \$\{\(\(Date\.now\(\) - chooseT0\)/u, /render: \$\{segments\.length\} piece\(s\) in one pass/u, /b-roll clips: \$\{inserts\.length\} of/u]) expect(fm).toMatch(re);
+    for (const re of [/proxy reused/u, /main speech: \$\{r\.words\.length\} words via \$\{r\.via\}.* in \$\{/u, /text fix: /u, /director: \$\{\(\(Date\.now\(\) - chooseT0\)/u, /\$\{segments\.length\} piece\(s\) in one pass/u, /b-roll clips: \$\{inserts\.length\} of/u]) expect(fm).toMatch(re);
     // the 4K original is never decoded per piece again: the cut is one renderCut over the work file
     expect(fm).not.toMatch(/renderPiece\(/u);
     expect(fm).toMatch(/await renderCut\(src\.file/u);

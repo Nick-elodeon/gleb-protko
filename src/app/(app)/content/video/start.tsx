@@ -3,8 +3,9 @@
  * «Новый ролик» — ONE start screen for every new video (owner 09.12: «если захотел — смонтировал, захотел только протитровать — только
  * протитровал»; audit P0-3: no more N projects from N files, no second «Ролик из видео в боте» card with other logic):
  *   1. videos from this device (drop / pick) and/or «Из Материалов» — one list;
- *   2. one of them is the MAIN video (with speech: captions and the spoken pieces come from it) — the longest by default, clearly marked,
- *      changed with one tap; every other one is a b-roll («подсъём»: only its pictures, its speech is never recognised);
+ *   2. every video is listened to on the server (owner 13.12: «это всё должно быть автоматизировано и само пониматься»): each one says what it
+ *      is — «говорят: «Kā tu?…»» (spoken pieces and captions from it) or «без речи → подсъём» (only its picture); one tap turns it over
+ *      (clip-roles.tsx). The MAIN video (kept whole by «не резать») is derived: the one that talks most;
  *   3. «Язык видео» / «Язык титров» — one control, remembered per business, used by both buttons;
  *   4. own text (optional) + style chips — the style is ADDED to the text (composeMontageRequest), never replaces it;
  *   5. ONE button «Сделать» (owner 12.12: «тебе по запросу всё это понимать надо. я всё пишу конкретно там») and one line of what will be
@@ -32,9 +33,11 @@ import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-e
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
-  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, keepMain, montageOrder, montageProblems, newFileKey, readNewVideo, saveNewVideo,
-  openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
+  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, flipRole, itemRole, montageOrder, montageProblems, newFileKey, pickMain, readNewVideo, rolesForBuild, saveNewVideo,
+  openWhenFinished, serverPercent, uploadPercent, type ItemRole, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
+import type { ClipRole } from "@/lib/video-editor/listen";
+import { RoleChip, useListening } from "./clip-roles";
 import { intentParts, mergeSignals, resolveIntent, roughSignals, type IntentOverrides, type IntentPart, type IntentSignals } from "@/lib/video-editor/intent";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { LangPairPicker } from "./lang-pair";
@@ -101,9 +104,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [pair, setPairRaw] = useState<LangPair>(() => defaultPair(null, brandLang(businesses[0].id)));
   const setPair = (p: LangPair) => { setPairRaw(p); saveLangPair(business, p); };
   const [items, setItems] = useState<NewItem[]>(initialItems);
-  /** the person's pick; the shown main is DERIVED (keepMain) so a list with videos never has no main (lead 09.12: 6 videos, none marked) */
-  const [mainPick, setMain] = useState<string | null>(() => keepMain(initialItems, null));
-  const main = keepMain(items, mainPick);
+  /** the person's taps on the clips (item key → talks / only the picture); every other clip is what the server heard (owner 13.12) */
+  const [mineRoles, setMineRoles] = useState<Record<string, ClipRole>>({});
   const [brief, setBrief] = useState("");
   const [styleId, setStyleId] = useState<string | null>(MONTAGE_PRESETS[0].id);
   const [script, setScript] = useState("");
@@ -125,11 +127,28 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [reading, setReading] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const request = composeMontageRequest(brief, styleId);
+  // every pool video is listened to on the server (stored words at once, the rest in the background: «Слушаю видео 3/7…»)
+  const listenIds = useMemo(() => items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId), [items]);
+  // one video alone needs no listening here (it is the main one; «Только титры» may never need the server's words)
+  const listening = useListening(business, listenIds, pair.speech, items.length > 1);
+  const heardOf = (it: NewItem) => (it.kind === "material" ? listening.heard[it.materialId] ?? null : null);
+  const roleOf = (it: NewItem): ItemRole => itemRole(heardOf(it), mineRoles[it.key]);
+  // the main video is DERIVED (lead 09.12: a list with videos always has one): the one the person said talks, else the one heard talking most
+  const main = pickMain(items, roleOf);
   const mainItem = items.find((i) => i.key === main) ?? null;
-  const broll = items.filter((i) => i.key !== main);
+  const others = items.filter((i) => i.key !== main);
+  // b-roll = the other clips that do not talk (not heard yet counts as b-roll until it is heard)
+  const broll = others.filter((i) => roleOf(i).role !== "speaking");
+  /** one tap: talks ↔ only the picture; back to what was heard = no choice of the person's left */
+  const flip = (it: NewItem) => {
+    const next = flipRole(roleOf(it));
+    const auto = itemRole(heardOf(it), null).role;
+    setMineRoles((m) => { const n = { ...m }; if (next === auto) delete n[it.key]; else n[it.key] = next; return n; });
+  };
   // what will be done: the phrases at once, the AI reading once it is back for THIS text; the languages it names go to the pair (below)
   const signals = useMemo(() => mergeSignals(roughSignals(brief), aiRead && aiRead.for === brief.trim() ? aiRead.signals : null), [brief, aiRead]);
-  const intent = resolveIntent({ ...signals, captionLang: null, speechLang: null }, { brollCount: broll.length, mainSec: mainItem?.duration ?? null }, pair, overrides);
+  // «other material» for the intent is every other clip (talking or not): a single long video alone is what «целиком» is for
+  const intent = resolveIntent({ ...signals, captionLang: null, speechLang: null }, { brollCount: others.length, mainSec: mainItem?.duration ?? null }, pair, overrides);
 
   const setBusiness = useCallback((b: BizId, remember = true) => {
     setBusinessRaw(b); setSavedPick(null);
@@ -144,7 +163,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     if (remember) try { localStorage.setItem(LAST_BIZ_KEY, b); } catch { /* private mode */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- languages are static props
   }, []);
-  const changeItems = (next: NewItem[]) => { setItems(next); setMain((m) => keepMain(next, m)); };
+  const changeItems = (next: NewItem[]) => { setItems(next); setMineRoles((m) => Object.fromEntries(Object.entries(m).filter(([k]) => next.some((i) => i.key === k)))); };
 
   // ---- restore: a link from Студия / Материалы, else what was on this screen before the reload; then a running build
   useEffect(() => {
@@ -166,7 +185,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         const b = own ?? (okBiz(pre?.biz) ? pre.biz : undefined);
         if (b) setBusiness(b, false);
         const its = fromLink.filter((m) => !m.business || !b || m.business === b).map(matItem);
-        setItems(its); setMain(keepMain(its, null));
+        setItems(its); setMineRoles({});
         if (pre?.brief) setBrief(pre.brief.trim().slice(0, 1500));
         // the post's language is the CAPTIONS language; the speech stays this business's remembered «Язык видео»
         if (pre?.capLang || pre?.speechLang) {
@@ -192,7 +211,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           const f = await getFile(newFileKey(it.key)).catch(() => null);
           if (f) { files.current.set(it.key, f); back.push(it); } else lost.push(it.name);
         }
-        setItems(back); setMain(keepMain(back, s.main));
+        setItems(back); setMineRoles(s.roles ?? {});
         setBrief(s.brief); if (s.styleId !== undefined) setStyleId(s.styleId); setScript(s.script ?? ""); setSavedPick(s.savedPick ?? null); setOverrides(s.intent ?? (typeof s.keepWhole === "boolean" ? { whole: s.keepWhole } : {}));
         if (lost.length) setNote(t("montage.start.wp1.lostFiles", { list: lost.join(", ") }));
         if (s.jobId) follow(s.jobId);
@@ -208,8 +227,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   // ---- keep everything for a reload / «назад» (after the restore, so the empty first render does not wipe it)
   useEffect(() => {
     if (!restored) return;
-    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick, intent: overrides });
-  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick, overrides]);
+    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick, intent: overrides, roles: mineRoles });
+  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick, overrides, mineRoles]);
 
   // ---- the text read by the AI after a short pause (the phrases already show their reading); a failure keeps the phrases
   useEffect(() => {
@@ -368,8 +387,9 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
 
   async function montage() {
     if (!items.length || !mainItem) return;
-    // «без подсъёмов»: only the main video goes to the build (the others stay on the screen, nothing of them is uploaded)
-    const used = intent.broll ? items : items.filter((i) => i.key === mainItem.key);
+    // «без подсъёмов»: only the talking videos go to the build (the others stay on the screen, nothing of them is uploaded)
+    const talks = (i: NewItem) => i.key === mainItem.key || roleOf(i).role === "speaking";
+    const used = intent.broll ? items : items.filter(talks);
     const bad = montageProblems(used);
     if (bad.length) { setProblems(bad.map(problemText)); return; }
     setProblems([]); setNote(""); setDone(null); setBusy("montage");
@@ -381,11 +401,12 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const open = await api<{ jobId: string | null }>("/api/video/from-materials?open=1").catch(() => ({ jobId: null }));
       if (open.jobId) { setNote(t("montage.start.wp1.alreadyRunning")); setBusy(""); follow(open.jobId); return; }
       // 1. device files → «Материалы» of this business (the server works only with stored videos)
-      const list = await uploadDeviceFiles([...items], intent.broll ? undefined : new Set([mainItem.key]));
-      // 2. ONE build on the server: the main video first; only its speech is recognised (on the server), the rest are b-roll
-      const ordered = (montageOrder(list, main) as MaterialItem[]).filter((x) => x.kind === "material" && (intent.broll || x.key === mainItem.key));
+      const list = await uploadDeviceFiles([...items], intent.broll ? undefined : new Set(used.map((i) => i.key)));
+      // 2. ONE build on the server: the main video first; every clip is listened to there (the person's taps win), silent ones are b-roll
+      const usedKeys = new Set(used.map((i) => i.key));
+      const ordered = (montageOrder(list, main) as MaterialItem[]).filter((x) => x.kind === "material" && usedKeys.has(x.key));
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
-        business, materialIds: ordered.map((x) => x.materialId), mainId: ordered[0].materialId,
+        business, materialIds: ordered.map((x) => x.materialId), mainId: ordered[0].materialId, roles: rolesForBuild(ordered, mineRoles),
         language: pair.captions, speechLanguage: pair.speech, request, keepWhole: intent.whole, plaques: intent.plaques, captions: intent.captions,
         // owner decision 3cc234a (unchanged): the montage sends the consent as before
         aiConsent: true, speechConsent: true,
@@ -544,12 +565,16 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       {items.length > 0 && (
         <div className="space-y-3" data-testid="start-actions">
           <div className="card p-0">
-            <p className="px-3 pt-3 text-sm text-muted" data-testid="start-main-hint">{broll.length ? t("montage.start.wp1.mainHintMany") : t("montage.start.wp1.mainHintOne")}</p>
-            <ul className="divide-y divide-line" role="radiogroup" aria-label={t("montage.start.wp1.mainAria")} data-testid="start-items">
+            <p className="px-3 pt-3 text-sm text-muted" data-testid="start-main-hint">{others.length ? t("montage.roles.hint") : t("montage.start.wp1.mainHintOne")}</p>
+            {listening.busy && <p className="px-3 pt-1 text-xs font-semibold" role="status" data-testid="start-listening">{t("montage.roles.listeningAll", { n: Math.min(listening.total, listening.done + 1), of: listening.total })}</p>}
+            <ul className="divide-y divide-line" aria-label={t("montage.roles.aria")} data-testid="start-items">
               {montageOrder(items, main).map((it) => {
                 const isMain = it.key === main;
+                const role = roleOf(it);
+                // «не резать»: the main video goes whole, every other one is only a picture (the build does exactly that)
+                const wholeMain = intent.whole && isMain;
                 return (
-                  <li key={it.key} className="flex items-center gap-2 px-3 py-2 sm:gap-3" data-testid={isMain ? "start-item-main" : "start-item-broll"}>
+                  <li key={it.key} className="flex items-center gap-2 px-3 py-2 sm:gap-3" data-testid={isMain ? "start-item-main" : role.role === "speaking" ? "start-item-talks" : "start-item-broll"}>
                     {it.kind === "material"
                       // eslint-disable-next-line @next/next/no-img-element
                       ? <img src={`/api/pool/${it.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
@@ -561,9 +586,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                         ? <span className="block text-xs font-semibold text-bad-text" data-testid="start-item-lost">{t("montage.lost.badge")}</span>
                         : <span className="block text-xs text-muted">{durText(it.duration)} · {sizeText(it.bytes)} · {it.kind === "material" ? t("montage.start.wp1.fromMat") : t("montage.start.wp1.fromDevice")}</span>}
                     </span>
-                    {isMain
-                      ? <span role="radio" aria-checked="true" tabIndex={0} className="chip shrink-0 bg-ink text-white" data-testid="start-main-badge">{t("montage.start.wp1.main")}</span>
-                      : <button type="button" role="radio" aria-checked="false" className="btn-quiet min-h-[36px] shrink-0 !px-2 text-xs" disabled={running} onClick={() => setMain(it.key)} data-testid="start-make-main">{t("montage.start.wp1.makeMain")}</button>}
+                    {items.length > 1 || intent.whole
+                      ? <RoleChip name={it.name} role={intent.whole && !isMain ? { role: "broll", words: role.words, mine: false } : role} heard={heardOf(it)} device={it.kind === "file"} whole={wholeMain} wholeBroll={intent.whole && !isMain}
+                        disabled={running} onFlip={() => flip(it)} testId={isMain ? "start-main-badge" : "start-role"} />
+                      : <span className="chip shrink-0 bg-ink text-white" data-testid="start-main-badge">{t("montage.start.wp1.main")}</span>}
                     <button type="button" className="btn-quiet min-h-[36px] shrink-0 !px-2" disabled={running} onClick={() => remove(it.key)} aria-label={t("montage.start.wp1.removeOne", { name: it.name })} data-testid="start-item-remove"><Icon name="x" className="h-4 w-4" /></button>
                   </li>
                 );

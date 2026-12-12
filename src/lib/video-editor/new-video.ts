@@ -1,12 +1,13 @@
 /**
  * «Новый ролик» — one start screen for every new video (owner 09.12: «если захотел — смонтировал, захотел только протитровать — только
- * протитровал»). Files from this device and videos from «Материалы» are ONE list; one of them is the MAIN video (the one with speech:
- * captions and the spoken pieces come from it), every other one is a b-roll («подсъём»: only its pictures are used, its speech is never
- * recognised). Two buttons: «Только титры» (the main video as is, no AI) and «Смонтировать» (main + b-roll → ONE project, ONE montage).
+ * протитровал»). Files from this device and videos from «Материалы» are ONE list. Owner 13.12: every clip is listened to — the ones that
+ * talk give spoken pieces and captions, the silent ones are b-roll («подсъём»: only the picture); one tap turns a clip over. The MAIN video
+ * (derived: the one that talks most) is the one kept whole by «не резать» / «Только титры».
  * Pure: the screen (start.tsx) and the tests use it; storage is injected.
  */
 import { VIDEO_LIMITS } from "./limits";
 import type { IntentOverrides } from "./intent";
+import type { ClipRole, ScreenHearing } from "./listen";
 
 /** Stored taps → only the known parts with the right types. */
 function overridesOf(raw: unknown): IntentOverrides {
@@ -41,19 +42,45 @@ export type NewItem = FileItem | MaterialItem;
 
 /** Fewer recognised words than this = no real speech (a «wow», noise heard as a word). */
 export const SPEECH_MIN_WORDS = 5;
+
+/**
+ * Owner 13.12: every clip is listened to — what the list shows for one: the person's tap («говорят» / «только картинка») wins, else what the
+ * server heard (`ScreenHearing` of listen.ts); `role` null = not heard yet. Pure.
+ */
+export type ItemRole = { role: ClipRole | null; words: number; mine: boolean };
+export function itemRole(heard: Pick<ScreenHearing, "state" | "words"> | null | undefined, mine?: ClipRole | null): ItemRole {
+  if (mine) return { role: mine, words: heard?.words ?? 0, mine: true };
+  const role = heard?.state === "speaking" ? "speaking" : heard?.state === "broll" ? "broll" : null;
+  return { role, words: heard?.words ?? 0, mine: false };
+}
+/** One tap on a clip's label: talks ↔ only the picture (a clip not heard yet becomes «говорят»). Pure. */
+export const flipRole = (r: ItemRole): ClipRole => (r.role === "speaking" ? "broll" : "speaking");
+
 /**
  * The main video by default (lead 09.12: a main is ALWAYS preselected): the clip with the most stored speech (asset_speech words) when
  * any clip is known to talk, else the longest one (talking pieces are longer than b-roll); the first one on a tie or without lengths.
+ * With the heard roles (owner 13.12, `roleOf`): a clip the person said talks first, then one heard talking (most words), then one not heard
+ * yet; a b-roll clip only when nothing else is left.
  */
-export function pickMain(items: readonly NewItem[]): string | null {
+export function pickMain(items: readonly NewItem[], roleOf?: (i: NewItem) => ItemRole | null): string | null {
   let best: NewItem | null = null;
-  const talk = (i: NewItem) => ((i.speechWords ?? 0) >= SPEECH_MIN_WORDS ? i.speechWords ?? 0 : 0);
+  const rank = (i: NewItem) => { const r = roleOf?.(i); if (!r) return 1; return r.role === "speaking" ? (r.mine ? 3 : 2) : r.role === null ? 1 : 0; };
+  const talk = (i: NewItem) => { const w = Math.max(i.speechWords ?? 0, roleOf?.(i)?.words ?? 0); return w >= SPEECH_MIN_WORDS || roleOf?.(i)?.role === "speaking" ? w : 0; };
   for (const it of items) {
     if (!best) { best = it; continue; }
+    const ra = rank(it), rb = rank(best);
+    if (ra !== rb) { if (ra > rb) best = it; continue; }
     const a = talk(it), b = talk(best);
     if (a > b || (a === b && (it.duration ?? 0) > (best.duration ?? 0))) best = it;
   }
   return best?.key ?? null;
+}
+
+/** The person's taps → what the build gets (material id → role); device files get their material id after the upload. Pure. */
+export function rolesForBuild(items: readonly NewItem[], mine: Readonly<Record<string, ClipRole>>): Record<string, ClipRole> {
+  const out: Record<string, ClipRole> = {};
+  for (const it of items) if (it.kind === "material" && mine[it.key]) out[it.materialId] = mine[it.key];
+  return out;
 }
 
 /** Which button is the primary (dark) one: the link's mode wins; without it b-roll → «Смонтировать», a single video → «Только титры». */
@@ -61,7 +88,7 @@ export const primaryAction = (mode: "montage" | "captions" | undefined, brollCou
   mode ?? (brollCount > 0 ? "montage" : "captions");
 
 /** The main key stays when it is still in the list, else the default. */
-export const keepMain = (items: readonly NewItem[], main: string | null) => (main && items.some((i) => i.key === main) ? main : pickMain(items));
+export const keepMain = (items: readonly NewItem[], main: string | null, roleOf?: (i: NewItem) => ItemRole | null) => (main && items.some((i) => i.key === main) ? main : pickMain(items, roleOf));
 
 /** Main first, then the b-roll in the order they were added. */
 export function montageOrder(items: readonly NewItem[], main: string | null): NewItem[] {
@@ -170,6 +197,8 @@ export type SavedNewVideo = {
   keepWhole?: boolean | null;
   /** the person's taps on the line «что будет сделано» (absent parts = what the text and the files say) */
   intent?: IntentOverrides;
+  /** the person's taps on the clips (item key → «говорят» / «только картинка»); the rest are decided by listening */
+  roles?: Record<string, ClipRole>;
 };
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -191,6 +220,7 @@ export function readNewVideo(store: Store | null | undefined): SavedNewVideo | n
       savedPick: typeof j.savedPick === "string" ? j.savedPick : null,
       keepWhole: typeof j.keepWhole === "boolean" ? j.keepWhole : null,
       ...(j.intent && typeof j.intent === "object" ? { intent: overridesOf(j.intent) } : {}),
+      ...(j.roles && typeof j.roles === "object" ? { roles: Object.fromEntries(Object.entries(j.roles).filter((e): e is [string, ClipRole] => e[1] === "speaking" || e[1] === "broll")) } : {}),
     };
   } catch { return null; }
 }

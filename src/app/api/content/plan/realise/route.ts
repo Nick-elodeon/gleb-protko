@@ -23,6 +23,8 @@ const Body = z.object({
   assetIds: z.array(z.string().uuid()).max(20).default([]),
   materialIds: z.array(z.string().uuid()).max(20).default([]),
   mainId: z.string().uuid().nullish(),
+  /** owner 13.12: the person's taps on the clips (material id → talks / only the picture) */
+  roles: z.record(z.string().uuid(), z.enum(["speaking", "broll"])).optional(),
 });
 
 /** POST — «Сделать»: the draft of the idea with the existing builders; never publishes. */

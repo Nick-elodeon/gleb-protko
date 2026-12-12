@@ -354,20 +354,29 @@ export const OUT_VF = `scale=${PROXY.outW}:${PROXY.outH}:force_original_aspect_r
 export const OUT_VF_BIG = OUT_VF.replace("force_original_aspect_ratio=increase", "force_original_aspect_ratio=increase:flags=bilinear");
 
 /**
+ * A piece of the cut. Owner 13.12 (several clips talk): a piece may come from ANOTHER clip than the first one — `file` / `hasAudio` / `big`
+ * of the piece then win over the call's; `norm`: its sound is brought to one loudness (pieces of different clips sound alike).
+ */
+export type CutPiece = { start: number; end: number; file?: string; hasAudio?: boolean; big?: boolean; norm?: boolean };
+/** One loudness for spoken pieces of different clips (EBU R128 −16 LUFS, the level of a phone reel). */
+export const PIECE_LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11";
+
+/**
  * The ffmpeg arguments that cut every piece of `file` and join them in ONE run (concat filter; was one render per piece + a concat):
  * each piece is its own seeked input (`-ss` before `-i`: the decoder starts at the key frame before the piece, so the work is the pieces'
  * length, never the whole clip), scaled to 1080×1920 30 fps, its sound (or silence) at 48 kHz stereo. Draft quality: veryfast. `big`: the
- * source is a 4K original read directly (no proxy) — the cheaper scaler. Pure.
+ * source is a 4K original read directly (no proxy) — the cheaper scaler. A piece may name its own source (`CutPiece`). Pure.
  */
-export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false, maxKbps = 10_000): string[] {
+export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<CutPiece>, out: string, crf = 23, big = false, maxKbps = 10_000): string[] {
   const inputs: string[] = [];
   const chains: string[] = [];
   const pairs: string[] = [];
   pieces.forEach((p, i) => {
     const len = Math.max(0.05, p.end - p.start);
-    inputs.push("-threads", "2", "-ss", p.start.toFixed(3), "-t", len.toFixed(3), "-i", file);
-    chains.push(`[${i}:v:0]${big ? OUT_VF_BIG : OUT_VF}[v${i}]`);
-    chains.push(hasAudio ? `[${i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${len.toFixed(3)}[a${i}]`
+    const src = p.file ?? file, audio = p.hasAudio ?? hasAudio, isBig = p.big ?? big;
+    inputs.push("-threads", "2", "-ss", p.start.toFixed(3), "-t", len.toFixed(3), "-i", src);
+    chains.push(`[${i}:v:0]${isBig ? OUT_VF_BIG : OUT_VF}[v${i}]`);
+    chains.push(audio ? `[${i}:a:0]${p.norm ? `${PIECE_LOUDNORM},` : ""}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${len.toFixed(3)}[a${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=duration=${len.toFixed(3)}[a${i}]`);
     pairs.push(`[v${i}][a${i}]`);
   });
@@ -380,18 +389,20 @@ export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{
 /**
  * The cut. From a proxy / small file: one ffmpeg run (all pieces as inputs). From a BIG original read directly: one piece at a time
  * (one 4K HEVC decoder in memory, not one per piece: ~0.5 GB instead of ~1 GB+) and the parts joined without a second encode.
+ * Pieces of several clips (`CutPiece.file`) go the same way: one run, or piece by piece when any of them is a big original.
  */
-export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false,
+export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<CutPiece>, out: string, crf = 23, big = false,
   o: { maxKbps?: number; onTime?: (sec: number) => void } = {}): Promise<void> {
   // a long piece (a whole 10-min video) gets the time it needs: ~real time on 2 cores for 1080×1920, ×2 for a 4K source
   const len = pieces.reduce((n, p) => n + Math.max(0, p.end - p.start), 0);
-  const timeoutMs = Math.max(20 * 60_000, len * (big ? 6_000 : 3_000));
-  if (!big || pieces.length < 2) { await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf, big, o.maxKbps), undefined, timeoutMs, { onTime: o.onTime }); return; }
+  const anyBig = pieces.some((p) => p.big ?? big);
+  const timeoutMs = Math.max(20 * 60_000, len * (anyBig ? 6_000 : 3_000));
+  if (!anyBig || pieces.length < 2) { await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf, big, o.maxKbps), undefined, timeoutMs, { onTime: o.onTime }); return; }
   const parts: string[] = [];
   try {
     for (const [i, p] of pieces.entries()) {
       const part = `${out}.p${i}.mp4`;
-      await ffmpeg(cutArgs(file, hasAudio, [p], part, crf, true, o.maxKbps), undefined, timeoutMs);
+      await ffmpeg(cutArgs(file, hasAudio, [p], part, crf, big, o.maxKbps), undefined, timeoutMs);
       parts.push(part);
     }
     const list = `${out}.list.txt`;

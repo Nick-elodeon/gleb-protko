@@ -26,6 +26,8 @@ const Body = z.object({
   plaques: z.boolean().optional(),
   /** false = «без титров»: the captions stay hidden */
   captions: z.boolean().optional(),
+  /** owner 13.12: the person's taps on the clips (material id → talks / only the picture); every other clip is decided by listening */
+  roles: z.record(z.string().uuid(), z.enum(["speaking", "broll"])).optional(),
   deviceWords: z.record(z.string().uuid(), z.array(z.object({ text: z.string().max(80), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000)).optional(),
 });
 

@@ -1,0 +1,292 @@
+/**
+ * Owner 13.12 (7 Polar clips; a dialogue in the lobby «кто мы и что придём ещё», «как ты?» on the stones — only ONE clip was «Основное ·
+ * речь»): «это всё должно быть автоматизировано и само пониматься». Every selected clip is listened to; the ones with meaningful speech
+ * talk (the director takes pieces from ANY of them, captions from each piece's own words, each piece with its own sound), silent / noise
+ * clips are b-roll; one tap turns a clip over; stored words are reused (no second recognition); «не резать» is unchanged.
+ * The build runs for real (ffmpeg on generated clips, the database, the local storage); the AI and the recogniser are mocked.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { and, eq } from "drizzle-orm";
+import { useTestEnv, resetDb } from "./setup-db";
+import { judgeSpeech, listenPlan, resolveRoles, speakersRule, speakingSegments, meaningfulWords, LISTEN, hearingLine } from "@/lib/video-editor/listen";
+import { itemRole, flipRole, pickMain, rolesForBuild, type NewItem } from "@/lib/video-editor/new-video";
+import { cutArgs, PIECE_LOUDNORM } from "@/lib/video-editor/proxy";
+import { strayBroll } from "@/lib/video-editor/build-rules";
+
+useTestEnv();
+
+type Picks = { title: string; summary: string; genre: string; segments: Array<Record<string, unknown>>; broll: Array<Record<string, unknown>> };
+const ai = { picks: null as Picks | null, calls: 0, prompts: [] as string[] };
+vi.mock("@/lib/ai", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ai")>()),
+  aiReadyFor: vi.fn(async () => null),
+  askJson: vi.fn(async (req: { messages: Array<{ content: Array<{ type: string; text?: string }> }> }) => {
+    ai.calls++;
+    ai.prompts.push(req.messages.flatMap((m) => m.content).filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+    return { text: JSON.stringify(ai.picks), costCents: 1, stopReason: "end_turn", aiRunId: "00000000-0000-4000-8000-00000000a001" };
+  }),
+}));
+type W = { text: string; start: number; end: number };
+/** words the recogniser «hears» per material id; every call is counted per material id */
+const speech = { byMaterial: new Map<string, W[]>(), calls: [] as string[] };
+vi.mock("@/lib/video-editor/main-speech", () => ({
+  recogniseMainOnServer: vi.fn(async (c: { materialId: string }) => {
+    speech.calls.push(c.materialId);
+    const ws = speech.byMaterial.get(c.materialId) ?? [];
+    return { words: ws.map((w, i) => ({ id: i, ...w, raw: w.text })), via: "server", engine: "whisper.cpp" };
+  }),
+}));
+vi.mock("@/lib/video-editor/speech-fix", async (orig) => ({
+  ...(await orig<typeof import("@/lib/video-editor/speech-fix")>()),
+  fixSpeechText: vi.fn(async (words: unknown) => ({ words, costCents: 0, outcome: "skipped" })),
+}));
+vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: vi.fn(async () => "job") }));
+vi.mock("@/lib/video-editor/openverse", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/openverse")>()), autoTrack: vi.fn(async () => null) }));
+vi.mock("@/lib/video-editor/frames", async (orig) => ({
+  ...(await orig<typeof import("@/lib/video-editor/frames")>()),
+  storeSheets: vi.fn(async () => ({ assetIds: [], allowed: [], refused: 0, times: [] })),
+  dropSheets: vi.fn(async () => undefined),
+}));
+
+type Session = import("@/lib/auth").Session;
+let dbm: typeof import("@/lib/db");
+let fm: typeof import("@/lib/video-editor/from-materials");
+let flags: typeof import("@/lib/auth/flags");
+let assets: typeof import("@/lib/assets");
+const D = () => dbm.db();
+const S = () => dbm.schema;
+const OWNER = "00000000-0000-4000-8000-0000000000c1";
+const owner = (): Session => ({ userId: OWNER, role: "owner", name: "t", job: "owner" as Session["job"], businesses: ["polar", "homestory"],
+  flags: { finance: false, health: false, export: false, approve: false }, approveLimitCents: null, features: {} });
+
+const DIR = "/tmp/multispeech-test-src";
+/** a voice-like tone: on 0.5–3.1 s, 4.0–6.6 s, 7.5–10.1 s */
+const voice = `aevalsrc='0.4*sin(2*PI*180*t)*sin(2*PI*3*t)*lt(mod(t-0.5\\,3.5)\\,2.6)*gt(t\\,0.5)':s=16000`;
+function clip(name: string, sec: number, pic: string, audio: string | null): Buffer {
+  mkdirSync(DIR, { recursive: true });
+  const out = `${DIR}/${name}.mp4`;
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", String(sec), "-i", `${pic}${pic.includes("=") ? ":" : "="}s=180x320:r=10`,
+    ...(audio ? ["-f", "lavfi", "-t", String(sec), "-i", audio] : []),
+    "-map", "0:v", ...(audio ? ["-map", "1:a", "-c:a", "aac", "-b:a", "32k", "-shortest"] : []), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "36", "-pix_fmt", "yuv420p", out]);
+  return readFileSync(out);
+}
+let TALK1: Buffer, SILENT: Buffer, TALK2: Buffer, NOISE: Buffer;
+async function material(buf: Buffer, name: string) {
+  const a = await assets.ingestBuffer({ buf, mime: "video/mp4", name, source: "web", userId: OWNER, business: "polar" });
+  await D().update(S().materialItems).set({ state: "ready", title: name }).where(eq(S().materialItems.id, a.materialId));
+  return a;
+}
+
+/** the lobby: who we are and that we come again */
+const LOBBY: W[] = [
+  { text: "Labdien,", start: 0.7, end: 1.1 }, { text: "mēs", start: 1.2, end: 1.4 }, { text: "esam", start: 1.5, end: 1.8 }, { text: "Polar", start: 1.9, end: 2.3 }, { text: "komanda.", start: 2.4, end: 2.9 },
+  { text: "Mēs", start: 4.2, end: 4.4 }, { text: "noteikti", start: 4.5, end: 5.0 }, { text: "atnāksim", start: 5.1, end: 5.7 }, { text: "atkal.", start: 5.8, end: 6.4 },
+];
+/** on the stones: «как ты?» and the answer */
+const STONES: W[] = [
+  { text: "Kā", start: 0.7, end: 0.9 }, { text: "tu?", start: 0.95, end: 1.3 },
+  { text: "Labi,", start: 4.2, end: 4.5 }, { text: "paldies,", start: 4.6, end: 5.0 }, { text: "ļoti", start: 5.1, end: 5.4 }, { text: "labi.", start: 5.5, end: 5.9 },
+];
+const HUM: W[] = [{ text: "ааа", start: 1, end: 1.5 }, { text: "эээ", start: 4.5, end: 5 }];
+
+beforeAll(async () => {
+  process.env.VIDEO_PROXY_DIR = (await import("node:fs")).mkdtempSync("/tmp/multispeech-proxies-");
+  TALK1 = clip("lobby", 10, "color=c=blue", voice);
+  SILENT = clip("silent", 8, "testsrc", null);
+  TALK2 = clip("stones", 10, "color=c=green", voice);
+  NOISE = clip("noise", 8, "smptebars", voice);
+  dbm = await import("@/lib/db");
+  fm = await import("@/lib/video-editor/from-materials");
+  flags = await import("@/lib/auth/flags");
+  assets = await import("@/lib/assets");
+}, 180_000);
+afterAll(async () => {
+  await dbm?.closeDb();
+  rmSync(DIR, { recursive: true, force: true });
+  rmSync(process.env.VIDEO_PROXY_DIR!, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  await resetDb();
+  const { clearSettingsCache } = await import("@/lib/settings");
+  clearSettingsCache(); flags.clearFeatureFlagCache();
+  (await import("@/lib/video-editor/speech-cache")).clearSpeechCache();
+  await D().insert(S().users).values([{ id: OWNER, email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }] as never);
+  await flags.setFeatureFlag("content.video", true);
+  ai.picks = null; ai.calls = 0; ai.prompts = []; speech.byMaterial.clear(); speech.calls = [];
+});
+
+// ------------------------------------------------------------------ pure rules
+
+describe("слушаю каждый клип: кто говорит (чистые правила)", () => {
+  it("осмысленная речь — говорят; «ааа», шум, выдумки распознавателя, пара слов в длинном клипе — нет", () => {
+    expect(judgeSpeech({ words: STONES, duration: 10 }).speaking).toBe(true);
+    // «Kā tu?» alone on the stones (2 words, 4 s clip) is a talk
+    const kaTu = judgeSpeech({ words: STONES.slice(0, 2), duration: 4 });
+    expect(kaTu).toMatchObject({ speaking: true, reason: "speech", words: 2, language: "lv", quote: "Kā tu?" });
+    expect(judgeSpeech({ words: HUM, duration: 8, voiced: true })).toMatchObject({ speaking: false, reason: "noise", words: 0, allWords: 2 });
+    expect(judgeSpeech({ words: [{ text: "Субтитры", start: 1, end: 2 }, { text: "сделал", start: 2, end: 3 }, { text: "DimaTorzok", start: 3, end: 4 }], duration: 8 }).reason).toBe("noise");
+    expect(judgeSpeech({ words: [{ text: "да", start: 10, end: 10.2 }, { text: "нет", start: 40, end: 40.2 }], duration: 60 })).toMatchObject({ speaking: false, reason: "few_words" });
+    expect(judgeSpeech({ words: [{ text: "да", start: 1, end: 1.3 }, { text: "да", start: 2, end: 2.3 }, { text: "да", start: 3, end: 3.2 }], duration: 5 }).speaking).toBe(false);
+    expect(judgeSpeech({ words: [], duration: 8, hasAudio: false }).reason).toBe("no_audio");
+    expect(judgeSpeech({ words: [], duration: 8, voiced: false }).reason).toBe("silent");
+    expect(judgeSpeech({ words: STONES, duration: 1.2 }).reason).toBe("short");
+    expect(meaningfulWords([{ text: "Эээ," }, { text: "mmm" }, { text: "Polar" }]).map((w) => w.text)).toEqual(["Polar"]);
+  });
+  it("журнал: одна строка на клип — язык, слова, цитата, роль", () => {
+    const h = judgeSpeech({ words: STONES, duration: 10, language: "lv" });
+    expect(hearingLine(2, h, "speaking", "stored", false)).toMatch(/^clip 3: speech lv 6 word\(s\) "Kā tu\? Labi, paldies, ļoti…", \d+ % of the clip \[stored\] → speaking$/u);
+    expect(hearingLine(1, judgeSpeech({ words: [], duration: 8, hasAudio: false }), "broll", "", false)).toBe("clip 2: no sound track → b-roll");
+  });
+  it("предел звука за сборку (10 мин), короткие клипы не слушаются, уже распознанные бесплатны, нажатие человека решает", () => {
+    const p = listenPlan([{ duration: 300, known: false }, { duration: 200, known: false }, { duration: 200, known: false }, { duration: 900, known: true }, { duration: 1, known: false }]);
+    expect(p.listen).toEqual([true, true, false, true, false]);
+    expect(p.skipped).toEqual([{ clip: 2, why: "limit" }, { clip: 4, why: "short" }]);
+    expect(p.seconds).toBe(500);
+    expect(LISTEN.maxAudioSec).toBe(600);
+    const q = listenPlan([{ duration: 10, known: false }, { duration: 20, known: false, force: "broll" }, { duration: 700, known: false, force: "speaking" }]);
+    expect(q.listen).toEqual([true, false, true]);
+  });
+  it("роли: слышно → говорят / подсъём; нажатие побеждает; никто не говорит — основное даёт куски, как раньше", () => {
+    const talk = judgeSpeech({ words: LOBBY, duration: 10 }), none = judgeSpeech({ words: [], duration: 8, hasAudio: false });
+    expect(resolveRoles([talk, none, talk], [])).toMatchObject({ roles: ["speaking", "broll", "speaking"], speakers: [0, 2], fallback: false });
+    expect(resolveRoles([talk, none, talk], [undefined, "speaking", "broll"]).roles).toEqual(["speaking", "speaking", "broll"]);
+    expect(resolveRoles([none, none], [])).toMatchObject({ roles: ["speaking", "broll"], fallback: true });
+    // a failed recognition of the main clip is not «no speech»
+    expect(resolveRoles([{ ...none, reason: "not_heard" }, talk], []).roles).toEqual(["speaking", "speaking"]);
+  });
+  it("режиссёру: куски из ЛЮБОГО говорящего клипа, одна история; подсъёмы — только картинка", () => {
+    const r = speakersRule(["speaking", "broll", "speaking", "broll"]);
+    expect(r).toMatch(/Говорят \(речь расшифрована\) клипы 1 \(clip=0\), 3 \(clip=2\)/u);
+    expect(r).toMatch(/из ЛЮБОГО из них/u);
+    expect(r).toMatch(/Клипы 2 \(clip=1\), 4 \(clip=3\) — подсъёмы без речи/u);
+    expect(speakersRule(["broll", "speaking"])).toMatch(/Клип 2 \(clip=1\) — ОСНОВНОЕ видео/u);
+    expect(speakingSegments([{ clip: 0 }, { clip: 1 }, { clip: 2 }], new Set([0, 2]))).toEqual([{ clip: 0 }, { clip: 2 }]);
+    // a piece of a silent clip among the cut becomes b-roll; pieces of every talking clip stay
+    expect(strayBroll([{ clip: 0, start: 0, end: 3 }, { clip: 2, start: 1, end: 4 }, { clip: 1, start: 0, end: 2 }], new Set([0, 2]))).toEqual([{ clip: 1, start: 0, end: 2, at: 6, why: "кусок подсъёма из выбора режиссёра" }]);
+  });
+  it("экран: метка клипа — нажатие человека, иначе услышанное; основное — тот, кто говорит больше всех; роли уходят на сервер по id материала", () => {
+    expect(itemRole({ state: "speaking", words: 6 })).toEqual({ role: "speaking", words: 6, mine: false });
+    expect(itemRole({ state: "listening", words: 0 })).toEqual({ role: null, words: 0, mine: false });
+    expect(itemRole({ state: "speaking", words: 6 }, "broll")).toEqual({ role: "broll", words: 6, mine: true });
+    expect(flipRole({ role: "speaking", words: 1, mine: false })).toBe("broll");
+    expect(flipRole({ role: null, words: 0, mine: false })).toBe("speaking");
+    const mat = (key: string, duration: number): NewItem => ({ key, kind: "material", materialId: `m-${key}`, assetId: `a-${key}`, name: key, bytes: 1, duration, business: "polar" });
+    const xs = [mat("long-silent", 120), mat("lobby", 19), mat("stones", 12)];
+    const heard: Record<string, { state: "speaking" | "broll"; words: number }> = { "long-silent": { state: "broll", words: 0 }, lobby: { state: "speaking", words: 9 }, stones: { state: "speaking", words: 6 } };
+    expect(pickMain(xs)).toBe("long-silent");
+    expect(pickMain(xs, (i) => itemRole(heard[i.key]))).toBe("lobby");
+    expect(pickMain(xs, (i) => itemRole(heard[i.key], i.key === "stones" ? "speaking" : null))).toBe("stones");
+    expect(rolesForBuild(xs, { stones: "broll", gone: "speaking" })).toEqual({ "m-stones": "broll" });
+  });
+  it("рендер: кусок может быть из другого клипа, звук кусков разных клипов — к одной громкости", () => {
+    const a = cutArgs("a.mp4", true, [{ start: 1, end: 3, norm: true }, { start: 0.5, end: 2, file: "b.mp4", hasAudio: true, norm: true }, { start: 0, end: 1, file: "c.mp4", hasAudio: false }], "o.mp4").join(" ");
+    expect(a).toMatch(/-ss 1\.000 -t 2\.000 -i a\.mp4 .*-ss 0\.500 -t 1\.500 -i b\.mp4 .*-ss 0\.000 -t 1\.000 -i c\.mp4/u);
+    expect(a.split(PIECE_LOUDNORM).length - 1).toBe(2);
+    expect(a).toMatch(/anullsrc=r=48000:cl=stereo,atrim=duration=1\.000\[a2\]/u);
+    expect(cutArgs("a.mp4", true, [{ start: 1, end: 3 }], "o.mp4").join(" ")).not.toContain("loudnorm");
+  });
+});
+
+// ------------------------------------------------------------------ the build
+
+describe("сборка: два говорящих клипа, один немой, один с шумом", () => {
+  async function four() {
+    const lobby = await material(TALK1, "IMG_2454.MOV"), silent = await material(SILENT, "IMG_2450.MOV"), stones = await material(TALK2, "IMG_2446.MOV"), noise = await material(NOISE, "IMG_2447.MOV");
+    speech.byMaterial.set(lobby.materialId, LOBBY);
+    speech.byMaterial.set(stones.materialId, STONES);
+    speech.byMaterial.set(noise.materialId, HUM);
+    return { lobby, silent, stones, noise };
+  }
+  const picks = (segments: Picks["segments"], broll: Picks["broll"] = []): Picks => ({ title: "Polar vakars", summary: "Тест", genre: "talking_head", segments, broll });
+  const input = (ids: string[], mainId: string, extra: Partial<import("@/lib/video-editor/from-materials").FromMaterialsInput> = {}) =>
+    ({ business: "polar" as const, materialIds: ids, mainId, language: "lv" as const, speechLanguage: "lv" as const, request: "Ролик про вечер в Polar: знакомство и разговор на камнях", aiConsent: true, plaques: false, ...extra });
+
+  it("роли сами: говорят 1 и 3, подсъёмы 2 и 4; режиссёр видит обе расшифровки; куски из обоих; титры каждого куска — его слова; подсъёмы — из немых; сохранённые слова не распознаются заново", async () => {
+    const { lobby, silent, stones, noise } = await four();
+    // the stones clip was recognised at upload (background queue): its words are stored
+    const { WHISPER_ENGINE } = await import("@/lib/video-editor/speech-store");
+    await D().insert(S().assetSpeech).values({ assetId: stones.id, language: "lv", engine: WHISPER_ENGINE, words: STONES });
+    ai.picks = picks([
+      { clip: 0, start: 0.6, end: 6.5, why: "кто мы", keepFace: true, interview: false, fragment: false },
+      { clip: 2, start: 0.6, end: 6.0, why: "как ты?", keepFace: true, interview: true, fragment: false },
+    ], [{ clip: 1, start: 0, end: 3, at: 3, why: "" }]);
+    const stages: string[] = [];
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId, noise.materialId], lobby.materialId), (st, note) => stages.push(`${st}${note ? ` ${note}` : ""}`));
+    // roles decided by listening
+    expect(r.roles?.map((x) => [x.role, x.reason, x.overridden])).toEqual([["speaking", "speech", false], ["broll", "no_audio", false], ["speaking", "speech", false], ["broll", "noise", false]]);
+    expect(r.roles?.[2].quote).toBe("Kā tu? Labi, paldies, ļoti…");
+    // stored words reused: the stones clip never went to the recogniser; the silent one has no sound to recognise
+    expect(speech.calls.sort()).toEqual([lobby.materialId, noise.materialId].sort());
+    // «Слушаю видео n/m» (every listened clip counts, the silent one too)
+    expect(stages.some((x) => /^speech \d\/4…$/u.test(x))).toBe(true);
+    // the director got both transcripts and the rule «pieces from any talking clip»
+    expect(ai.prompts.length).toBe(1);
+    const prompt = ai.prompts[0];
+    expect(prompt).toMatch(/Говорят \(речь расшифрована\) клипы 1 \(clip=0\), 3 \(clip=2\)/u);
+    expect(prompt).toContain("Polar komanda.");
+    expect(prompt).toContain("Kā tu?");
+    expect(prompt).not.toContain("ааа");
+    // pieces from both talking clips, in the director's order
+    expect([...new Set(r.segments.map((x) => x.clip))]).toEqual([0, 2]);
+    // b-roll only from the clips that do not talk
+    expect(r.broll.length).toBeGreaterThan(0);
+    expect(r.broll.every((b) => b.clip === 1 || b.clip === 3)).toBe(true);
+    // captions: the lobby words first, then «Kā tu?» from the stones clip, on the output timeline
+    const [v] = await D().select().from(S().videoVersions).where(and(eq(S().videoVersions.projectId, r.projectId), eq(S().videoVersions.version, r.version)));
+    const doc = v.doc as { words: Array<{ text: string; start: number; end: number }>; buildLog?: string[]; inserts?: Array<{ start: number }> };
+    const texts = doc.words.map((w) => w.text);
+    expect(texts.slice(0, 5)).toEqual(["Labdien,", "mēs", "esam", "Polar", "komanda."]);
+    const ka = texts.indexOf("Kā");
+    expect(ka).toBeGreaterThan(texts.indexOf("atkal."));
+    expect(texts.slice(ka)).toEqual(["Kā", "tu?", "Labi,", "paldies,", "ļoti", "labi."]);
+    const firstLen = r.segments.filter((x) => x.clip === 0).reduce((n, x) => n + x.end - x.start, 0);
+    expect(doc.words[ka].start).toBeGreaterThanOrEqual(firstLen - 0.05);
+    for (let i = 1; i < doc.words.length; i++) expect(doc.words[i].start).toBeGreaterThanOrEqual(doc.words[i - 1].start);
+    expect(r.speech).toBe("ok");
+    // the journal says what every clip was
+    const log = (doc.buildLog ?? []).join("\n");
+    expect(log).toMatch(/clip 3: speech lv 6 word\(s\) "Kā tu\? Labi, paldies, ļoti…", \d+ % of the clip \[stored\] → speaking/u);
+    expect(log).toMatch(/clip 4: no meaningful words \(2 heard: noise \/ fillers\).* → b-roll/u);
+    expect(log).toMatch(/clip 2: no sound track → b-roll/u);
+    expect(log).toMatch(/render: \d+ piece\(s\) in one pass from 2 clips \(sound brought to one loudness\)/u);
+    // the draft has the sound of both talks
+    const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", `/tmp/polar-test-storage/${(await D().select().from(S().assets).where(eq(S().assets.id, r.assetId)))[0].storageKey}`], { encoding: "utf8" });
+    expect(out).toMatch(/audio/u);
+    // the screen knows it now (the build told it): nothing is listened to again
+    const { listenMaterials } = await import("@/lib/video-editor/listen");
+    const screen = await listenMaterials(owner(), "polar", [lobby.materialId, silent.materialId, stones.materialId, noise.materialId], "lv");
+    expect(Object.values(screen.clips).map((c) => c.state)).toEqual(["speaking", "broll", "speaking", "broll"]);
+    expect(screen.done).toBe(4);
+    expect(speech.calls.length).toBe(2);
+  }, 300_000);
+
+  it("нажатие человека: «только картинка» на говорящем, «говорят» на шумном — сервер так и собирает (и не тратит распознавание на «только картинку»)", async () => {
+    const { lobby, silent, stones, noise } = await four();
+    ai.picks = picks([
+      { clip: 0, start: 0.6, end: 6.5, why: "", keepFace: true, interview: false, fragment: false },
+      { clip: 2, start: 0.6, end: 6.0, why: "", keepFace: false, interview: false, fragment: false },
+      { clip: 3, start: 0.5, end: 6.5, why: "", keepFace: true, interview: false, fragment: false },
+    ]);
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId, noise.materialId], lobby.materialId, { roles: { [stones.materialId]: "broll", [noise.materialId]: "speaking" } }), () => undefined);
+    expect(r.roles?.map((x) => [x.role, x.overridden])).toEqual([["speaking", false], ["broll", false], ["broll", true], ["speaking", true]]);
+    expect(speech.calls).not.toContain(stones.materialId);
+    expect(ai.prompts[0]).toMatch(/клипы 1 \(clip=0\), 4 \(clip=3\)/u);
+    // the stones piece the director put into the cut became b-roll; the cut is from the lobby and the «noise» clip
+    expect(r.segments.some((x) => x.clip === 2)).toBe(false);
+    expect(r.segments.some((x) => x.clip === 0)).toBe(true);
+  }, 300_000);
+
+  it("«не резать»: как раньше — слушается только основное, остальные подсъёмы, ролей нет", async () => {
+    const { lobby, silent, stones } = await four();
+    ai.picks = picks([{ clip: 0, start: 0, end: 10, why: "", keepFace: false, interview: false, fragment: false }], [{ clip: 1, start: 0, end: 3, at: 4 }]);
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId], lobby.materialId, { keepWhole: true, request: "Видео уже смонтировано" }), () => undefined);
+    expect(r.keepWhole).toBe(true);
+    expect(r.roles).toBeUndefined();
+    expect(r.segments).toEqual([{ clip: 0, start: 0, end: expect.closeTo(10, 0) }]);
+    expect(speech.calls).toEqual([lobby.materialId]);
+    expect(ai.prompts[0]).toMatch(/ВИДЕО УЖЕ СМОНТИРОВАНО/u);
+    expect(ai.prompts[0]).not.toMatch(/Говорят \(речь расшифрована\)/u);
+  }, 300_000);
+});

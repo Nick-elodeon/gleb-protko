@@ -1776,8 +1776,6 @@
   "content.realise.requestHint": "Текст идеи из плана: по нему пишутся слайды и подпись. Можно поправить.",
   "content.realise.resetRequest": "Вернуть текст идеи",
   "content.realise.videos": "Видео",
-  "content.realise.mainHint": "основное: речь и титры",
-  "content.realise.brollHint": "подсъём",
   "content.realise.pickVideos": "Выберите видео ниже: основное (с речью) и подсъёмы.",
   "content.realise.suggested": "Подобрано по идее. Можно поменять.",
   "content.realise.moreVideos": "Другие видео",

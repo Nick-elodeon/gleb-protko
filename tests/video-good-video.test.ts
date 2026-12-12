@@ -656,7 +656,7 @@ describe("экран «Новый ролик» и редактор (исходн
   it("«не резать» (owner 12.12: без галочки): строка «Видео целиком» по тексту, нажатие человека переживает перезагрузку и уходит на сервер", () => {
     expect(start).not.toMatch(/data-testid="start-keep-whole"/u);
     expect(start).toMatch(/data-testid=\{`start-intent-\$\{x\.id\}`\}/u);
-    expect(start).toMatch(/intent: overrides \}/u);
+    expect(start).toMatch(/intent: overrides, roles: mineRoles \}/u);
     expect(start).toMatch(/request, keepWhole: intent\.whole,/u);
   });
   it("готово без титров — экран говорит, почему, и не прыгает в редактор молча", () => {

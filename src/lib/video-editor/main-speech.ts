@@ -17,6 +17,7 @@ import { encodeWav } from "./audio";
 import { enginePlan, engineTimeoutMs, holeWindows, needsAlignment, recogniseByQuality, wordsFromSegments, type SpeechEngine } from "./speech-engines";
 import { fitWordsToSound } from "./clean-speech";
 import { interactiveBudgetMs } from "./whisper-plan";
+import { cachedSpeech, rememberSpeech } from "./speech-cache";
 
 const RATE = 16_000;
 type Lang = "lv" | "ru" | "en";
@@ -54,7 +55,12 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
   /** 0..1 of the whole recognition (the build's job status and the start screen's percent follow it) */
   onProgress?: (p: number) => void;
   /** the build was stopped (its hard ceiling): the running engine is killed */
-  signal?: AbortSignal }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure }> {
+  signal?: AbortSignal;
+  /**
+   * owner 13.12 (every selected clip is listened to): stored whisper words are taken even when a cloud engine would be first — for the
+   * clips besides the main one the stored words decide whether the clip talks and give its captions; nothing is recognised twice
+   */
+  preferStored?: boolean }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure }> {
   const log = o.log ?? (() => undefined);
   const toWords = (ws: readonly GWord[]) => fitWordsToSound(ws.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
   const duration = c.pcm.length / RATE;
@@ -65,7 +71,10 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
   // stored words are whisper.cpp words (the background queue, earlier builds — on a long clip partly the fast model): reused only when
   // whisper is the best engine this build has; with a cloud engine first (HomeStory; Polar since the owner's 12.12 decision) the cloud
   // recognises again — the stored words were the poor «Opinga uz glot pušadiem» captions of 12.12
-  if (c.assetId && (!usable.length || usable[0] === "whisper")) {
+  // words a cloud engine already gave for this very sound (the screen's listening, an earlier build): no second recognition
+  const mem = c.assetId ? cachedSpeech(c.assetId, o.language ?? null) : null;
+  if (mem?.words.length) { log(`main: words recognised before (${mem.engine}) ${mem.words.length}`); return { words: toWords(mem.words), via: "stored", engine: mem.engine }; }
+  if (c.assetId && (!usable.length || usable[0] === "whisper" || o.preferStored)) {
     const have = await deps.stored(c.assetId, o.language ?? null).catch(() => null);
     if (have?.length) { log(`main: stored words ${have.length}`); return { words: toWords(have), via: "stored" }; }
   } else if (c.assetId) log(`main: stored whisper words skipped — ${usable[0]} first`);
@@ -95,6 +104,8 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
     if (r.silent || !r.words.length) return { words: [], via: "none" };
     // stored only what the background queue itself would store (whisper.cpp words): the queue skips it next time
     if (c.assetId && lang && /^whisper/u.test(r.engine) && r.engine !== STORED_MEANWHILE) await deps.save(c.assetId, lang, r.words).catch(() => undefined);
+    // a cloud engine's words: kept in memory for this asset + language (the screen, the build and the next build take them)
+    else if (c.assetId && !/^whisper/u.test(r.engine)) rememberSpeech(c.assetId, o.language ?? null, r.words, r.engine);
     return { words: toWords(r.words), via: r.engine === STORED_MEANWHILE ? "stored" : "server", engine: r.engine };
   } catch (e) {
     log(`main: server recognition failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`);

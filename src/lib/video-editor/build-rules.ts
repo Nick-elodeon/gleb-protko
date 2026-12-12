@@ -107,16 +107,18 @@ export type BrollPick = { clip: number; start: number; end: number; at: number; 
 export type Seg = { clip: number; start: number; end: number };
 
 /**
- * Pieces of b-roll clips the director put into `segments` (the cut is only the main clip's: they used to be dropped without a trace)
+ * Pieces of b-roll clips the director put into `segments` (the cut is only the talking clips'; was: the main clip's: they used to be dropped without a trace)
  * → b-roll at the place they had on the director's timeline. Pure.
  */
-export function strayBroll(segments: readonly Seg[], main: number): BrollPick[] {
+export function strayBroll(segments: readonly Seg[], main: number | ReadonlySet<number>): BrollPick[] {
   const out: BrollPick[] = [];
   let at = 0;
+  // owner 13.12: several clips may talk — a piece of any of them stays in the cut
+  const talks = (c: number) => (typeof main === "number" ? c === main : main.has(c));
   for (const s of segments) {
     const len = s.end - s.start;
     if (!(len > 0)) continue;
-    if (s.clip !== main) out.push({ clip: s.clip, start: s.start, end: s.start + Math.min(len, 5), at: +at.toFixed(3), why: "кусок подсъёма из выбора режиссёра" });
+    if (!talks(s.clip)) out.push({ clip: s.clip, start: s.start, end: s.start + Math.min(len, 5), at: +at.toFixed(3), why: "кусок подсъёма из выбора режиссёра" });
     else at += len;
   }
   return out;

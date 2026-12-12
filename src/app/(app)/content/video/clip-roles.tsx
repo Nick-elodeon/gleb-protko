@@ -1,0 +1,83 @@
+"use client";
+/**
+ * Owner 13.12: «это всё должно быть автоматизировано и само пониматься» — every picked video is listened to on the server and its label says
+ * what it is: «говорят: «Kā tu?…»» (spoken pieces and captions come from it) or «без речи → подсъём» (only the picture). One tap turns it over
+ * (говорят ↔ только картинка); no «Сделать основным». Used by «Новый ролик» (start.tsx) and «Реализовать» (realise-screen.tsx).
+ */
+import { useEffect, useMemo, useState } from "react";
+import clsx from "clsx";
+import { t } from "@/i18n";
+import { api } from "@/lib/api-client";
+import type { ScreenHearing } from "@/lib/video-editor/listen";
+import type { ItemRole } from "@/lib/video-editor/new-video";
+
+type Lang = "lv" | "ru" | "en";
+export type Listening = { heard: Record<string, ScreenHearing>; done: number; total: number; busy: boolean };
+
+/**
+ * The server's hearing of these pool videos (material ids), asked again every 3 s while some are being listened to. `lang`: «Язык видео».
+ * Device files are not on the server yet: they are listened to by the build.
+ */
+export function useListening(business: string, materialIds: readonly string[], lang: Lang | null, enabled = true): Listening {
+  const key = materialIds.join(",");
+  const [state, setState] = useState<{ for: string; heard: Record<string, ScreenHearing>; done: number; total: number }>({ for: "", heard: {}, done: 0, total: 0 });
+  useEffect(() => {
+    if (!enabled || !key || (business !== "polar" && business !== "homestory")) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const ask = async () => {
+      try {
+        const r = await api<{ clips: Record<string, ScreenHearing>; done: number; total: number }>("/api/video/listen", { method: "POST", body: { business, materialIds: key.split(","), ...(lang ? { speechLanguage: lang } : {}) } });
+        if (!live) return;
+        setState({ for: `${business}|${key}|${lang}`, heard: r.clips, done: r.done, total: r.total });
+        if (Object.values(r.clips).some((c) => c.state === "listening")) timer = setTimeout(() => void ask(), 3000);
+      } catch {
+        // the server could not say now: every clip is «послушаю при сборке» (the build listens anyway), never an endless «слушаю…»
+        if (live) setState({ for: `${business}|${key}|${lang}`, heard: Object.fromEntries(key.split(",").map((id) => [id, { state: "later", reason: "pending", quote: "", words: 0, language: null } as ScreenHearing])), done: 0, total: 0 });
+      }
+    };
+    void ask();
+    return () => { live = false; if (timer) clearTimeout(timer); };
+  }, [business, key, lang, enabled]);
+  const fresh = state.for === `${business}|${key}|${lang}`;
+  return useMemo(() => {
+    const heard = fresh ? state.heard : {};
+    return { heard, done: fresh ? state.done : 0, total: materialIds.length, busy: Object.values(heard).some((c) => c.state === "listening") };
+  }, [fresh, state, materialIds.length]);
+}
+
+/** The label of one clip (what the system decided, or the person's own pick). */
+export function roleText(r: ItemRole, heard: ScreenHearing | null | undefined, o: { device?: boolean; whole?: boolean; wholeBroll?: boolean } = {}): string {
+  if (o.whole) return t("montage.roles.whole");
+  // «не резать»: the other videos give only their picture, whatever they say (the build does exactly that)
+  if (o.wholeBroll) return t("montage.roles.brollWhole");
+  if (r.mine) return r.role === "speaking" ? t("montage.roles.mineTalks") : t("montage.roles.mineBroll");
+  if (!heard) return o.device ? t("montage.roles.later") : t("montage.roles.listening");
+  if (heard.state === "listening") return t("montage.roles.listening");
+  if (heard.state === "later") return t("montage.roles.later");
+  if (heard.state === "speaking") return heard.quote ? t("montage.roles.talks", { quote: heard.quote }) : t("montage.roles.talksPlain");
+  switch (heard.reason) {
+    case "few_words": return t("montage.roles.brollFew");
+    case "noise": return t("montage.roles.brollNoise");
+    case "short": return t("montage.roles.brollShort");
+    case "no_audio": return t("montage.roles.brollNoSound");
+    default: return t("montage.roles.broll");
+  }
+}
+
+/** The tappable label: dark = talks, light = only the picture, dashed = not heard yet. */
+export function RoleChip({ name, role, heard, device, whole, wholeBroll, disabled, onFlip, testId }: {
+  name: string; role: ItemRole; heard?: ScreenHearing | null; device?: boolean;
+  /** «не резать»: this clip is the one kept whole / one of the others (only its picture) */
+  whole?: boolean; wholeBroll?: boolean; disabled?: boolean; onFlip: () => void; testId?: string;
+}) {
+  const text = roleText(role, heard, { device, whole, wholeBroll });
+  return (
+    <button type="button" disabled={disabled} onClick={onFlip} aria-pressed={role.role === "speaking"} aria-label={t("montage.roles.tapAria", { name, what: text })}
+      data-testid={testId ?? "clip-role"} data-role={role.role ?? "unknown"} data-mine={role.mine ? "" : undefined}
+      className={clsx("chip min-h-[36px] max-w-[46%] shrink-0 truncate border px-2.5 text-xs font-semibold sm:max-w-[60%]",
+        role.role === "speaking" ? "border-ink bg-ink text-white" : role.role === "broll" ? "border-line bg-white text-muted" : "border-dashed border-line bg-white text-muted")}>
+      <span className="truncate">{text}</span>
+    </button>
+  );
+}

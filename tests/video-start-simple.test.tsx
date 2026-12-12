@@ -40,14 +40,17 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(html).not.toContain('data-testid="from-materials"');
   });
 
-  it("three files: the longest is the MAIN one (first, marked), the others are b-roll with «Сделать основным»; then languages → styles → text → the line «что будет сделано» → ONE button", () => {
+  it("three files: the longest is the MAIN one (first), every file says what it is (device files are listened to by the build), no «Сделать основным»; then languages → styles → text → the line «что будет сделано» → ONE button", () => {
     const f = (n: string) => new File([new Uint8Array(10)], n, { type: "video/mp4" });
     const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f("broll1.mp4"), f("talk.mov"), f("broll2.mp4")], metas: [{ duration: 12 }, { duration: 71 }, { duration: 30 }] }} />);
     const items = html.slice(html.indexOf('data-testid="start-items"'));
     expect(items.indexOf("talk.mov")).toBeLessThan(items.indexOf("broll1.mp4"));
     expect((html.match(/data-testid="start-item-main"/g) ?? []).length).toBe(1);
-    expect((html.match(/data-testid="start-make-main"/g) ?? []).length).toBe(2);
-    expect(html).toContain("Основное · речь");
+    // owner 13.12: no manual «Сделать основным»; each clip has a tappable label (talks ↔ only the picture)
+    expect(html).not.toContain('data-testid="start-make-main"');
+    expect((html.match(/data-testid="start-role"/g) ?? []).length).toBe(2);
+    expect((html.match(/>послушаю при сборке</g) ?? []).length).toBe(3);
+    expect(html).toContain("Каждое видео прослушивается");
     const ids = interactive(html);
     const at = (id: string) => ids.indexOf(id);
     expect(at("start-biz-homestory")).toBeGreaterThan(at("start-item-remove"));

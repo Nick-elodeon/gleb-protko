@@ -29,13 +29,18 @@ vi.mock("@/lib/ai", async (orig) => ({
   }),
 }));
 type W = { text: string; start: number; end: number };
-/** words the recogniser «hears» per material id; every call is counted per material id */
-const speech = { byMaterial: new Map<string, W[]>(), calls: [] as string[] };
+/** words the recogniser «hears» per material id (whisper) and what the cloud engine gives (`cloud`); every call is counted with its mode */
+const speech = { byMaterial: new Map<string, W[]>(), cloud: new Map<string, W[]>(), calls: [] as string[], modes: [] as string[] };
 vi.mock("@/lib/video-editor/main-speech", () => ({
-  recogniseMainOnServer: vi.fn(async (c: { materialId: string }) => {
+  recogniseMainOnServer: vi.fn(async (c: { materialId: string }, o: { mode?: string }) => {
     speech.calls.push(c.materialId);
-    const ws = speech.byMaterial.get(c.materialId) ?? [];
-    return { words: ws.map((w, i) => ({ id: i, ...w, raw: w.text })), via: "server", engine: "whisper.cpp" };
+    speech.modes.push(`${c.materialId}:${o.mode ?? "full"}`);
+    const asWords = (ws: W[]) => ws.map((w, i) => ({ id: i, ...w, raw: w.text }));
+    if (o.mode === "cloudOnly") {
+      const cw = speech.cloud.get(c.materialId);
+      return cw ? { words: asWords(cw), via: "server", engine: "elevenlabs" } : { words: [], via: "none", noCloud: true };
+    }
+    return { words: asWords(speech.byMaterial.get(c.materialId) ?? []), via: "server", engine: "whisper.cpp" };
   }),
 }));
 vi.mock("@/lib/video-editor/speech-fix", async (orig) => ({
@@ -114,7 +119,7 @@ beforeEach(async () => {
   (await import("@/lib/video-editor/speech-cache")).clearSpeechCache();
   await D().insert(S().users).values([{ id: OWNER, email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }] as never);
   await flags.setFeatureFlag("content.video", true);
-  ai.picks = null; ai.calls = 0; ai.prompts = []; speech.byMaterial.clear(); speech.calls = [];
+  ai.picks = null; ai.calls = 0; ai.prompts = []; speech.byMaterial.clear(); speech.cloud.clear(); speech.calls = []; speech.modes = [];
 });
 
 // ------------------------------------------------------------------ pure rules
@@ -203,8 +208,13 @@ describe("сборка: два говорящих клипа, один немо�
   const input = (ids: string[], mainId: string, extra: Partial<import("@/lib/video-editor/from-materials").FromMaterialsInput> = {}) =>
     ({ business: "polar" as const, materialIds: ids, mainId, language: "lv" as const, speechLanguage: "lv" as const, request: "Ролик про вечер в Polar: знакомство и разговор на камнях", aiConsent: true, plaques: false, ...extra });
 
-  it("роли сами: говорят 1 и 3, подсъёмы 2 и 4; режиссёр видит обе расшифровки; куски из обоих; титры каждого куска — его слова; подсъёмы — из немых; сохранённые слова не распознаются заново", async () => {
+  it("роли сами: говорят 1 и 3, подсъёмы 2 и 4; режиссёр видит обе расшифровки; куски из обоих; титры каждого куска — его слова (облако, не сохранённый whisper); подсъёмы — из немых", async () => {
     const { lobby, silent, stones, noise } = await four();
+    // the cloud engine hears the stones clip right (the stored whisper words below are «Kā tu?» too, but whisper's: they only decide)
+    speech.cloud.set(stones.materialId, [
+      { text: "Kā", start: 0.7, end: 0.9 }, { text: "tev", start: 0.95, end: 1.1 }, { text: "iet?", start: 1.12, end: 1.3 },
+      { text: "Labi,", start: 4.2, end: 4.5 }, { text: "paldies,", start: 4.6, end: 5.0 }, { text: "ļoti", start: 5.1, end: 5.4 }, { text: "labi.", start: 5.5, end: 5.9 },
+    ]);
     // the stones clip was recognised at upload (background queue): its words are stored
     const { WHISPER_ENGINE } = await import("@/lib/video-editor/speech-store");
     await D().insert(S().assetSpeech).values({ assetId: stones.id, language: "lv", engine: WHISPER_ENGINE, words: STONES });
@@ -217,8 +227,9 @@ describe("сборка: два говорящих клипа, один немо�
     // roles decided by listening
     expect(r.roles?.map((x) => [x.role, x.reason, x.overridden])).toEqual([["speaking", "speech", false], ["broll", "no_audio", false], ["speaking", "speech", false], ["broll", "noise", false]]);
     expect(r.roles?.[2].quote).toBe("Kā tu? Labi, paldies, ļoti…");
-    // stored words reused: the stones clip never went to the recogniser; the silent one has no sound to recognise
-    expect(speech.calls.sort()).toEqual([lobby.materialId, noise.materialId].sort());
+    // stored whisper words decided the stones clip talks (no full recognition); its captions then came from the cloud engine only
+    // (cloudOnly); the silent one has no sound to recognise
+    expect(speech.modes.sort()).toEqual([`${lobby.materialId}:full`, `${noise.materialId}:full`, `${stones.materialId}:cloudOnly`].sort());
     // «Слушаю видео n/m» (every listened clip counts, the silent one too)
     expect(stages.some((x) => /^speech \d\/4…$/u.test(x))).toBe(true);
     // the director got both transcripts and the rule «pieces from any talking clip»
@@ -226,7 +237,9 @@ describe("сборка: два говорящих клипа, один немо�
     const prompt = ai.prompts[0];
     expect(prompt).toMatch(/Говорят \(речь расшифрована\) клипы 1 \(clip=0\), 3 \(clip=2\)/u);
     expect(prompt).toContain("Polar komanda.");
-    expect(prompt).toContain("Kā tu?");
+    // the director reads the captions engine's words (cloud), never the stored whisper ones
+    expect(prompt).toContain("Kā tev iet?");
+    expect(prompt).not.toContain("Kā tu?");
     expect(prompt).not.toContain("ааа");
     // pieces from both talking clips, in the director's order
     expect([...new Set(r.segments.map((x) => x.clip))]).toEqual([0, 2]);
@@ -240,7 +253,8 @@ describe("сборка: два говорящих клипа, один немо�
     expect(texts.slice(0, 5)).toEqual(["Labdien,", "mēs", "esam", "Polar", "komanda."]);
     const ka = texts.indexOf("Kā");
     expect(ka).toBeGreaterThan(texts.indexOf("atkal."));
-    expect(texts.slice(ka)).toEqual(["Kā", "tu?", "Labi,", "paldies,", "ļoti", "labi."]);
+    expect(texts.slice(ka)).toEqual(["Kā", "tev", "iet?", "Labi,", "paldies,", "ļoti", "labi."]);
+    expect(texts).not.toContain("tu?");
     const firstLen = r.segments.filter((x) => x.clip === 0).reduce((n, x) => n + x.end - x.start, 0);
     expect(doc.words[ka].start).toBeGreaterThanOrEqual(firstLen - 0.05);
     for (let i = 1; i < doc.words.length; i++) expect(doc.words[i].start).toBeGreaterThanOrEqual(doc.words[i - 1].start);
@@ -250,6 +264,8 @@ describe("сборка: два говорящих клипа, один немо�
     expect(log).toMatch(/clip 3: speech lv 6 word\(s\) "Kā tu\? Labi, paldies, ļoti…", \d+ % of the clip \[stored\] → speaking/u);
     expect(log).toMatch(/clip 4: no meaningful words \(2 heard: noise \/ fillers\).* → b-roll/u);
     expect(log).toMatch(/clip 2: no sound track → b-roll/u);
+    expect(log).toMatch(/clip 3 captions from: elevenlabs/u);
+    expect(log).toMatch(/clip 1 captions from: whisper\.cpp/u);
     expect(log).toMatch(/render: \d+ piece\(s\) in one pass from 2 clips \(sound brought to one loudness\)/u);
     // the draft has the sound of both talks
     const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", `/tmp/polar-test-storage/${(await D().select().from(S().assets).where(eq(S().assets.id, r.assetId)))[0].storageKey}`], { encoding: "utf8" });
@@ -259,7 +275,7 @@ describe("сборка: два говорящих клипа, один немо�
     const screen = await listenMaterials(owner(), "polar", [lobby.materialId, silent.materialId, stones.materialId, noise.materialId], "lv");
     expect(Object.values(screen.clips).map((c) => c.state)).toEqual(["speaking", "broll", "speaking", "broll"]);
     expect(screen.done).toBe(4);
-    expect(speech.calls.length).toBe(2);
+    expect(speech.calls.length).toBe(3);
   }, 300_000);
 
   it("нажатие человека: «только картинка» на говорящем, «говорят» на шумном — сервер так и собирает (и не тратит распознавание на «только картинку»)", async () => {
@@ -289,4 +305,65 @@ describe("сборка: два говорящих клипа, один немо�
     expect(ai.prompts[0]).toMatch(/ВИДЕО УЖЕ СМОНТИРОВАНО/u);
     expect(ai.prompts[0]).not.toMatch(/Говорят \(речь расшифрована\)/u);
   }, 300_000);
+});
+
+describe("облачные слова: хранятся по видео и языку, переживают перезапуск; экран не тратит облако", () => {
+  const pcm = () => { const p = new Float32Array(16_000 * 4); for (let i = 0; i < p.length; i++) p[i] = Math.sin(i / 7) * (i > 8000 && i < 56000 ? 0.4 : 0.001); return p; };
+  const CLOUD_WORDS = [{ text: "Labdien", start: 0.6, end: 1.2 }, { text: "visiem!", start: 1.3, end: 2 }];
+  async function realSpeech() { return vi.importActual<typeof import("@/lib/video-editor/main-speech")>("@/lib/video-editor/main-speech"); }
+
+  it("облако → asset_speech_cloud; следующий раз (после «перезапуска») — без нового распознавания; whisper их не перезаписывает и не подменяет", async () => {
+    const ms = await realSpeech();
+    const store = await import("@/lib/video-editor/speech-store");
+    const cache = await import("@/lib/video-editor/speech-cache");
+    const v = await material(TALK1, "IMG_2454.MOV");
+    const run = vi.fn(async (e: string) => ({ words: CLOUD_WORDS, name: e === "cloud" ? "elevenlabs" : "whisper.cpp" }));
+    const deps = { ...ms.serverSpeechDeps, whisper: async () => true, cloudProvider: async () => "elevenlabs", gemini: async () => false, run } as import("@/lib/video-editor/main-speech").MainSpeechDeps;
+    const a = await ms.recogniseMainOnServer({ pcm: pcm(), assetId: v.id, materialId: v.materialId }, { business: "homestory", language: "lv", userId: null }, deps);
+    expect(a).toMatchObject({ via: "server", engine: "elevenlabs" });
+    expect(run.mock.calls.map((c) => c[0])).toEqual(["cloud"]);
+    const [row] = await D().select().from(S().assetSpeechCloud).where(eq(S().assetSpeechCloud.assetId, v.id));
+    expect(row).toMatchObject({ language: "lv", engine: "cloud:elevenlabs" });
+    // a whisper row of the same asset never replaces the cloud one
+    await store.saveSpeech(v.id, "lv", [{ text: "Opinga", start: 0.6, end: 1.2 }]);
+    expect((await store.storedCloudSpeech([v.id], "lv")).get(v.id)?.words.map((w) => w.text)).toEqual(["Labdien", "visiem!"]);
+    // a restart: the memory is empty — the stored cloud words come back, nothing runs; the whisper words are not used
+    cache.clearSpeechCache();
+    const b = await ms.recogniseMainOnServer({ pcm: pcm(), assetId: v.id, materialId: v.materialId }, { business: "homestory", language: "lv", userId: null }, deps);
+    expect(b).toMatchObject({ via: "stored", engine: "cloud:elevenlabs" });
+    expect(b.words.map((w) => w.text)).toEqual(["Labdien", "visiem!"]);
+    expect(run).toHaveBeenCalledTimes(1);
+    // the build's «captions from the cloud» pass takes them too
+    cache.clearSpeechCache();
+    const c = await ms.recogniseMainOnServer({ pcm: pcm(), assetId: v.id, materialId: v.materialId }, { business: "homestory", language: "lv", userId: null, mode: "cloudOnly" }, deps);
+    expect(c.engine).toBe("cloud:elevenlabs");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("«decide» (экран): только сохранённые слова или whisper.cpp на сервере, облако — никогда; «cloudOnly» без облака — ничего не запускает", async () => {
+    const ms = await realSpeech();
+    const run = vi.fn(async (e: string) => ({ words: CLOUD_WORDS, name: e === "cloud" ? "elevenlabs" : "whisper.cpp" }));
+    const base = { ...ms.serverSpeechDeps, stored: async () => null, storedCloud: async () => null, save: async () => undefined, saveCloud: async () => undefined, whisper: async () => true, gemini: async () => true, run } as import("@/lib/video-editor/main-speech").MainSpeechDeps;
+    const d = await ms.recogniseMainOnServer({ pcm: pcm(), assetId: null, materialId: "m" }, { business: "homestory", language: "lv", userId: null, mode: "decide" }, { ...base, cloudProvider: async () => "elevenlabs" });
+    expect(d.engine).toBe("whisper.cpp");
+    expect(run.mock.calls.map((c) => c[0])).toEqual(["whisper"]);
+    run.mockClear();
+    const n = await ms.recogniseMainOnServer({ pcm: pcm(), assetId: null, materialId: "m" }, { business: "homestory", language: "lv", userId: null, mode: "cloudOnly" }, { ...base, cloudProvider: async () => null, gemini: async () => false });
+    expect(n).toMatchObject({ words: [], noCloud: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("/api/video/listen: клип без сохранённых слов слушается в фоне в режиме «decide» (без облака), потом экран знает роль", async () => {
+    const v = await material(TALK2, "IMG_2446.MOV");
+    speech.byMaterial.set(v.materialId, STONES);
+    const { listenMaterials } = await import("@/lib/video-editor/listen");
+    const first = await listenMaterials(owner(), "polar", [v.materialId], "lv");
+    expect(first.clips[v.materialId].state).toBe("listening");
+    let now = first;
+    for (let i = 0; i < 100 && now.clips[v.materialId].state === "listening"; i++) { await new Promise((r) => setTimeout(r, 100)); now = await listenMaterials(owner(), "polar", [v.materialId], "lv"); }
+    expect(now.clips[v.materialId]).toMatchObject({ state: "speaking", quote: "Kā tu? Labi, paldies, ļoti…" });
+    expect(speech.modes).toEqual([`${v.materialId}:decide`]);
+    const route = readFileSync("src/lib/video-editor/listen.ts", "utf8");
+    expect(route).toMatch(/mode: "decide"/u);
+  });
 });

@@ -53,6 +53,20 @@ export const assetSpeech = pgTable("asset_speech", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
+/**
+ * Owner 13.12: timed words of an asset's speech from a CLOUD engine (the captions engine where the brand's flags allow it — whisper captions
+ * were «Opinga uz glot pušadiem»), kept per asset + speech language, so a restart or the next build never sends the same sound again.
+ * Separate from `asset_speech` (whisper.cpp): whisper words never overwrite these, and these are preferred when present.
+ */
+export const assetSpeechCloud = pgTable("asset_speech_cloud", {
+  assetId: uuid("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  language: text("language").notNull(),
+  /** `cloud:<engine>` (the provider / model that gave the words) */
+  engine: text("engine").notNull(),
+  words: jsonb("words").$type<{ text: string; start: number; end: number }[]>().notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.assetId, t.language] })]);
+
 /** Content media kinds (Instagram); document/other are private attachments only. */
 export const MEDIA_KINDS = ["image", "video", "audio"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];

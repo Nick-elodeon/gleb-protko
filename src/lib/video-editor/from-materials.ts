@@ -49,7 +49,7 @@ import { cachedProxy, cachedStills, canCopyWhole, copyWhole, keyframeStills, pic
 import { storeBrollClip } from "./broll-clip";
 import type { MontageInsert } from "./doc";
 import { whileInteractive, whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
-import { saveSpeech, storedSpeech } from "./speech-store";
+import { saveSpeech, storedCloudSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 import { roughSignals } from "./intent";
 import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
@@ -420,7 +420,11 @@ type Clip = { m: MaterialItem; name: string;
   /** how its words came (the journal): stored, this device, the engine */
   heardVia?: string;
   /** its recognition failed (a time limit, an engine error): «not heard», never «no speech» */
-  heardFailed?: boolean };
+  heardFailed?: boolean;
+  /** the engine its words came from (the captions' engine, said in the journal) */
+  wordsEngine?: string;
+  /** recognised in this build with the brand's full engine plan (the captions engine was tried already) */
+  triedFull?: boolean };
 
 const PICK_SCHEMA = {
   type: "object", additionalProperties: false, required: ["title", "summary", "genre", "segments", "broll"],
@@ -919,7 +923,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const rowsNow = picked as PickedRow[];
   const forced = rowsNow.map((r) => (multi ? input.roles?.[r.m.id] : undefined));
   const storedOf = multi ? await storedSpeech(rowsNow.slice(1).map((r) => r.a.id), speechLang).catch(() => new Map<string, { words: LocalWord[]; language: string }>()) : new Map<string, { words: LocalWord[]; language: string }>();
-  const knownWords = (k: number) => k > 0 && (storedOf.has(rowsNow[k].a.id) || !!cachedSpeech(rowsNow[k].a.id, speechLang)?.words.length || !!input.deviceWords?.[rowsNow[k].m.id]?.length);
+  // cloud words kept from an earlier build (asset_speech_cloud): the captions engine's words, preferred over whisper's
+  const cloudOf = multi ? await storedCloudSpeech(rowsNow.slice(1).map((r) => r.a.id), speechLang).catch(() => new Map<string, { words: LocalWord[]; language: string; engine: string }>()) : new Map<string, { words: LocalWord[]; language: string; engine: string }>();
+  const knownWords = (k: number) => k > 0 && (storedOf.has(rowsNow[k].a.id) || cloudOf.has(rowsNow[k].a.id) || !!cachedSpeech(rowsNow[k].a.id, speechLang)?.words.length || !!input.deviceWords?.[rowsNow[k].m.id]?.length);
   const plan = multi ? listenPlan(rowsNow.map((r, k) => ({ duration: r.a.durationSec ?? LISTEN.minClipSec, known: knownWords(k), force: forced[k] }))) : null;
   const listenTotal = plan ? plan.listen.filter(Boolean).length : 0;
   const listenMany = listenTotal > 1;
@@ -980,15 +986,18 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         speechFailed = r.failed;
         mc.heardFailed = !!r.failed;
         mc.heardVia = `${r.via}${r.engine ? ` ${r.engine}` : ""}`;
+        mc.wordsEngine = r.engine;
+        mc.triedFull = true;
         log(`main speech: ${r.words.length} words via ${r.via}${r.engine ? ` (${r.engine})` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         // never silent: the main video has speech but nothing recognised it
         if (!r.words.length && mc.voiced) speechMissed = true;
       } else if (!mc.words.length) log("main speech: not run — no sound to recognise");
-      else { mc.heardVia = "this device"; log(`main speech: ${mc.words.length} words from this device`); }
+      else { mc.heardVia = "this device"; mc.wordsEngine = "whisper (this device)"; log(`main speech: ${mc.words.length} words from this device`); }
     };
     /**
-     * Owner 13.12: another clip is listened to the same way — stored / device words first (no recognition), else the brand's engines
-     * (main-speech.ts, stored whisper words preferred, cloud words cached per asset + language). Never throws: a failure is «not heard».
+     * Owner 13.12: another clip is listened to the same way — stored / device words first (no recognition), else the brand's engines by
+     * quality (main-speech.ts: cloud first where the flags allow; cloud words stored per asset + language). Never throws: a failure is
+     * «not heard».
      */
     const otherSpeech = async (c: Clip, k: number) => {
       if (c.words.length) return;
@@ -996,9 +1005,11 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const t0 = Date.now();
       try {
         const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: c.pcm, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} speech: ${l}`), signal: ctl.signal, preferStored: true });
+        const r = await recogniseMainOnServer({ pcm: c.pcm, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} speech: ${l}`), signal: ctl.signal });
         c.words = r.words;
         c.heardFailed = !!r.failed;
+        c.wordsEngine = r.engine;
+        c.triedFull = true;
         c.heardVia = `${r.via}${r.engine ? ` ${r.engine}` : ""}, ${((Date.now() - t0) / 1000).toFixed(1)} s`;
       } catch (e) { c.heardFailed = true; log(`clip ${k + 1} speech: failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`); }
     };
@@ -1047,11 +1058,19 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const dw = input.deviceWords?.[c.m.id];
       if (dw?.length && c.pcm) {
         const g = guardWords(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), { duration: c.pcm.length / ANALYSIS_RATE });
-        if (!g.significant) { c.words = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })); c.heardVia = "this device"; }
+        if (!g.significant) { c.words = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })); c.heardVia = "this device"; c.wordsEngine = "whisper (this device)"; }
       }
       // another clip whose words the server already has (the background recognition at upload): taken as they are, nothing recognised
-      const storedWords = k !== main && listens && c.pcm && !c.words.length ? storedOf.get(r.a.id) : undefined;
-      if (storedWords && c.pcm) { c.words = fitWordsToSound(storedWords.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })); c.heardVia = "stored"; }
+      // cloud words kept from before are the captions' words; stored whisper words only DECIDE whether the clip talks (a talking clip gets
+      // the cloud engine's words below, owner 13.12: whisper captions were «Opinga uz glot pušadiem»)
+      const cloudWords = k !== main && listens && c.pcm && !c.words.length ? cloudOf.get(r.a.id) : undefined;
+      const storedWords = k !== main && listens && c.pcm && !c.words.length && !cloudWords ? storedOf.get(r.a.id) : undefined;
+      const heardWords = cloudWords ?? storedWords;
+      if (heardWords && c.pcm) {
+        c.words = fitWordsToSound(heardWords.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+        c.heardVia = cloudWords ? `stored ${cloudWords.engine}` : "stored";
+        c.wordsEngine = cloudWords ? cloudWords.engine : "whisper.cpp (stored)";
+      }
       // the main video's speech starts now and runs while the b-roll clips are prepared (it waits for nothing else)
       if (main !== null && k === main) speechRun = mainSpeech(c).catch((e) => { log(`main speech: failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`); if (c.voiced) speechMissed = true; });
       // frames only of clips the gate lets the AI see: one decode pass of the proxy / small file; a big b-roll without a proxy → its key frames
@@ -1117,6 +1136,31 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       log(`roles: speaking ${roles.flatMap((r, k) => (r === "speaking" ? [`c${k + 1}`] : [])).join(", ")}; b-roll ${roles.flatMap((r, k) => (r === "broll" ? [`c${k + 1}`] : [])).join(", ") || "none"}`);
     }
     const speakers = new Set(roles.flatMap((r, k) => (r === "speaking" ? [k] : [])));
+    // owner 13.12: the captions of EVERY talking piece come from the best engine, as the main clip's — a talking clip whose words are
+    // whisper's (stored at upload, from this device) is recognised by the cloud engine now (where the brand's flags allow it), in parallel,
+    // within what is left of the build's sound limit; no cloud engine / over the limit / a cloud failure → the whisper words stay (said)
+    if (plan) {
+      const whisperWords = (c: Clip) => !c.wordsEngine || /whisper/iu.test(c.wordsEngine);
+      const up = [...speakers].filter((k) => { const c = clips[k]; return c.words.length > 0 && !!c.pcm && !c.triedFull && whisperWords(c); });
+      let room = Math.max(0, LISTEN.maxAudioSec - plan.seconds);
+      const go = up.filter((k) => { const d = clips[k].probe.duration; if (d > room) { log(`clip ${k + 1} captions: cloud skipped — over ${LISTEN.maxAudioSec / 60} min of new sound in this build; whisper words stay`); return false; } room -= d; return true; });
+      let upN = 0;
+      if (go.length) onStage("speech", t("montage.build.captionsNote", { n: 1, of: go.length }), 0);
+      await eachLimit(go, LISTEN.parallel, async (k) => {
+        const c = clips[k];
+        const t0 = Date.now();
+        try {
+          const { recogniseMainOnServer } = await import("./main-speech");
+          const r = await recogniseMainOnServer({ pcm: c.pcm!, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} captions: ${l}`), signal: ctl.signal, mode: "cloudOnly" });
+          if (r.noCloud) log(`clip ${k + 1} captions: no cloud engine for this brand / language — whisper words stay`);
+          else if (r.words.length) { c.words = r.words; c.wordsEngine = r.engine ?? "cloud"; log(`clip ${k + 1} captions: ${r.words.length} words via ${r.via} ${r.engine ?? ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`); }
+          else log(`clip ${k + 1} captions: the cloud gave nothing${r.failed ? ` (${r.failed})` : ""} — whisper words stay`);
+        } catch (e) { log(`clip ${k + 1} captions: cloud failed — ${String((e as Error)?.message ?? e).slice(0, 160)}; whisper words stay`); }
+        upN++;
+        onStage("speech", t("montage.build.captionsNote", { n: Math.min(go.length, upN + 1), of: go.length }), Math.min(0.99, upN / go.length));
+      });
+      for (const k of speakers) if (clips[k].words.length) log(`clip ${k + 1} captions from: ${clips[k].wordsEngine ?? "unknown"}`);
+    }
     // the AI writes the heard speech right (one call per clip, several clips at once: one after another took ~20 s × 7 clips with no stage
     // shown); HomeStory: the main model; Polar (owner 10.12): the quick correction (main model, no thinking), ≤ 20 s, then the heard words stay
     // only the talking clips' words are written right (a b-roll clip's stray words give no captions)

@@ -25,6 +25,9 @@ type Lang = "lv" | "ru" | "en";
 export type MainSpeechDeps = {
   stored: (assetId: string, language: Lang | null) => Promise<GWord[] | null>;
   save: (assetId: string, language: Lang, words: GWord[]) => Promise<void>;
+  /** owner 13.12: stored CLOUD words of this asset + language (asset_speech_cloud) — preferred over whisper's; absent = none kept */
+  storedCloud?: (assetId: string, language: Lang) => Promise<{ words: GWord[]; engine: string } | null>;
+  saveCloud?: (assetId: string, language: Lang, engine: string, words: GWord[]) => Promise<void>;
   whisper: () => Promise<boolean>;
   cloudProvider: () => Promise<string | null>;
   gemini: () => Promise<boolean>;
@@ -57,26 +60,41 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
   /** the build was stopped (its hard ceiling): the running engine is killed */
   signal?: AbortSignal;
   /**
-   * owner 13.12 (every selected clip is listened to): stored whisper words are taken even when a cloud engine would be first — for the
-   * clips besides the main one the stored words decide whether the clip talks and give its captions; nothing is recognised twice
+   * owner 13.12 (every selected clip is listened to):
+   *  - `full` (default): the captions engine — stored cloud words, else stored whisper words only when whisper is the best engine, else
+   *    the brand's engines by quality;
+   *  - `decide`: only to tell whether a clip talks (the screen, before «Сделать»): stored words of any engine, else whisper.cpp on our
+   *    server — NEVER a cloud call (no cloud spend before the build);
+   *  - `cloudOnly`: a talking clip whose words are whisper's gets the cloud engine's words for its captions; no cloud engine for this
+   *    brand / language → nothing runs (`noCloud`), the caller keeps the whisper words.
    */
-  preferStored?: boolean }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure }> {
+  mode?: "full" | "decide" | "cloudOnly" }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure; noCloud?: boolean }> {
   const log = o.log ?? (() => undefined);
   const toWords = (ws: readonly GWord[]) => fitWordsToSound(ws.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
   const duration = c.pcm.length / RATE;
   const engines = mainEngines({ business: o.business, seconds: duration, cloudProvider: await deps.cloudProvider().catch(() => null), gemini: await deps.gemini().catch(() => false), whisper: await deps.whisper().catch(() => false) });
   // whisper.cpp needs the language (no detection pass); the cloud engines too — without «Язык видео» only whisper with its own detection
   const lang: Lang | undefined = o.language;
-  const usable = lang ? engines : engines.filter((e) => e === "whisper");
+  const mode = o.mode ?? "full";
+  const all = lang ? engines : engines.filter((e) => e === "whisper");
+  const usable = mode === "decide" ? all.filter((e) => e === "whisper") : mode === "cloudOnly" ? all.filter((e) => e !== "whisper") : all;
   // stored words are whisper.cpp words (the background queue, earlier builds — on a long clip partly the fast model): reused only when
   // whisper is the best engine this build has; with a cloud engine first (HomeStory; Polar since the owner's 12.12 decision) the cloud
   // recognises again — the stored words were the poor «Opinga uz glot pušadiem» captions of 12.12
   // words a cloud engine already gave for this very sound (the screen's listening, an earlier build): no second recognition
+  // (hot cache in memory, then the stored cloud words of asset_speech_cloud — a restart or the next build reuses them)
   const mem = c.assetId ? cachedSpeech(c.assetId, o.language ?? null) : null;
   if (mem?.words.length) { log(`main: words recognised before (${mem.engine}) ${mem.words.length}`); return { words: toWords(mem.words), via: "stored", engine: mem.engine }; }
-  if (c.assetId && (!usable.length || usable[0] === "whisper" || o.preferStored)) {
+  const kept = c.assetId && lang && deps.storedCloud ? await deps.storedCloud(c.assetId, lang).catch(() => null) : null;
+  if (kept?.words.length && c.assetId) {
+    rememberSpeech(c.assetId, lang ?? null, kept.words, kept.engine);
+    log(`main: stored ${kept.engine} words ${kept.words.length}`);
+    return { words: toWords(kept.words), via: "stored", engine: kept.engine };
+  }
+  if (mode === "cloudOnly" && !usable.length) { log("main: no cloud engine for this brand / language — whisper words stay"); return { words: [], via: "none", noCloud: true }; }
+  if (c.assetId && mode !== "cloudOnly" && (!usable.length || usable[0] === "whisper")) {
     const have = await deps.stored(c.assetId, o.language ?? null).catch(() => null);
-    if (have?.length) { log(`main: stored words ${have.length}`); return { words: toWords(have), via: "stored" }; }
+    if (have?.length) { log(`main: stored words ${have.length}`); return { words: toWords(have), via: "stored", engine: "whisper.cpp (stored)" }; }
   } else if (c.assetId) log(`main: stored whisper words skipped — ${usable[0]} first`);
   if (!usable.length) { log("main: no server engine"); return { words: [], via: "none" }; }
   const wav = Buffer.from(encodeWav(c.pcm, RATE));
@@ -104,8 +122,11 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
     if (r.silent || !r.words.length) return { words: [], via: "none" };
     // stored only what the background queue itself would store (whisper.cpp words): the queue skips it next time
     if (c.assetId && lang && /^whisper/u.test(r.engine) && r.engine !== STORED_MEANWHILE) await deps.save(c.assetId, lang, r.words).catch(() => undefined);
-    // a cloud engine's words: kept in memory for this asset + language (the screen, the build and the next build take them)
-    else if (c.assetId && !/^whisper/u.test(r.engine)) rememberSpeech(c.assetId, o.language ?? null, r.words, r.engine);
+    // a cloud engine's words: stored for this asset + language (asset_speech_cloud; whisper rows untouched) and kept hot in memory
+    else if (c.assetId && !/^whisper/u.test(r.engine)) {
+      rememberSpeech(c.assetId, o.language ?? null, r.words, r.engine);
+      if (lang && deps.saveCloud) await deps.saveCloud(c.assetId, lang, r.engine, r.words).catch(() => undefined);
+    }
     return { words: toWords(r.words), via: r.engine === STORED_MEANWHILE ? "stored" : "server", engine: r.engine };
   } catch (e) {
     log(`main: server recognition failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`);
@@ -138,6 +159,12 @@ export const serverSpeechDeps: MainSpeechDeps = {
     return (m.get(assetId)?.words as GWord[] | undefined) ?? null;
   },
   save: async (assetId, language, words) => { const { saveSpeech } = await import("./speech-store"); await saveSpeech(assetId, language, words.map((w) => ({ text: w.text, start: w.start, end: w.end })) as never); },
+  storedCloud: async (assetId, language) => {
+    const { storedCloudSpeech } = await import("./speech-store");
+    const m = (await storedCloudSpeech([assetId], language)).get(assetId);
+    return m ? { words: m.words as GWord[], engine: m.engine } : null;
+  },
+  saveCloud: async (assetId, language, engine, words) => { const { saveCloudSpeech } = await import("./speech-store"); await saveCloudSpeech(assetId, language, engine, words.map((w) => ({ text: w.text, start: w.start, end: w.end })) as never); },
   whisper: async () => (await import("./whisper-local")).whisperAvailable(),
   cloudProvider: async () => (await import("@/lib/stt")).timedSttProvider(),
   gemini: async () => (await import("./montage-asr")).montageCloudAsrEnabled(),

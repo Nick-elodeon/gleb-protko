@@ -176,7 +176,8 @@ function runQueued(job: () => Promise<void>): void {
 
 /**
  * The «Новый ролик» / «Реализовать» lists: what each picked pool video is (talks / b-roll) — from what is known at once (stored words of the
- * background recognition, an earlier listening or build); the rest are listened to on the server in the background (the screen asks again:
+ * background recognition, an earlier listening or build); the rest are listened to by whisper.cpp on our server in the background (never
+ * a cloud call before «Сделать»: the captions engine runs in the build) (the screen asks again:
  * «Слушаю видео 3/7…»). Only `listenAudioSec` of new sound per call; the rest is listened to by the build. Nothing of the words leaves the
  * server but the short quote. Read rules of the pool apply (the caller checks the business).
  */
@@ -184,7 +185,9 @@ export async function listenForScreen(o: { business: Business; userId: string | 
   videos: ReadonlyArray<{ materialId: string; assetId: string; storageKey: string; bytes: number | null; durationSec: number | null }> }): Promise<{ clips: Record<string, ScreenHearing>; done: number; total: number }> {
   const { storedSpeech } = await import("./speech-store");
   const { cachedSpeech } = await import("./speech-cache");
+  const { storedCloudSpeech } = await import("./speech-store");
   const stored = await storedSpeech(o.videos.map((v) => v.assetId), o.language).catch(() => new Map<string, { words: Array<{ text: string; start: number; end: number }>; language: string }>());
+  const cloud = await storedCloudSpeech(o.videos.map((v) => v.assetId), o.language).catch(() => new Map<string, { words: Array<{ text: string; start: number; end: number }>; language: string }>());
   const clips: Record<string, ScreenHearing> = {};
   let newSec = 0, done = 0;
   for (const v of o.videos) {
@@ -194,7 +197,7 @@ export async function listenForScreen(o: { business: Business; userId: string | 
     let h: Hearing | null = rec?.hearing ?? null;
     if (!h && v.durationSec !== null && dur < LISTEN.minClipSec) h = unheard("short");
     if (!h) {
-      const known = stored.get(v.assetId) ?? cachedSpeech(v.assetId, o.language);
+      const known = cloud.get(v.assetId) ?? cachedSpeech(v.assetId, o.language) ?? stored.get(v.assetId);
       if (known) { h = judgeSpeech({ words: known.words, duration: dur || Math.max(0, ...known.words.map((w) => w.end)), language: known.language }); rememberHearing(v.assetId, o.language, h); }
     }
     if (h) { clips[v.materialId] = screenOf(h, false); done++; continue; }
@@ -230,7 +233,7 @@ async function hearPoolVideo(v: { materialId: string; assetId: string; storageKe
     if (!s) return unheard("not_heard");
     if (!s.audible) return judgeSpeech({ words: [], duration: p.duration, voiced: false });
     const { recogniseMainOnServer } = await import("./main-speech");
-    const r = await recogniseMainOnServer({ pcm: s.pcm, assetId: v.assetId, materialId: v.materialId }, { business: o.business, language: o.language ?? undefined, userId: o.userId, preferStored: true, log: (l) => console.error(`[listen] ${v.materialId}: ${l}`) });
+    const r = await recogniseMainOnServer({ pcm: s.pcm, assetId: v.assetId, materialId: v.materialId }, { business: o.business, language: o.language ?? undefined, userId: o.userId, mode: "decide", log: (l) => console.error(`[listen] ${v.materialId}: ${l}`) });
     if (r.failed) return unheard("not_heard");
     return judgeSpeech({ words: r.words, duration: p.duration, voiced: s.voiced, language: o.language });
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }

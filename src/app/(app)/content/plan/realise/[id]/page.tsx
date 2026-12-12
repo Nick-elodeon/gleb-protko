@@ -1,6 +1,4 @@
 import { notFound } from "next/navigation";
-import { and, desc, eq, isNull, like, notInArray, or } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -8,8 +6,8 @@ import { getIdea, ideaAssets, ideaView } from "@/lib/content/d/ideas";
 import { ideaRequest, realiseState } from "@/lib/content/d/realise";
 import { isRealiseFormat, suggestRealisePhotos, suggestRealiseVideos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
 import { ideaLanguageOf } from "@/lib/content/d/plan-language";
-import { libraryMaterial } from "@/lib/pool/published-import";
 import { getBrand } from "@/lib/posts";
+import { businessPhotoRows, toMaterialPhoto } from "@/lib/pool/business-photos";
 import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-screen";
 
 export const dynamic = "force-dynamic";
@@ -34,11 +32,8 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
   const requests = Object.fromEntries(await Promise.all(langs.map(async (l) => [l, await ideaRequest(idea, l)] as const))) as Record<RealiseLang, string>;
 
   // the business's own pool photos and «Общее» (never the other brand's), newest first
-  const M = schema.materialItems, A = schema.assets;
-  const photoRows = await db().select({ m: M, a: A }).from(M).innerJoin(A, eq(A.id, M.assetId))
-    .where(and(isNull(M.deletedAt), isNull(A.deletedAt), libraryMaterial(), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), eq(A.kind, "image"), or(isNull(M.business), eq(M.business, business))))
-    .orderBy(desc(M.createdAt)).limit(600);
-  const photos: RealisePhoto[] = photoRows.map(({ m, a }) => ({ assetId: a.id, thumb: `/api/pool/${m.id}/thumb`, src: `/api/pool/${m.id}/preview`, createdAt: m.createdAt.toISOString(), description: a.description ?? m.description ?? null }));
+  const photoRows = await businessPhotoRows(business);
+  const photos: RealisePhoto[] = photoRows.map(toMaterialPhoto);
   const { recentVideoMaterials } = await import("@/lib/video-editor/from-materials");
   const { speechWordCounts } = await import("@/lib/video-editor/speech-store");
   const vids = (await recentVideoMaterials(s, 300)).filter((m) => !m.business || m.business === business);

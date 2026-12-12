@@ -68,6 +68,8 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [scale, setScale] = useState(0.4);
+  /** a photo shown on the slide while the person chooses one (the slide photo picker); never part of the drafts */
+  const [previewBg, setPreviewBg] = useState<string | null>(null);
   const [canvasNode, setCanvasNode] = useState<HTMLDivElement | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number; last: SlideLayout[]; id: string; started: boolean } | null>(null);
 
@@ -88,7 +90,7 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const originalAlts = useMemo(() => view?.slides.map((s) => s.alt) ?? [], [view]);
   const altChanged = useCallback((i: number) => Boolean(alts[i]?.trim()) && alts[i]!.trim() !== (originalAlts[i] ?? ""), [alts, originalAlts]);
   const layout = drafts[slideIndex];
-  const bg = view?.slides[slideIndex]?.backgroundUrl ?? null;
+  const bg = previewBg ?? view?.slides[slideIndex]?.backgroundUrl ?? null;
   const rendered = useMemo(() => (layout && view ? renderSvg(layout, view, bg) : { svg: "", fits: true }), [layout, view, bg]);
   const [lastFit, setLastFit] = useState("");
   if (rendered.fits && rendered.svg && rendered.svg !== lastFit) setLastFit(rendered.svg);
@@ -201,7 +203,7 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
 
   return {
     view, loadError, layout, drafts, slideIndex, alt: alts[slideIndex] ?? "", setAlt, conflict, keepAndReload, selectedId, setSelectedId, selected, dirty, errors, saving, message, save, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0,
-    resetSlide, resetAll, applyAll, nudgeSize, patchSelected, patchElement, patchLayout, palette, fontOptions, backgroundUrl: bg,
+    resetSlide, resetAll, applyAll, nudgeSize, patchSelected, patchElement, patchLayout, palette, fontOptions, backgroundUrl: bg, setPreviewBg,
     canvasRef: setCanvasNode, rendered, lastFit, startDrag, moveDrag, endDrag, onKey, faces: view ? faces(view) : "",
   };
 }

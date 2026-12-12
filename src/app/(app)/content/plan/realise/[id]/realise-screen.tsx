@@ -12,7 +12,7 @@ import clsx from "clsx";
 import { t } from "@/i18n";
 import { api, errorMessage } from "@/lib/api-client";
 import { Icon } from "@/components/ui";
-import { DateSections } from "@/components/ui/date-sections";
+import { MaterialPhotoGrid } from "@/components/content/material-photo-grid";
 import { StatusPill } from "@/components/ui/status-pill";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { labelYmd } from "@/lib/content/d/pure";
@@ -268,18 +268,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
               {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
                 <div className="max-h-[60vh] overflow-y-auto pr-1">
-                  <DateSections items={photos} at={(p) => p.createdAt} keyOf={(p) => p.assetId} showMonths={false} gridClass="grid grid-cols-3 gap-2 sm:grid-cols-5"
-                    render={(p) => {
-                      const idx = photoPick.indexOf(p.assetId);
-                      return (
-                        <button type="button" onClick={() => togglePhoto(p.assetId)} aria-pressed={idx >= 0} title={p.description ?? ""} data-testid="realise-photo"
-                          className={clsx("relative block aspect-[4/5] w-full overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={p.thumb} alt={p.description ?? ""} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
-                          {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
-                        </button>
-                      );
-                    }} />
+                  <MaterialPhotoGrid photos={photos} picked={(p) => photoPick.includes(p.assetId)} onPick={(p) => togglePhoto(p.assetId)}
+                    badge={(p) => { const i = photoPick.indexOf(p.assetId); return i >= 0 ? i + 1 : null; }} />
                 </div>
               )}
             </section>

@@ -25,6 +25,7 @@ import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
 import type { Dna } from "@/lib/content-core/carousel-design/dna/types";
 import { GenerationLive, GenerationStopped, GenerationFailed } from "@/components/content/carousel/generation-screen";
 import { CarouselViewer, type ViewerSlide } from "@/components/content/carousel/carousel-viewer";
+import { SlidePhotoPicker } from "@/components/content/carousel/slide-photo-picker";
 import { DesignGallery } from "@/components/content/carousel/design-gallery";
 import { StyleBlock } from "@/components/content/carousel/style-block";
 import { useLayoutEditor, EditorCanvas, TextPane, LookPane, BackgroundPane } from "@/components/content/carousel/layout-editor";
@@ -95,6 +96,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [viewVersion, setViewVersion] = useState<number | null>(null);
   const [viewer, setViewer] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [redoOpen, setRedoOpen] = useState(false);
@@ -412,12 +415,13 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                 <button type="button" className="btn-quiet min-h-[36px] px-2 text-xs" aria-label={t("content.le.allProps")} onClick={() => { setTab("look"); window.setTimeout(() => document.getElementById("le-size")?.focus(), 0); }}>{t("content.le.props")}</button>
               </div>
             )}
-            {editing && canvasMode ? <div className="shadow-pop rounded-2xl"><EditorCanvas ed={ed} onPick={() => setTab((x) => (x === "ai" ? "look" : x))} /></div> : <div className="w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
+            {editing && canvasMode ? <div className="shadow-pop rounded-2xl"><EditorCanvas ed={ed} onPick={() => setTab((x) => (x === "ai" ? "look" : x))} /></div> : <div className="relative w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
               {urls[index] ? (
                 <button type="button" className="block h-full w-full cursor-zoom-in" aria-label={t("content.cw.openLarge", { n: index + 1 })} onClick={() => setViewer(true)} data-testid="cw-open-viewer">
                   <img src={urls[index]!} alt={d.alts[index] ?? t("content.cw.slideN", { n: index + 1 })} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
                 </button>
               ) : <div className="grid h-full place-items-center text-muted" role="img" aria-label={t("content.cw.slideN", { n: index + 1 })}>—</div>}
+              {photoPreview && /* eslint-disable-next-line @next/next/no-img-element */ <img src={photoPreview} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" data-testid="slide-photo-preview" />}
             </div>}
             {d.sources?.[index] && !readOnly && !(editing && canvasMode) && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`}>{slideSourceLabel(d.sources[index])}</span>}
           </div>
@@ -553,7 +557,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                   <div className="flex flex-wrap gap-2">
                     {d.sources?.[index] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
                     {d.sources?.[index] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
-                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
+                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => setPhotoOpen(true)} data-testid="slide-photo-open">{t("content.slideSource.toPhoto")}</button>
                   </div>
                   <p className="text-xs text-muted">{t("content.slideSource.hint")}</p>
                 </section>
@@ -589,6 +593,10 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       {!readOnly && blocked && !locked && !planned && <p className="text-xs text-bad-text" role="status">{t("content.cw.blocked")}</p>}
 
       <CarouselViewer open={viewer} onClose={() => setViewer(false)} files={urls} slides={slides} start={index} title={title} status={statusText} caption={p.caption} format={format} language={p.language} />
+      {photoOpen && <SlidePhotoPicker postId={postId} slideIndex={index} aspect={aspect} busy={busy}
+        onPreview={(src) => { setPhotoPreview(src); if (canvasMode) ed.setPreviewBg(src); }}
+        onClose={() => setPhotoOpen(false)}
+        onApply={async (assetId) => { if (await act({ action: "background", slide: index + 1, assetId }, t("content.slidePhoto.done"))) { setPhotoPreview(null); if (canvasMode) ed.setPreviewBg(null); setPhotoOpen(false); } }} />}
       <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
         onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
       <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt}

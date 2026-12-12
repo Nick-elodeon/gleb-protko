@@ -6,7 +6,7 @@ import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { getIdea, ideaAssets, ideaView } from "@/lib/content/d/ideas";
 import { ideaRequest, realiseState } from "@/lib/content/d/realise";
-import { isRealiseFormat, suggestRealisePhotos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
+import { isRealiseFormat, suggestRealisePhotos, suggestRealiseVideos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
 import { ideaLanguageOf } from "@/lib/content/d/plan-language";
 import { libraryMaterial } from "@/lib/pool/published-import";
 import { getBrand } from "@/lib/posts";
@@ -50,7 +50,9 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
     ideaAssets({ ...idea, format: "reel" }).catch(() => [] as string[]),
     ideaAssets({ ...idea, format: "carousel" }).catch(() => [] as string[]),
   ]);
-  const suggestedVideos = sugVideoAssets.map((aid) => videos.find((v) => v.assetId === aid && !v.lost)?.id).filter((x): x is string => !!x);
+  const sugRows = sugVideoAssets.map((aid) => vids.find((v) => v.assetId === aid && !v.lost)).filter((x): x is (typeof vids)[number] => !!x);
+  // never two copies of the same footage, never a 4+ minute video as b-roll
+  const suggestedVideos = suggestRealiseVideos(sugRows.map((v) => ({ id: v.id, durationSec: v.durationSec, bytes: v.bytes, width: v.width, height: v.height, sha: v.sha256, speechWords: speech.get(v.assetId) })));
   // the same for photos (owner 12.12: videos came preselected, photos not): the plan's own pick, else the photos of this screen that share a
   // subject with the idea (title, hook, the request) by their AI description / tags — the person sees them and may change the pick
   const suggestedPhotos = suggestRealisePhotos({

@@ -517,7 +517,7 @@ const briefLang = (l: "ru" | "lv" | "en") => (l === "lv" ? tl("content.brief.lan
  * idea only gives the topic: its caption draft, scenario/slides texts and CTA are in another language and must not leak, so they are
  * left out; the CTA of the target language comes from the caller (`o.cta`, the brand's CTA in that language, may be empty).
  */
-export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }, o: { language?: "ru" | "lv" | "en"; cta?: string | null } = {}): string {
+export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }, o: { language?: "ru" | "lv" | "en"; cta?: string | null; /** the brief a PERSON reads (topic, hook, scenario, caption, CTA): no machine instructions (language rules, «не выдумывай») — see `ideaMachineLines` */ human?: boolean } = {}): string {
   const d = (i.details ?? {}) as Partial<IdeaCandidate> & { why?: string; language?: string; cta_type?: string; generator?: string; audience?: string; emotion?: string };
   const own = d.language === "ru" || d.language === "lv" || d.language === "en" ? d.language : (/[\u0400-\u04FF]/u.test(i.title) ? "ru" : "lv");
   const lang = o.language ?? own;
@@ -526,24 +526,38 @@ export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: st
   const cta = switched ? (o.cta ?? "") : (i.cta ?? "");
   const langLine = tl("content.brief.postLanguage", { lang: briefLang(lang) });
   const switchLine = switched ? tl("content.brief.switched", { own: briefLang(own), lang: briefLang(lang) }) : "";
+  const human = o.human === true;
   // Social Assist «Создать карусель» from a plan idea (plan-autopilot ideaBrief): title, hook, audience, emotion and CTA, one per paragraph.
   if (d.generator === "sa_two_step" && i.format === "carousel") {
     const base = saIdeaBrief({ title: i.title, hook: i.hook ?? "", audience: switched ? "" : d.audience ?? "", emotion: switched ? "" : d.emotion ?? "", cta });
-    return switched ? `${base}\n\n${switchLine}\n${langLine}` : base;
+    return switched && !human ? `${base}\n\n${switchLine}\n${langLine}` : base;
   }
-  if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief({ ...i, cta, ...(switched ? { details: null } : {}) }, lang) + (switched ? `\n${switchLine}` : "");
+  if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief({ ...i, cta, ...(switched ? { details: null } : {}) }, lang, { human }) + (switched && !human ? `\n${switchLine}` : "");
   const fp = (switched ? {} : d.format_plan ?? {}) as FormatPlan;
   const lines: string[] = [`Тема: ${i.title}.`];
   if (d.angle && !switched) lines.push(`Угол: ${d.angle}`);
-  if (i.hook) lines.push(switched ? `Смысл крючка (написать заново на нужном языке, не копировать): ${i.hook}` : `Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
+  if (i.hook) lines.push(switched && !human ? `Смысл крючка (написать заново на нужном языке, не копировать): ${i.hook}` : `Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
   if (fp.reel?.length) lines.push("Сценарий ролика:", ...fp.reel.slice(0, 12).map((r) => `${r.sec}с — кадр: ${r.shot}; на экране: ${r.onscreen}${r.voice ? `; голос: ${r.voice}` : ""}`));
   if (fp.slides?.length) lines.push("Слайды:", ...fp.slides.slice(0, 10).map((r) => `${r.n}. [${r.role}] ${r.headline}${r.body ? ` — ${r.body}` : ""}`));
   if (fp.story?.length) lines.push("Кадры сторис:", ...fp.story.slice(0, 6).map((r) => `${r.frame}. ${r.text}${r.sticker ? ` (стикер: ${r.sticker})` : ""}`));
   if (d.caption_draft && !switched) lines.push(`Черновик подписи: ${d.caption_draft}`);
   if (cta) lines.push(`Призыв${d.cta_type && !switched ? ` (${d.cta_type})` : ""}: ${cta}`);
-  if (switchLine) lines.push(switchLine);
-  lines.push(langLine);
+  if (!human) {
+    if (switchLine) lines.push(switchLine);
+    lines.push(langLine);
+  }
   return lines.join("\n").slice(0, 3000);
+}
+
+/**
+ * The machine half of an idea's brief: the language rules and «не выдумывай…» that the post / montage builders get with the request. Added
+ * server-side when the request is sent; the person never sees or edits it (owner 12.12). Empty `human` brief + these lines = the old full brief.
+ */
+export function ideaMachineLines(i: { title: string; details?: Record<string, unknown> | null }, o: { language: "ru" | "lv" | "en" }): string {
+  const d = (i.details ?? {}) as { language?: string };
+  const own = d.language === "ru" || d.language === "lv" || d.language === "en" ? d.language : (/[\u0400-\u04FF]/u.test(i.title) ? "ru" : "lv");
+  const switched = o.language !== own;
+  return [switched ? tl("content.brief.switched", { own: briefLang(own), lang: briefLang(o.language) }) : "", tl("content.brief.postLanguage", { lang: briefLang(o.language) })].filter(Boolean).join("\n");
 }
 
 // ------------------------------------------------------------------ briefs («Сделать карусель / видео»)
@@ -561,12 +575,12 @@ export function trendBrief(t: { title: string; angle?: string | null; sourceUrl?
 }
 
 /** Brief for a post from a plan idea. Facts the person supplied only. */
-export function ideaBrief(i: { title: string; hook?: string | null; cta?: string | null; details?: Record<string, unknown> | null }, lang: BriefLang = "ru"): string {
+export function ideaBrief(i: { title: string; hook?: string | null; cta?: string | null; details?: Record<string, unknown> | null }, lang: BriefLang = "ru", o: { human?: boolean } = {}): string {
   const d = i.details ?? {};
   const bits = [i.hook, typeof d.why === "string" ? d.why : "", typeof d.audience === "string" ? d.audience : ""].map((x) => (x ?? "").toString().trim()).filter(Boolean);
-  if (lang === "lv") return `Tēma: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Aicinājums: ${i.cta}.` : ""} Neizdomā cenas un solījumus.`.trim();
-  if (lang === "en") return `Topic: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Call to action: ${i.cta}.` : ""} Do not invent prices or promises.`.trim();
-  return `Тема: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Призыв: ${i.cta}.` : ""} Не выдумывай цены и обещания.`.trim();
+  if (lang === "lv") return `Tēma: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Aicinājums: ${i.cta}.` : ""}${o.human ? "" : " Neizdomā cenas un solījumus."}`.trim();
+  if (lang === "en") return `Topic: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Call to action: ${i.cta}.` : ""}${o.human ? "" : " Do not invent prices or promises."}`.trim();
+  return `Тема: ${i.title}.${bits.length ? ` ${bits.join(" ")}` : ""}${i.cta ? ` Призыв: ${i.cta}.` : ""}${o.human ? "" : " Не выдумывай цены и обещания."}`.trim();
 }
 
 /** Brief for a post from a viral video: idea and mechanic only. */

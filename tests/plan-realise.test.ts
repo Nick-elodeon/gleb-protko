@@ -96,7 +96,9 @@ describe("Реализовать: карусель", () => {
     expect(post!.ideaId).toBe(i.id);
     expect(post!.format).toBe("carousel");
     expect(post!.business).toBe("polar");
-    expect(post!.brief).toBe(request.trim());
+    expect(request).not.toContain("Язык поста"); // the person's text is the human brief
+    expect(post!.brief.startsWith(request.trim())).toBe(true);
+    expect(post!.brief).toContain("Язык поста: русский"); // the machine lines are added when it is sent
     expect(post!.sourceAssetIds).toEqual([p1, p2]);
     expect(post!.scheduledAt?.toISOString()).toBe(i.plannedAt!.toISOString());
     expect(post!.status).not.toBe("published");
@@ -151,7 +153,8 @@ describe("Реализовать: Reels", () => {
     build.state = { status: "running", stage: "speech", note: "", progress: 0.4, startedAt: Date.now(), elapsedSec: 12 };
     const st = await R.realiseIdea(owner, i.id, { format: "reel", request, language: "ru", materialIds: [broll, main], mainId: main, speechLanguage: "ru" });
     expect(build.started).toHaveLength(1);
-    expect(build.started[0]).toMatchObject({ business: "polar", materialIds: [main, broll], mainId: main, language: "ru", speechLanguage: "ru", request: request.slice(0, 2000) });
+    expect(build.started[0]).toMatchObject({ business: "polar", materialIds: [main, broll], mainId: main, language: "ru", speechLanguage: "ru", request: expect.stringContaining(request.slice(0, 200)) });
+    expect(build.started[0].request).toContain("Язык поста: русский");
     expect(st).toMatchObject({ status: "working", kind: "reel", stage: "speech", progress: 0.4 });
     // the plan item is linked at once («в работе»), the Reels post is an empty draft (nothing generated, nothing rendered)
     const linked = await reload(i.id);
@@ -378,3 +381,49 @@ describe("прогон «как Глеб» 12.12: шероховатости э�
   });
 });
 
+
+describe("«Сделать» 12.12 (2): текст без машинных указаний, видео без дублей", () => {
+  it("человеческий бриф не содержит служебных строк, они добавляются на сервере", async () => {
+    const { richIdeaBrief, ideaMachineLines } = await import("@/lib/content/d/pure");
+    const idea = { title: "Ziemas atjaunošanās", hook: "Aukstums, kas dziedē", cta: "Pieraksties", format: "reel" as const, details: { language: "lv", angle: "Sals", caption_draft: "Teksts", format_plan: { reel: [{ sec: 0, shot: "kadrs", onscreen: "teksts" }] } } };
+    const human = richIdeaBrief(idea, { language: "ru", cta: "Запишись", human: true });
+    for (const bad of ["Смысл крючка", "написать заново", "Язык поста", "Не выдумывай", "ВЕСЬ текст", "другом языке"]) expect(human).not.toContain(bad);
+    expect(human).toContain("Крючок (");
+    expect(human).toContain("Aukstums, kas dziedē");
+    const machine = ideaMachineLines(idea, { language: "ru" });
+    expect(machine).toContain("Язык поста: русский");
+    expect(machine).toContain("ВЕСЬ текст");
+    expect(ideaMachineLines(idea, { language: "lv" })).not.toContain("ВЕСЬ текст");
+    expect(richIdeaBrief({ title: "Тема", format: "post" }, { human: true })).not.toContain("выдумывай");
+  });
+
+  it("старый текст очищается так же; сервер добавляет строки и не обрезает их", async () => {
+    const P = await import("@/lib/content/d/realise-pure");
+    const old = "Тема: X.\nСмысл крючка (написать заново на нужном языке, не копировать): Привет\nТема и крючок выше записаны на другом языке (латышский (с диакритикой)): передай смысл, а ВЕСЬ текст пиши только на языке «русский», без слов другого языка.\nЯзык поста: русский. Не выдумывай цены, сроки и обещания.";
+    expect(P.humanRequestText(old)).toBe("Тема: X.\nКрючок: Привет");
+    expect(P.humanRequestText("Тема: Y. Привет. Не выдумывай цены и обещания.")).toBe("Тема: Y. Привет.");
+    expect(P.humanRequestText("Tēma: Y.\nIeraksta valoda: latviešu. Neizdomā cenas, termiņus un solījumus.")).toBe("Tēma: Y.");
+    const raw = JSON.stringify({ format: "reel", request: old, language: "ru", photos: [], videos: [], main: null, edited: true });
+    expect(P.readRealiseDraft(raw)?.request).toBe("Тема: X.\nКрючок: Привет");
+    const sent = P.withMachineLines("а".repeat(100), "MACHINE", 50);
+    expect(sent.length).toBeLessThanOrEqual(50);
+    expect(sent.endsWith("MACHINE")).toBe(true);
+  });
+
+  it("предвыбор видео: копия того же ролика не берётся, 4+ минуты не b-roll", async () => {
+    const P = await import("@/lib/content/d/realise-pure");
+    const orig = { id: "img", durationSec: 259, bytes: 1_100_000_000, width: 1080, height: 1920 };
+    const copy = { id: "vid", durationSec: 259.3, bytes: 51_000_000, width: 1080, height: 1920 };
+    const other = { id: "b1", durationSec: 20, bytes: 9_000_000, width: 1080, height: 1920 };
+    expect(P.suggestRealiseVideos([orig, copy, other])).toEqual(["img", "b1"]);
+    expect(P.suggestRealiseVideos([copy, orig, other])).toEqual(["img", "b1"]);
+    // same sha = same file whatever the numbers
+    expect(P.suggestRealiseVideos([{ ...other, sha: "aa" }, { ...other, id: "b2", durationSec: 31, sha: "aa", bytes: 1 }])).toEqual(["b1"]);
+    // other aspect or other duration is a different video
+    expect(P.suggestRealiseVideos([other, { ...other, id: "w", width: 1920, height: 1080 }, { ...other, id: "d", durationSec: 21 }])).toEqual(["b1", "w", "d"]);
+    // a second long video is not b-roll; the main (talking) one may be long
+    const long2 = { id: "l2", durationSec: 250, bytes: 5, width: 1080, height: 1920 };
+    expect(P.suggestRealiseVideos([orig, long2, other])).toEqual(["img", "b1"]);
+    expect(P.suggestRealiseVideos([other, long2])).toEqual(["b1", "l2"]);
+  });
+});

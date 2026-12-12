@@ -18,9 +18,9 @@ import { t } from "@/i18n";
 import { createPost, getBrand, isLocked, logEvent, planCaptionOf } from "@/lib/posts";
 import { assertContent } from "./access";
 import { getIdea, linkIdeaToPost, updateIdea } from "./ideas";
-import { richIdeaBrief, type Fmt } from "./pure";
+import { ideaMachineLines, richIdeaBrief, type Fmt } from "./pure";
 import { ideaLanguageOf } from "./plan-language";
-import { REALISE_LOST, mayStart, pickProblem, realiseRecordOf, realiseStateOf, type JobView, type RealiseFormat, type RealiseLang, type RealiseRecord, type RealiseState } from "./realise-pure";
+import { REALISE_LOST, humanRequestText, mayStart, withMachineLines, pickProblem, realiseRecordOf, realiseStateOf, type JobView, type RealiseFormat, type RealiseLang, type RealiseRecord, type RealiseState } from "./realise-pure";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 export type RealiseInput = {
@@ -33,12 +33,12 @@ export type RealiseInput = {
 
 const futureOrNull = (d: Date | null) => (d && d.getTime() > Date.now() ? d : null);
 
-/** The idea's text as the request, in the chosen language (the studio's `richIdeaBrief`: angle, hook, scenario / slides, caption, CTA). */
+/** The idea's text as the request the PERSON sees, in the chosen language (`richIdeaBrief`: angle, hook, scenario / slides, caption, CTA — no machine instructions). */
 export async function ideaRequest(idea: Idea, language?: RealiseLang): Promise<string> {
   const own = ideaLanguageOf(idea.details, idea.title) ?? "lv";
   const lang = language ?? own;
   const brandCta = idea.business ? (((await getBrand(idea.business).catch(() => null))?.ctas ?? {}) as Record<string, string>)[lang] ?? "" : "";
-  return richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format as Fmt, details: idea.details }, { language: lang === own ? undefined : lang, cta: brandCta });
+  return richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format as Fmt, details: idea.details }, { language: lang === own ? undefined : lang, cta: brandCta, human: true });
 }
 
 async function writeRecord(ideaId: string, rec: RealiseRecord | null): Promise<void> {
@@ -175,13 +175,16 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
   if (idea.status === "dropped") throw new UserError(t("content.realise.err.dropped"), 409);
   const now = await realiseState(idea);
   if (!mayStart(now)) return now;
-  const request = input.request.trim().slice(0, 4000);
   const language: RealiseLang = input.language ?? ideaLanguageOf(idea.details, idea.title) ?? "lv";
+  const humanText = humanRequestText(input.request).slice(0, 4000);
+  // the language rules and «не выдумывай…» go to the builders from here, never through the person's text box
+  const machine = ideaMachineLines({ title: idea.title, details: idea.details }, { language });
+  const request = withMachineLines(humanText, machine, 4000);
   const photos = await photosOnly(input.assetIds ?? []);
   const materialIds = [...new Set(input.materialIds ?? [])];
   const problem = pickProblem(input.format, { photos: photos.length, videos: materialIds.length });
   if (problem) throw new UserError((problem === "need_video" ? t("content.realise.err.needVideo") : t("content.realise.err.needPhoto")), 400);
-  if (request.length < 3) throw new UserError(t("content.realise.err.needText"), 400);
+  if (humanText.length < 3) throw new UserError(t("content.realise.err.needText"), 400);
 
   // a double click / a second tab: one claim per idea (10 min), the loser gets the state of the winner
   const claim = new Date();

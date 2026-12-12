@@ -1396,7 +1396,7 @@ export function fromMaterialsState(id: string, userId: string): (FromMaterialsJo
 export async function recentVideoMaterials(s: Session, limit = 30) {
   const rows = await db().select({
     id: schema.materialItems.id, business: schema.materialItems.business, title: schema.materialItems.title, createdAt: schema.materialItems.createdAt,
-    assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass,
+    assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass, width: schema.assets.width, height: schema.assets.height, sha256: schema.assets.sha256,
     // the stored file is lost (owner 12.12): the picker shows it so and never adds it
     lost: sql<boolean>`${schema.assets.originalMissingAt} is not null`,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))

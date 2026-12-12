@@ -5,6 +5,7 @@
  */
 import type { Stage } from "@/lib/video-editor/from-materials";
 import { topicScore } from "@/lib/pool/topic-match";
+import { pickMain } from "@/lib/video-editor/new-video";
 
 export type RealiseFormat = "reel" | "carousel" | "post" | "story";
 export const REALISE_FORMATS: readonly RealiseFormat[] = ["reel", "carousel", "post", "story"];
@@ -142,6 +143,54 @@ export function suggestRealisePhotos(i: {
     .slice(0, max).map((x) => x.id);
 }
 
+/** A video this long or longer is never offered as b-roll in the preselection (only as the main one). */
+export const BROLL_MAX_SEC = 240;
+export type SuggestVideo = { id: string; durationSec: number | null; bytes: number; width?: number | null; height?: number | null; sha?: string | null; speechWords?: number };
+
+/** The same footage: the same file hash, or the same duration (±0.5 s) and the same aspect (unknown size = no objection). */
+export function sameFootage(a: SuggestVideo, b: SuggestVideo): boolean {
+  if (a.sha && b.sha) return a.sha === b.sha;
+  if (a.durationSec == null || b.durationSec == null || Math.abs(a.durationSec - b.durationSec) > 0.5) return false;
+  if (a.width && a.height && b.width && b.height) return Math.abs(a.width / a.height - b.width / b.height) <= 0.02;
+  return true;
+}
+
+/**
+ * The videos preselected for a Reels (owner 12.12: IMG_2573.MP4 came as the main video AND its 51 MB compressed copy video.mp4 as b-roll):
+ * never two copies of the same footage (the original = the larger file stays; same size: the first), and a 4+ minute video is never
+ * b-roll (the main one — the talking / longest — may be that long). The order of the plan's pick is kept. The person may change it.
+ */
+export function suggestRealiseVideos(cands: readonly SuggestVideo[]): string[] {
+  const kept: SuggestVideo[] = [];
+  for (const c of cands) {
+    const i = kept.findIndex((k) => sameFootage(k, c));
+    if (i < 0) kept.push(c);
+    else if (c.bytes > kept[i]!.bytes) kept[i] = c;
+  }
+  const main = pickMain(kept.map((v) => ({ key: v.id, kind: "material" as const, name: v.id, bytes: v.bytes, duration: v.durationSec, ...(v.speechWords ? { speechWords: v.speechWords } : {}) } as never)));
+  return kept.filter((v) => v.id === main || (v.durationSec ?? 0) < BROLL_MAX_SEC).map((v) => v.id);
+}
+
+/**
+ * The words of the idea's brief that are for the machine, not the person (language rules, «не выдумывай…», the old «Смысл крючка (…)»):
+ * removed from a stored / restored request text. The server adds its own instructions when it sends the request (`ideaMachineLines`).
+ */
+export function humanRequestText(text: string): string {
+  const out = text
+    .split("\n")
+    .filter((l) => !/^\s*(?:Язык поста|Ieraksta valoda|Post language)\s*:/iu.test(l) && !/^\s*(?:Тема и крючок выше|Tēma un ievads iepriekš|The topic and hook above)/iu.test(l))
+    .map((l) => l.replace(/Смысл крючка\s*\([^)]*\)\s*:/u, "Крючок:")
+      .replace(/\s*(?:Не выдумывай цены(?:, сроки)? и обещания\.|Neizdomā cenas(?:, termiņus)? un solījumus\.|Do not invent prices or promises\.)\s*$/iu, ""))
+    .join("\n");
+  return out.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** The request as the builders get it: the person's text + the machine lines, within `max` characters (the lines are never cut off). */
+export function withMachineLines(human: string, machine: string, max: number): string {
+  if (!machine) return human.slice(0, max);
+  return `${human.slice(0, Math.max(0, max - machine.length - 1))}\n${machine}`.trim();
+}
+
 /** Said when the server lost a running build (a restart): the person starts it again, the pick is kept. */
 export const REALISE_LOST = "lost";
 
@@ -166,7 +215,7 @@ export function readRealiseDraft(raw: string | null): RealiseDraft | null {
     const o = JSON.parse(raw) as Partial<RealiseDraft>;
     if (!isRealiseFormat(o.format) || typeof o.request !== "string" || !isLang(o.language)) return null;
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 20) : []);
-    return { format: o.format, request: o.request.slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true, speech: isLang(o.speech) ? o.speech : null };
+    return { format: o.format, request: humanRequestText(o.request).slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true, speech: isLang(o.speech) ? o.speech : null };
   } catch { return null; }
 }
 

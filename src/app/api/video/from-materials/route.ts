@@ -22,6 +22,10 @@ const Body = z.object({
   keepWhole: z.boolean().default(false),
   /** «Только титры» of a video too big for the browser: the main video whole, only its captions (no director, no b-roll, no cuts) */
   captionsOnly: z.boolean().default(false),
+  /** the brand's plaques made on the server inside the build (owner 12.12); absent = on; false = «без плашек» */
+  plaques: z.boolean().optional(),
+  /** false = «без титров»: the captions stay hidden */
+  captions: z.boolean().optional(),
   deviceWords: z.record(z.string().uuid(), z.array(z.object({ text: z.string().max(80), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000)).optional(),
 });
 

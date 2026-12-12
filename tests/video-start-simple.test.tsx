@@ -40,7 +40,7 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(html).not.toContain('data-testid="from-materials"');
   });
 
-  it("three files: the longest is the MAIN one (first, marked), the others are b-roll with «Сделать основным»; then languages → styles → text → two buttons", () => {
+  it("three files: the longest is the MAIN one (first, marked), the others are b-roll with «Сделать основным»; then languages → styles → text → the line «что будет сделано» → ONE button", () => {
     const f = (n: string) => new File([new Uint8Array(10)], n, { type: "video/mp4" });
     const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f("broll1.mp4"), f("talk.mov"), f("broll2.mp4")], metas: [{ duration: 12 }, { duration: 71 }, { duration: 30 }] }} />);
     const items = html.slice(html.indexOf('data-testid="start-items"'));
@@ -55,12 +55,15 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(ids.slice(at("video-lang-ru"), at("video-lang-ru") + 6)).toEqual(LANGS);
     expect(at("start-style-chip-brand")).toBeGreaterThan(at("caption-lang-pick-en"));
     expect(at("start-brief")).toBeGreaterThan(at("start-style-chip-minimal"));
-    expect(ids.slice(at("start-brief") + 1, at("start-brief") + 3)).toEqual(["start-captions", "start-create"]);
-    expect(html).toMatch(/data-testid="start-captions"[^>]*>Только титры</);
-    expect(html).toMatch(/data-testid="start-create"[^>]*>Смонтировать</);
+    // owner 12.12: ONE button; before it the tappable line of what will be done (3 clips, no text → montage with b-roll, plaques, captions)
+    expect(ids.slice(at("start-brief") + 1, at("start-brief") + 6)).toEqual(["start-intent-whole", "start-intent-plaques", "start-intent-captions", "start-intent-broll", "start-create"]);
+    expect(html).not.toContain('data-testid="start-captions"');
+    expect(html).toMatch(/data-testid="start-intent-whole"[^>]*>Нарезка лучших кусков</);
+    expect(html).toMatch(/data-testid="start-intent-broll"[^>]*>подсъёмы: 2</);
+    expect(html).toMatch(/data-testid="start-create"[^>]*>Сделать</);
     // the style is on by default and ADDS to the text (the text box is empty, it is the person's)
     expect(html).toMatch(/aria-pressed="true"[^>]*data-testid="start-style-chip-brand"/);
-    expect(html).toContain("2 подсъёмов");
+    expect(html).toContain("Всё делается на сервере");
     // brand language for both (LV) until changed
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="video-lang-lv"/);
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="caption-lang-pick-lv"/);
@@ -75,7 +78,9 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(big).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
     expect(big).not.toContain("start-captions-why");
     expect(big).not.toContain("открывает видео в браузере целиком");
-    expect(big).toContain("«Только титры» — основное видео как есть");
+    // ONE button «Сделать», never greyed by size; a 4:19 single reel defaults to «Видео целиком» (owner 12.12)
+    expect(big).not.toMatch(/disabled=""[^>]*data-testid="start-create"/);
+    expect(big).toMatch(/data-testid="start-intent-whole"[^>]*>Видео целиком</);
     // past 10 min the button stays pressable too: the press says why in words (montage.whole.tooLong), nothing is greyed out
     const long = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 700 }] }} />);
     expect(long).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);

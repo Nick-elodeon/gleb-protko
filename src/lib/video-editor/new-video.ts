@@ -6,6 +6,16 @@
  * Pure: the screen (start.tsx) and the tests use it; storage is injected.
  */
 import { VIDEO_LIMITS } from "./limits";
+import type { IntentOverrides } from "./intent";
+
+/** Stored taps → only the known parts with the right types. */
+function overridesOf(raw: unknown): IntentOverrides {
+  const r = raw as Record<string, unknown>;
+  const out: IntentOverrides = {};
+  for (const k of ["whole", "plaques", "captions", "broll"] as const) if (typeof r[k] === "boolean") out[k] = r[k] as boolean;
+  if (r.captionLang === "lv" || r.captionLang === "ru" || r.captionLang === "en") out.captionLang = r.captionLang;
+  return out;
+}
 
 /** Server montage limits («Смонтировать» with b-roll or a video from Материалы): a main video + up to 9 b-roll; b-roll may be long — only pieces are used. */
 export const NEW_VIDEO_LIMITS = {
@@ -80,7 +90,8 @@ export function captionsRoute(it: Pick<NewItem, "bytes" | "duration">): Captions
 /**
  * «Смонтировать» always runs on the server (lead 09.12, P0: nothing of the build may depend on an open, awake tab): device files go to
  * «Материалы» first, then ONE server job — the main video's speech on the server, the pieces chosen, b-roll laid over it, captions in
- * «Язык титров», music — and the draft is a project in Library «Видео» even if the tab is closed. The editor adds the graphics on open.
+ * «Язык титров», music and the brand's plaques (owner 12.12: made on the server too) — the draft is a complete project in Library «Видео» even
+ * if the tab is closed; the editor only shows it.
  */
 export const MONTAGE_RUNS_ON = "server" as const;
 
@@ -110,7 +121,8 @@ export function fileProblem(f: { name: string; type?: string; size: number }): N
  * The server's steps → one percent for the whole build (the server gives its step and sometimes «n/m» inside it). Ranges follow the
  * measured share of time: reading the files and frames, the speech of the main video, the AI choosing, cutting, saving.
  */
-const STAGE_RANGE: Record<string, [number, number]> = { prepare: [0, 15], speech: [15, 35], choose: [35, 65], render: [65, 92], save: [92, 99] };
+// the server plaques (owner 12.12) are the last step: the montage call takes minutes, so it has a quarter of the bar
+const STAGE_RANGE: Record<string, [number, number]> = { prepare: [0, 15], speech: [15, 35], choose: [35, 55], render: [55, 72], save: [72, 78], plaques: [78, 99] };
 /** «Только титры» on the server: no AI choosing — the speech is most of the wait, then the whole video (copied or re-encoded) */
 const CAPTIONS_RANGE: Record<string, [number, number]> = { prepare: [0, 10], speech: [10, 70], render: [70, 94], save: [94, 99] };
 export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0, progress?: number | null, captionsOnly = false): number {
@@ -154,8 +166,10 @@ export type SavedNewVideo = {
   styleId?: string | null; script?: string;
   /** a running server build: the screen keeps showing it after a reload */
   jobId?: string | null; savedPick?: string | null;
-  /** «Видео уже смонтировано — не резать»: the person's own tick (null / absent = not touched, the text decides) */
+  /** an older screen's «не резать» tick (read once into `intent.whole`) */
   keepWhole?: boolean | null;
+  /** the person's taps on the line «что будет сделано» (absent parts = what the text and the files say) */
+  intent?: IntentOverrides;
 };
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -176,6 +190,7 @@ export function readNewVideo(store: Store | null | undefined): SavedNewVideo | n
       script: typeof j.script === "string" ? j.script.slice(0, 20_000) : "", jobId: typeof j.jobId === "string" ? j.jobId : null,
       savedPick: typeof j.savedPick === "string" ? j.savedPick : null,
       keepWhole: typeof j.keepWhole === "boolean" ? j.keepWhole : null,
+      ...(j.intent && typeof j.intent === "object" ? { intent: overridesOf(j.intent) } : {}),
     };
   } catch { return null; }
 }

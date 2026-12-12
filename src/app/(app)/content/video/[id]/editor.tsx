@@ -25,7 +25,7 @@ import type { Word } from "@/lib/montage/types";
 import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
-import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
+import { hasServerPlaques, markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
 import { spansClock, type GuardSpan } from "@/lib/montage/asr-guard";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { encodeWav } from "@/lib/montage/cloud-asr";
@@ -90,7 +90,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // on any link that opens the project the first time (07.12: opened from the list or «Открыть в редакторе», the owner had to press
   // «Смонтировать» and guess a genre). `?auto=claude` (older links) still works. Started once per project on this browser.
   const [pending] = useState(() => pendingAutoMontage(doc, project.id, canWrite));
-  const [autoClaude] = useState(() => Boolean(pending) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude"));
+  // a project whose plaques the server build already made (owner 12.12) never runs the browser montage, whatever the link says
+  const [autoClaude] = useState(() => Boolean(pending) || (!hasServerPlaques(doc) && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude"));
   const [autoReq] = useState(() => (pending?.request ?? (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "")).slice(0, 2000)); // whole: «Автомонтаж» splits it into own text + style (initialMontageBrief)
   // SA MG7: the genre picked on a Reels idea (`?genre=`) or by the director of «Ролик из материалов» is preselected
   const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : pending?.genre; });

@@ -90,16 +90,17 @@ describe("the screens: «Только титры» everywhere a single video ent
   const editor = readFileSync(`${DIR}/editor.tsx`, "utf8");
   const cm = readFileSync(`${DIR}/claude-montage.tsx`, "utf8");
   const ru = JSON.parse(readFileSync("src/messages/ru/montage.json", "utf8")) as Record<string, string>;
-  it("start screen: «Только титры» next to «Смонтировать»; the main video's project gets NO autoMontage and opens with ?captions=1", () => {
-    expect(start).toContain('data-testid="start-captions"');
-    expect(start).toContain('openMain("captions")');
+  it("start screen: a captions-only request («только титры» / taps) goes to «Только титры»; the main video's project gets NO autoMontage and opens with ?captions=1", () => {
+    // owner 12.12: ONE button «Сделать»; the text decides (lib/video-editor/intent.ts)
+    expect(start).toContain('data-testid="start-create"');
+    expect(start).toContain('if (intent.captionsOnly) { await openMain("captions"); return; }');
     const fn = start.slice(start.indexOf("async function openMain"), start.indexOf("const running ="));
     expect(fn).not.toContain("autoMontage");
     expect(fn).toContain('mode === "captions" ? captionsOnlyHref(');
     // a video from Материалы keeps the picked pair too (P0-4: it used to lose «Язык титров»)
     expect(fn).toContain("captionsOnlyHref(r.url, pair)");
-    expect(ru["montage.start.wp1.captions"]).toBe("Только титры");
-    expect(ru["montage.start.wp1.montage"]).toBe("Смонтировать");
+    expect(ru["montage.intent.make"]).toBe("Сделать");
+    expect(ru["montage.intent.why.captionsOnly"]).toContain("Только титры");
   });
   it("the editor: ?captions=1 opens «Титры», gets the words by itself and builds captions — no AI call, no autoMontage", () => {
     expect(editor).toMatch(/captionsOnly \? "captions"/);

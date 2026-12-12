@@ -653,11 +653,11 @@ describe("сборка «не резать» и пустые титры (A)", ()
 
 describe("экран «Новый ролик» и редактор (исходник)", () => {
   const start = readSrc("src/app/(app)/content/video/start.tsx", "utf8");
-  it("переключатель «не резать»: виден, включается по тексту, выбор человека переживает перезагрузку и уходит на сервер", () => {
-    expect(start).toMatch(/data-testid="start-keep-whole"/u);
-    expect(start).toMatch(/keepWholePick \?\? keepAuto/u);
-    expect(start).toMatch(/keepWhole: keepWholePick \}/u);
-    expect(start).toMatch(/request, keepWhole,/u);
+  it("«не резать» (owner 12.12: без галочки): строка «Видео целиком» по тексту, нажатие человека переживает перезагрузку и уходит на сервер", () => {
+    expect(start).not.toMatch(/data-testid="start-keep-whole"/u);
+    expect(start).toMatch(/data-testid=\{`start-intent-\$\{x\.id\}`\}/u);
+    expect(start).toMatch(/intent: overrides \}/u);
+    expect(start).toMatch(/request, keepWhole: intent\.whole,/u);
   });
   it("готово без титров — экран говорит, почему, и не прыгает в редактор молча", () => {
     expect(start).toMatch(/sp === "no_speech" \|\| sp === "failed"/u);

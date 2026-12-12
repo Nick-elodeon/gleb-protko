@@ -145,7 +145,8 @@ describe("«Только титры»: одна кнопка для любого
     const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
     expect(start).not.toContain("captionsFit");
     expect(start).not.toContain("captionsTooBig");
-    expect(start).toContain('disabled={running} onClick={() => void openMain("captions")}');
+    // owner 12.12 (evening): ONE button «Сделать»; a captions-only request (text / taps) takes this same captions path, never disabled by size
+    expect(start).toContain('if (intent.captionsOnly) { await openMain("captions"); return; }');
     expect(start).toContain("keepWhole: true, captionsOnly: true");
     expect(start).toContain("const url = ready && (capOnly || st.result.captionsOnly) ? captionsOnlyHref(ready) : ready;");
     // the editor with words already there opens «Титры» without the gate and without recognising again (no pair in the link)

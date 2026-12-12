@@ -168,7 +168,9 @@ describe("controller fixes 09.12", () => {
   it("links: mode=captions|montage focus the button, speechLang/capLang set the pair; no size limit is said for «Только титры» (it runs on the server when big)", () => {
     expect(speechLangFromLink({ speechLang: "ru" })).toBe("ru");
     expect(speechLangFromLink({})).toBeUndefined();
-    expect(start).toContain('pre?.mode === "captions" ? captionsBtn.current : montageBtn.current');
+    // one button «Сделать» gets the focus; «+ Создать → Только титры» starts the line as captions only
+    expect(start).toContain("(fromLink.length ? montageBtn.current : input.current)");
+    expect(start).toContain('pre?.mode === "captions" ? { whole: true, plaques: false, broll: false } : {}');
     expect(start).not.toContain('data-testid="start-captions-why"');
     expect(start).toContain('if (where === "server") { await captionsOnServer(); return; }');
   });

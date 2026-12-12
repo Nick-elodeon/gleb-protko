@@ -7,9 +7,12 @@
  *      changed with one tap; every other one is a b-roll («подсъём»: only its pictures, its speech is never recognised);
  *   3. «Язык видео» / «Язык титров» — one control, remembered per business, used by both buttons;
  *   4. own text (optional) + style chips — the style is ADDED to the text (composeMontageRequest), never replaces it;
- *   5. «Только титры» (the main video as is, no AI → the editor makes the captions) and «Смонтировать» (main + b-roll → ONE project,
- *      ONE montage on the server: device files go to «Материалы», the main video's speech is recognised on the server, the draft lands in
- *      Library «Видео» even if this tab is closed). Phase and % stay visible; a reload follows the running build.
+ *   5. ONE button «Сделать» (owner 12.12: «тебе по запросу всё это понимать надо. я всё пишу конкретно там») and one line of what will be
+ *      done, read from the text + the files («Видео целиком · плашки Polar · титры LV»), each part tappable (lib/video-editor/intent.ts:
+ *      phrases at once, the AI reading after a pause). Captions only → the main video as is (the editor or the server captions build);
+ *      anything else → ONE server build (device files go to «Материалы», speech on the server, cuts or the whole video, b-roll, captions,
+ *      music AND the brand's plaques — the project is complete when the job ends, the tab may be closed). Phase and % stay visible; a
+ *      reload follows the running build.
  * Everything survives a reload / «назад» (sessionStorage; picked device files in IndexedDB). Links from Студия / Материалы
  * (`?asset=…&biz=…&lang=…&brief=…`) land here prefilled and scrolled into view.
  */
@@ -29,10 +32,10 @@ import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-e
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
-  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
+  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, keepMain, montageOrder, montageProblems, newFileKey, readNewVideo, saveNewVideo,
   openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
-import { wantsKeepWhole } from "@/lib/video-editor/build-rules";
+import { intentParts, mergeSignals, resolveIntent, roughSignals, type IntentOverrides, type IntentPart, type IntentSignals } from "@/lib/video-editor/intent";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { LangPairPicker } from "./lang-pair";
 import { MaterialPicker, durText, sizeText, type VideoMaterial } from "./from-materials";
@@ -84,7 +87,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const router = useRouter();
   const section = useRef<HTMLElement>(null);
   const montageBtn = useRef<HTMLButtonElement>(null);
-  const captionsBtn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const transcriptInput = useRef<HTMLInputElement>(null);
   /** picked device files by item key (the File itself; its description is in `items`) */
@@ -102,8 +104,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   /** the person's pick; the shown main is DERIVED (keepMain) so a list with videos never has no main (lead 09.12: 6 videos, none marked) */
   const [mainPick, setMain] = useState<string | null>(() => keepMain(initialItems, null));
   const main = keepMain(items, mainPick);
-  /** «+ Создать → Монтаж / Только титры»: which button is primary (the link's mode; kept for this visit) */
-  const [mode] = useState(pre?.mode);
   const [brief, setBrief] = useState("");
   const [styleId, setStyleId] = useState<string | null>(MONTAGE_PRESETS[0].id);
   const [script, setScript] = useState("");
@@ -118,14 +118,18 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [restored, setRestored] = useState(false);
   const [saved, setSaved] = useState<SavedStyle[]>([]);
   const [savedPick, setSavedPick] = useState<string | null>(null);
-  /** «Видео уже смонтировано — не резать»: the person's tick; untouched (null) = what the own text says («только графику и титры») */
-  const [keepWholePick, setKeepWholePick] = useState<boolean | null>(null);
-  const keepAuto = keepWholePick === null && wantsKeepWhole(brief);
-  const keepWhole = keepWholePick ?? keepAuto;
+  /** the person's taps on the line «что будет сделано» (a link «+ Создать → Только титры» starts as captions only) */
+  const [overrides, setOverrides] = useState<IntentOverrides>(() => (pre?.mode === "captions" ? { whole: true, plaques: false, broll: false } : {}));
+  /** the AI reading of the text (null = not asked / not back yet); `for` = the text it was read from */
+  const [aiRead, setAiRead] = useState<{ for: string; signals: IntentSignals } | null>(null);
+  const [reading, setReading] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const request = composeMontageRequest(brief, styleId);
   const mainItem = items.find((i) => i.key === main) ?? null;
   const broll = items.filter((i) => i.key !== main);
+  // what will be done: the phrases at once, the AI reading once it is back for THIS text; the languages it names go to the pair (below)
+  const signals = useMemo(() => mergeSignals(roughSignals(brief), aiRead && aiRead.for === brief.trim() ? aiRead.signals : null), [brief, aiRead]);
+  const intent = resolveIntent({ ...signals, captionLang: null, speechLang: null }, { brollCount: broll.length, mainSec: mainItem?.duration ?? null }, pair, overrides);
 
   const setBusiness = useCallback((b: BizId, remember = true) => {
     setBusinessRaw(b); setSavedPick(null);
@@ -175,7 +179,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         // «+ Создать → Только титры / Монтаж»: that button gets the focus; the drop zone when there is no video yet
         requestAnimationFrame(() => {
           section.current?.scrollIntoView({ block: "start" });
-          (fromLink.length ? (pre?.mode === "captions" ? captionsBtn.current : montageBtn.current) : input.current)?.focus({ preventScroll: true });
+          (fromLink.length ? montageBtn.current : input.current)?.focus({ preventScroll: true });
         });
         if (s?.jobId) follow(s.jobId);
       } else if (s && !initial) {
@@ -189,7 +193,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           if (f) { files.current.set(it.key, f); back.push(it); } else lost.push(it.name);
         }
         setItems(back); setMain(keepMain(back, s.main));
-        setBrief(s.brief); if (s.styleId !== undefined) setStyleId(s.styleId); setScript(s.script ?? ""); setSavedPick(s.savedPick ?? null); setKeepWholePick(s.keepWhole ?? null);
+        setBrief(s.brief); if (s.styleId !== undefined) setStyleId(s.styleId); setScript(s.script ?? ""); setSavedPick(s.savedPick ?? null); setOverrides(s.intent ?? (typeof s.keepWhole === "boolean" ? { whole: s.keepWhole } : {}));
         if (lost.length) setNote(t("montage.start.wp1.lostFiles", { list: lost.join(", ") }));
         if (s.jobId) follow(s.jobId);
       } else {
@@ -204,8 +208,29 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   // ---- keep everything for a reload / «назад» (after the restore, so the empty first render does not wipe it)
   useEffect(() => {
     if (!restored) return;
-    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick, keepWhole: keepWholePick });
-  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick, keepWholePick]);
+    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick, intent: overrides });
+  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick, overrides]);
+
+  // ---- the text read by the AI after a short pause (the phrases already show their reading); a failure keeps the phrases
+  useEffect(() => {
+    const text = brief.trim();
+    if (text.length < 3) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      setReading(true);
+      void api<{ signals: IntentSignals }>("/api/video/intent", { method: "POST", body: { business, text } })
+        .then((r) => { if (live) setAiRead({ for: text, signals: r.signals }); }, () => undefined)
+        .finally(() => { if (live) setReading(false); });
+    }, 900);
+    return () => { live = false; clearTimeout(timer); };
+  }, [brief, business]);
+  // languages the text names («титры LV», «речь на русском») go to the pair the person sees (they can change it there)
+  useEffect(() => {
+    const c = signals.captionLang, sp = signals.speechLang;
+    if (!c && !sp) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the pair follows the text once per change of what the text says
+    setPairRaw((p) => ({ speech: sp ?? p.speech, captions: c ?? p.captions }));
+  }, [signals.captionLang, signals.speechLang]);
 
   // ---- files from this device
   const pick = useCallback(async (list: FileList | File[]) => {
@@ -266,6 +291,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       case "choose": return t("montage.start.wp1.stage.choose");
       case "render": return t("montage.start.wp1.stage.render");
       case "save": return t("montage.start.wp1.stage.save");
+      case "plaques": return t("montage.start.wp1.stage.plaques");
       default: return t("montage.start.wp1.stage.prepare");
     }
   };
@@ -333,9 +359,18 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     timer.current = setInterval(() => void tick(), 3000);
   }
 
+  /** «Сделать»: what the line says. Captions only → the main video as is; anything else → one server build with the plaques in it. */
+  async function make() {
+    if (!mainItem) return;
+    if (intent.captionsOnly) { await openMain("captions"); return; }
+    await montage();
+  }
+
   async function montage() {
     if (!items.length || !mainItem) return;
-    const bad = montageProblems(items);
+    // «без подсъёмов»: only the main video goes to the build (the others stay on the screen, nothing of them is uploaded)
+    const used = intent.broll ? items : items.filter((i) => i.key === mainItem.key);
+    const bad = montageProblems(used);
     if (bad.length) { setProblems(bad.map(problemText)); return; }
     setProblems([]); setNote(""); setDone(null); setBusy("montage");
     try {
@@ -346,12 +381,12 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const open = await api<{ jobId: string | null }>("/api/video/from-materials?open=1").catch(() => ({ jobId: null }));
       if (open.jobId) { setNote(t("montage.start.wp1.alreadyRunning")); setBusy(""); follow(open.jobId); return; }
       // 1. device files → «Материалы» of this business (the server works only with stored videos)
-      const list = await uploadDeviceFiles([...items]);
+      const list = await uploadDeviceFiles([...items], intent.broll ? undefined : new Set([mainItem.key]));
       // 2. ONE build on the server: the main video first; only its speech is recognised (on the server), the rest are b-roll
-      const ordered = montageOrder(list, main) as MaterialItem[];
+      const ordered = (montageOrder(list, main) as MaterialItem[]).filter((x) => x.kind === "material" && (intent.broll || x.key === mainItem.key));
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
         business, materialIds: ordered.map((x) => x.materialId), mainId: ordered[0].materialId,
-        language: pair.captions, speechLanguage: pair.speech, request, keepWhole,
+        language: pair.captions, speechLanguage: pair.speech, request, keepWhole: intent.whole, plaques: intent.plaques, captions: intent.captions,
         // owner decision 3cc234a (unchanged): the montage sends the consent as before
         aiConsent: true, speechConsent: true,
       } });
@@ -456,7 +491,28 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const pickedMaterialIds = items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId);
   const lostIds = useMemo(() => new Set(materials.filter((m) => m.lost).map((m) => m.id)), [materials]);
   const full = items.length >= NEW_VIDEO_LIMITS.maxItems;
-  const primary = primaryAction(mode, broll.length);
+  const bizName = businesses.find((b) => b.id === business)?.name ?? business;
+  const partText = (x: IntentPart) => {
+    switch (x.id) {
+      case "whole": return x.on ? t("montage.intent.whole") : t("montage.intent.cut");
+      case "plaques": return x.on ? t("montage.intent.plaques", { brand: bizName }) : t("montage.intent.noPlaques");
+      case "captions": return x.on ? t("montage.intent.captions", { lang: (x.lang ?? pair.captions).toUpperCase() }) : t("montage.intent.noCaptions");
+      default: return x.on ? t("montage.intent.broll", { n: x.n ?? 0 }) : t("montage.intent.noBroll");
+    }
+  };
+  /** one tap changes one part: whole ↔ cut, plaques on/off, b-roll on/off; captions: back on, else the next language */
+  const tapPart = (x: IntentPart) => {
+    if (x.id === "captions") {
+      if (!x.on) { setOverrides((o) => ({ ...o, captions: true })); return; }
+      const order = ["lv", "ru", "en"] as const;
+      setPair({ ...pair, captions: order[(order.indexOf(pair.captions) + 1) % order.length] });
+      return;
+    }
+    setOverrides((o) => ({ ...o, [x.id]: !x.on }));
+  };
+  const why = intent.captionsOnly ? t("montage.intent.why.captionsOnly") : intent.wholeWhy === "text" ? t("montage.intent.why.text") : intent.wholeWhy === "additions" ? t("montage.intent.why.additions")
+    : intent.wholeWhy === "long" ? t("montage.intent.why.long") : intent.wholeWhy === "cut" ? t("montage.intent.why.cut") : "";
+  const needText = !intent.captionsOnly && request.trim().length < 3;
 
   return (
     <section ref={section} className="scroll-mt-4 space-y-3" aria-label={t("montage.start.aria")} data-testid="montage-start" id="montage-start">
@@ -526,15 +582,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           </div>
           <LangPairPicker value={pair} onChange={setPair} disabled={running} />
 
-          <label className={clsx("flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm", keepWhole ? "border-ink bg-stone" : "border-line bg-white")} data-testid="start-keep-whole" data-auto={keepAuto ? "" : undefined}>
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={keepWhole} disabled={running} onChange={(e) => setKeepWholePick(e.target.checked)} data-testid="start-keep-whole-input" />
-            <span className="min-w-0">
-              <b className="block">{t("montage.start.wp1.keepWhole")}</b>
-              <span className="block text-xs text-muted">{broll.length ? t("montage.start.wp1.keepWholeHintMany") : t("montage.start.wp1.keepWholeHintOne")}</span>
-              {keepAuto && <span className="mt-0.5 block text-xs text-muted" data-testid="start-keep-whole-auto">{t("montage.start.wp1.keepWholeAuto")}</span>}
-            </span>
-          </label>
-
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("montage.start.wp1.styleAria")} data-testid="start-styles">
             {MONTAGE_PRESETS.map((pr) => (
               <button key={pr.id} type="button" disabled={running} aria-pressed={styleId === pr.id} onClick={() => setStyleId(styleId === pr.id ? null : pr.id)} data-testid={`start-style-chip-${pr.id}`}
@@ -544,14 +591,21 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
-          <div className="grid gap-3 sm:grid-cols-2" data-primary={primary}>
-            <button ref={captionsBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "captions" ? "btn-primary" : "btn-ghost order-last border-2 border-ink font-semibold")} disabled={running} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
-            <button ref={montageBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "montage" ? "btn-primary" : "btn-ghost border-2 border-ink font-semibold")} disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>
+          <div className="space-y-2 rounded-xl border border-line bg-white p-3" data-testid="start-intent" data-whole={intent.whole ? "" : undefined} data-plaques={intent.plaques ? "" : undefined} data-captions-only={intent.captionsOnly ? "" : undefined}>
+            <ul className="flex flex-wrap items-center gap-1.5" aria-label={t("montage.intent.aria")}>
+              {intentParts(intent, broll.length).map((x, k) => (
+                <li key={x.id} className="flex items-center gap-1.5">
+                  {k > 0 && <span aria-hidden="true" className="text-muted">·</span>}
+                  <button type="button" disabled={running} onClick={() => tapPart(x)} aria-label={t("montage.intent.tapAria", { what: partText(x) })} data-testid={`start-intent-${x.id}`} data-on={x.on ? "" : undefined}
+                    className={clsx("chip min-h-[36px] border px-3 text-sm font-semibold", x.on ? "border-ink bg-stone text-ink" : "border-line bg-white text-muted line-through decoration-1")}>{partText(x)}</button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted" role="status" data-testid="start-intent-why">{reading ? t("montage.intent.reading") : [why, t("montage.intent.tap")].filter(Boolean).join(" ")}</p>
           </div>
-          <ul className="space-y-0.5 text-xs text-muted" data-testid="start-captions-hint">
-            <li>{t("montage.start.wp1.captionsHint")}</li>
-            <li>{request.trim().length < 3 ? t("montage.start.wp1.needText") : broll.length ? t("montage.start.wp1.montageHintMany", { n: broll.length }) : t("montage.start.wp1.montageHintOne")}</li>
-          </ul>
+          <button ref={montageBtn} type="button" className="btn-primary min-h-[64px] w-full text-lg" disabled={running || needText} onClick={() => void make()} data-testid="start-create">
+            {busy === "montage" ? t("montage.start.wp1.starting") : busy === "captions" ? t("montage.start.creating") : t("montage.intent.make")}</button>
+          <p className="text-xs text-muted" data-testid="start-make-hint">{needText ? t("montage.start.wp1.needText") : intent.captionsOnly ? t("montage.start.wp1.captionsHint") : t("montage.intent.makeHint")}</p>
 
           {done && (
             <div className="space-y-2 rounded-xl bg-stone p-3 text-sm" role="alert" data-testid="start-done" data-speech={done.speech}>

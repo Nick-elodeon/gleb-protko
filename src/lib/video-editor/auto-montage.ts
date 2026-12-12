@@ -7,10 +7,13 @@ import type { MontageDoc } from "./doc";
 
 const KEY = (projectId: string) => `gp.autoMontage.${projectId}`;
 
-/** The pending request, or null: none stored, the project already has a plan, the person cannot edit, or this browser started it. */
-export function pendingAutoMontage(doc: Pick<MontageDoc, "autoMontage" | "claude">, projectId: string, canWrite: boolean, storage: Pick<Storage, "getItem"> | null = safeStorage()): NonNullable<MontageDoc["autoMontage"]> | null {
+/**
+ * The pending request, or null: none stored, the project already has a plan or plaques (owner 12.12: the server build makes them — the
+ * editor only shows them, never redoes them), the person cannot edit, or this browser started it.
+ */
+export function pendingAutoMontage(doc: Pick<MontageDoc, "autoMontage" | "claude" | "anims">, projectId: string, canWrite: boolean, storage: Pick<Storage, "getItem"> | null = safeStorage()): NonNullable<MontageDoc["autoMontage"]> | null {
   const a = doc.autoMontage;
-  if (!a || doc.claude || !canWrite) return null;
+  if (!a || doc.claude || hasServerPlaques(doc) || !canWrite) return null;
   try { if (storage?.getItem(KEY(projectId)) === a.at) return null; } catch { /* storage off: run */ }
   return a;
 }
@@ -23,3 +26,6 @@ export function markAutoMontageStarted(projectId: string, at: string | undefined
 function safeStorage(): Storage | null {
   try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
 }
+
+/** The document already carries plaques (the server build made them, or a montage ran before): nothing to run on open. */
+export const hasServerPlaques = (doc: Pick<MontageDoc, "claude" | "anims">): boolean => Boolean(doc.claude) || (doc.anims?.length ?? 0) > 0;

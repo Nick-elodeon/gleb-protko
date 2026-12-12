@@ -50,6 +50,7 @@ import type { MontageInsert } from "./doc";
 import { whileInteractive, whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
 import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
+import { roughSignals } from "./intent";
 import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
 
 export const FROM_MATERIALS = {
@@ -73,6 +74,8 @@ export const FROM_MATERIALS = {
  * whose speech is recognised (the main video; every clip without one), at most 90 min. Past it the job ends with a human error and the
  * build stops at its next step (the running whisper.cpp is killed). Pure.
  */
+/** The server plaques step on top of the build ceiling: the montage call and its fix pass (each ≤ 10 min) and the stills. */
+export const PLAQUES_CEILING_MS = 22 * 60_000;
 export function buildCeilingMs(speechSec: number): number {
   return Math.min(90 * 60_000, 20 * 60_000 + Math.max(0, speechSec) * 4_000);
 }
@@ -228,7 +231,8 @@ const pcm = (file: string) => ff(["-i", file, "-vn", "-ac", "1", "-ar", String(A
 
 // ------------------------------------------------------------------ the run
 
-export type Stage = "prepare" | "speech" | "choose" | "render" | "save";
+/** `plaques`: the brand's plaques / motion graphics made on the server after the project is saved (owner 12.12) */
+export type Stage = "prepare" | "speech" | "choose" | "render" | "save" | "plaques";
 /**
  * `language` is the language of the captions the owner wants; the speech language is recognised from the words (Russian speech
  * with Latvian captions is a normal case). `speechConsent` — Polar: the client agreed that the speech goes to the AI (one tick at
@@ -256,7 +260,15 @@ export type FromMaterialsInput = { business: Business; materialIds: string[]; la
    * ONLY its captions — no AI director, no frames, no b-roll, no cuts, no catalogue music, no automatic montage. The draft is the 1080×1920
    * proxy (never the 4K original); the editor opens on «Титры» with the words, exactly as the browser path does for a small file.
    */
-  captionsOnly?: boolean };
+  captionsOnly?: boolean;
+  /**
+   * The brand's plaques / motion graphics (owner 12.12: «плашки в премиум стиле Polar и титры»): made ON THE SERVER inside the build
+   * (server-plaques.ts), so the project is complete when the job ends and the editor only shows it. Absent = on (never with «Только титры»);
+   * false = the person said «без плашек».
+   */
+  plaques?: boolean;
+  /** false: «без титров» — the captions stay hidden on the whole timeline */
+  captions?: boolean };
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
@@ -267,6 +279,8 @@ export type FromMaterialsResult = {
   /** b-roll inserts saved into the project (from the other videos) */
   inserts: number;
   keepWhole: boolean;
+  /** plaques the server made into the project (0: none asked, or the step failed and the editor will make them) */
+  plaques?: number;
   /** «Только титры»: the start screen opens the editor on «Титры» (captionsOnlyHref) */
   captionsOnly?: boolean;
   /** b-roll videos left out because their stored file is lost (one human line each; the summary carries them too) */
@@ -826,7 +840,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const captionsOnly = input.captionsOnly === true;
   // «Только титры»: the main video only (b-roll is never used), always whole
   const ids = captionsOnly ? mainFirst([...new Set(input.materialIds)], input.mainId).slice(0, 1) : mainFirst([...new Set(input.materialIds)], input.mainId);
-  const keepWhole = input.keepWhole === true || captionsOnly;
+  // owner 12.12: never cut when the text says not to («не режь», «уже смонтировано», «только титры») — whatever the screen sent
+  const keepWhole = input.keepWhole === true || captionsOnly || roughSignals(input.request).keep;
+  const wantPlaques = !captionsOnly && input.plaques !== false;
   // «не резать» always has a main video: the one named, else the first
   const main = input.mainId && ids[0] === input.mainId ? 0 : keepWhole ? 0 : null;
   log(`start: ${input.business}, ${ids.length} video(s), main ${main === null ? "—" : "clip 1"}, b-roll ${main === null ? 0 : ids.length - 1}, captions ${input.language}, speech ${input.speechLanguage ?? "auto"}${captionsOnly ? ", CAPTIONS ONLY (no director, no b-roll, no cuts)" : keepWhole ? ", KEEP WHOLE (no cuts)" : ""}`);
@@ -872,7 +888,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     totalSec += sec; totalBytes += r.a.bytes ?? 0;
   }
   if (totalSec > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
-  ctl.ceiling?.(buildCeilingMs(main !== null ? (picked[0]?.a.durationSec ?? totalSec) : totalSec));
+  // the server plaques (one montage call + one fix pass, each up to 10 min) get their own time on top
+  ctl.ceiling?.(buildCeilingMs(main !== null ? (picked[0]?.a.durationSec ?? totalSec) : totalSec) + (wantPlaques ? PLAQUES_CEILING_MS : 0));
   // every chosen file is there (or fetched again from Telegram) BEFORE anything is downloaded: a lost main video stops here with a human
   // 410, a lost b-roll is left out with a note in the result (owner 12.12, never a raw «ffprobe … No such file»)
   onStage("prepare");
@@ -1240,6 +1257,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const speech = speechOutcome({ words: kept.length, hasAudio: speaker.probe.hasAudio, voiced: clips.some((c) => c.voiced) });
     const savedInserts = inserts.filter((x) => x.end <= duration + 0.5);
     log(`saved: ${duration} s, words ${kept.length} (speech ${speech}), b-roll inserts ${savedInserts.length}${brollFailed ? ` (${brollFailed} failed)` : ""}, music ${auto ? "catalogue" : defaults.defaultTrack ? "brand track" : "none"}`);
+    const autoAt = new Date().toISOString();
     const project = await createProject(s, {
       business: input.business, title, language: speechLanguage,
       note: `Сборка: ${captionsOnly ? "только титры" : keepWhole ? "целиком, без нарезки" : `${segments.length} кусков`}, подсъёмов ${savedInserts.length}, слов ${kept.length}${speech === "ok" ? "" : speech === "no_speech" ? ", речи нет" : ", речь не распозналась"}`,
@@ -1251,7 +1269,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
         // the automatic montage (plaques, zooms, captions) runs by itself when the project is opened — from any link, with this task and genre;
         // «Только титры» never has one (the editor opens on «Титры» with these words, nothing else is added)
-        ...(captionsOnly ? {} : { autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: allFramesOk, at: new Date().toISOString() } }),
+        // the plaques are made below, on the server; the stored request stays only as the editor's fallback when that step fails
+        ...(wantPlaques ? { autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: allFramesOk, at: autoAt } } : {}),
+        ...(input.captions === false && !wantPlaques ? { captionOff: [{ start: 0, end: duration }] } : {}),
       },
     });
     // the version the editor must open: the last one this build saves (the translated captions when there is a translation)
@@ -1263,14 +1283,25 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     for (const n of lostNotes) captionNote += ` ${n}`;
     // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
+    let translated = false;
     if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
       onStage("save", "перевод титров");
-      try { version = (await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 })).version; }
+      try { version = (await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 })).version; translated = true; }
       catch (e) { captionNote += ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
+    }
+    // 6. the brand's plaques ON THE SERVER (owner 12.12): the job ends with a complete project; the editor only shows it
+    let plaques = 0;
+    if (wantPlaques) {
+      onStage("plaques");
+      const { serverPlaques } = await import("./server-plaques");
+      const pl = await serverPlaques({ business: input.business, projectId: project.id, userId: s.userId, file: out, request: input.request, genre, language: input.language, keepWhole, framesAllowed: allFramesOk, translated, captions: input.captions, autoAt, log });
+      costCents += pl.costCents;
+      if (pl.ok) { version = pl.version; plaques = pl.anims; log(`plaques: ${pl.anims} on the server, version ${pl.version}`); }
+      else captionNote += ` ${t("montage.intent.plaquesLater")}`;
     }
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
-      seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length, speech, inserts: savedInserts.length, keepWhole,
+      seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length, speech, inserts: savedInserts.length, keepWhole, plaques,
       ...(captionsOnly ? { captionsOnly: true } : {}), ...(lostNotes.length ? { lost: lostNotes } : {}),
     };
   } finally {

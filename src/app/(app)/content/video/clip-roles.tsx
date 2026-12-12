@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { t } from "@/i18n";
 import { api } from "@/lib/api-client";
+import { listenOnce } from "./listen-poll";
 import type { ScreenHearing } from "@/lib/video-editor/listen";
 import type { ItemRole } from "@/lib/video-editor/new-video";
 
@@ -20,29 +21,29 @@ export type Listening = { heard: Record<string, ScreenHearing>; done: number; to
  */
 export function useListening(business: string, materialIds: readonly string[], lang: Lang | null, enabled = true): Listening {
   const key = materialIds.join(",");
-  const [state, setState] = useState<{ for: string; heard: Record<string, ScreenHearing>; done: number; total: number }>({ for: "", heard: {}, done: 0, total: 0 });
+  const [state, setState] = useState<{ for: string; heard: Record<string, ScreenHearing>; done: number; total: number; retrying?: boolean }>({ for: "", heard: {}, done: 0, total: 0 });
   useEffect(() => {
     if (!enabled || !key || (business !== "polar" && business !== "homestory")) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const ask = async () => {
-      try {
-        const r = await api<{ clips: Record<string, ScreenHearing>; done: number; total: number }>("/api/video/listen", { method: "POST", body: { business, materialIds: key.split(","), ...(lang ? { speechLanguage: lang } : {}) } });
-        if (!live) return;
-        setState({ for: `${business}|${key}|${lang}`, heard: r.clips, done: r.done, total: r.total });
-        if (Object.values(r.clips).some((c) => c.state === "listening")) timer = setTimeout(() => void ask(), 3000);
-      } catch {
-        // the server could not say now: every clip is «послушаю при сборке» (the build listens anyway), never an endless «слушаю…»
-        if (live) setState({ for: `${business}|${key}|${lang}`, heard: Object.fromEntries(key.split(",").map((id) => [id, { state: "later", reason: "pending", quote: "", words: 0, language: null } as ScreenHearing])), done: 0, total: 0 });
-      }
-    };
-    void ask();
+    const forKey = `${business}|${key}|${lang}`;
+    void listenOnce<{ clips: Record<string, ScreenHearing>; done: number; total: number }>({
+      ask: () => api("/api/video/listen", { method: "POST", body: { business, materialIds: key.split(","), ...(lang ? { speechLanguage: lang } : {}) } }),
+      onAnswer: (r) => { setState({ for: forKey, heard: r.clips, done: r.done, total: r.total }); return Object.values(r.clips).some((c) => c.state === "listening"); },
+      onFail: ({ retrying, gaveUp }) => {
+        // a failed answer is not the end: keep asking (the server goes on listening) and keep «слушаю…»; only after the whole budget is every clip «послушаю при сборке»
+        if (gaveUp) setState({ for: forKey, heard: Object.fromEntries(key.split(",").map((id) => [id, { state: "later", reason: "pending", quote: "", words: 0, language: null } as ScreenHearing])), done: 0, total: 0 });
+        else if (retrying) setState((s) => ({ ...(s.for === forKey ? s : { for: forKey, heard: {}, done: 0, total: 0 }), retrying: true }));
+      },
+      setTimer: (fn, ms) => { timer = setTimeout(fn, ms); return timer; },
+      isLive: () => live,
+    }, { failures: 0, since: null });
     return () => { live = false; if (timer) clearTimeout(timer); };
   }, [business, key, lang, enabled]);
   const fresh = state.for === `${business}|${key}|${lang}`;
   return useMemo(() => {
     const heard = fresh ? state.heard : {};
-    return { heard, done: fresh ? state.done : 0, total: materialIds.length, busy: Object.values(heard).some((c) => c.state === "listening") };
+    return { heard, done: fresh ? state.done : 0, total: materialIds.length, busy: !!(fresh && state.retrying) || Object.values(heard).some((c) => c.state === "listening") };
   }, [fresh, state, materialIds.length]);
 }
 

@@ -201,15 +201,19 @@ export type SavedNewVideo = {
   roles?: Record<string, ClipRole>;
 };
 
-type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const isItem = (x: unknown): x is NewItem => {
   const i = x as NewItem;
   return !!i && typeof i.key === "string" && typeof i.name === "string" && typeof i.bytes === "number" && (i.kind === "file" || (i.kind === "material" && typeof i.materialId === "string" && typeof i.assetId === "string"));
 };
 
-export function readNewVideo(store: Store | null | undefined): SavedNewVideo | null {
+/** One slot per business (a reload / «назад» keeps each business's picked videos, role taps and text) + a pointer to the last one used. */
+export const newVideoKey = (business?: string | null) => (business ? `${NEW_VIDEO_KEY}:${business}` : NEW_VIDEO_KEY);
+export const NEW_VIDEO_LAST_KEY = "gp-video-new:last";
+
+export function readNewVideo(store: Store | null | undefined, business?: string | null): SavedNewVideo | null {
   try {
-    const raw = store?.getItem(NEW_VIDEO_KEY);
+    const raw = store?.getItem(newVideoKey(business)) ?? (business ? null : store?.getItem(NEW_VIDEO_KEY));
     if (!raw) return null;
     const j = JSON.parse(raw) as Partial<SavedNewVideo>;
     const items = Array.isArray(j.items) ? j.items.filter(isItem).slice(0, NEW_VIDEO_LIMITS.maxItems + 5) : [];
@@ -226,11 +230,11 @@ export function readNewVideo(store: Store | null | undefined): SavedNewVideo | n
 }
 
 export function saveNewVideo(store: Store | null | undefined, v: SavedNewVideo): void {
-  try { store?.setItem(NEW_VIDEO_KEY, JSON.stringify(v)); } catch { /* private mode / full: the screen still works, only a reload forgets */ }
+  try { store?.setItem(newVideoKey(v.business), JSON.stringify(v)); if (v.business) store?.setItem(NEW_VIDEO_LAST_KEY, v.business); } catch { /* private mode / full: the screen still works, only a reload forgets */ }
 }
 
-export function clearNewVideo(store: Store | null | undefined): void {
-  try { store?.removeItem(NEW_VIDEO_KEY); } catch { /* nothing to clear */ }
+export function clearNewVideo(store: Store | null | undefined, business?: string | null): void {
+  try { store?.removeItem(newVideoKey(business)); } catch { /* nothing to clear */ }
 }
 
 /**

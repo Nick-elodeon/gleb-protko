@@ -33,11 +33,12 @@ import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-e
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
-  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, flipRole, itemRole, montageOrder, montageProblems, newFileKey, pickMain, readNewVideo, rolesForBuild, saveNewVideo,
+  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, flipRole, itemRole, montageOrder, montageProblems, newFileKey, NEW_VIDEO_LAST_KEY, pickMain, readNewVideo, rolesForBuild, saveNewVideo,
   openWhenFinished, serverPercent, uploadPercent, type ItemRole, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import type { ClipRole } from "@/lib/video-editor/listen";
 import { RoleChip, useListening } from "./clip-roles";
+import { intentChipClass } from "./intent-chip";
 import { intentParts, mergeSignals, resolveIntent, roughSignals, type IntentOverrides, type IntentPart, type IntentSignals } from "@/lib/video-editor/intent";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { LangPairPicker } from "./lang-pair";
@@ -172,9 +173,12 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     const u = new URL(window.location.href);
     const fromLink = (pre?.assets ?? []).map((id) => materials.find((m) => m.assetId === id || m.id === id)).filter((m): m is VideoMaterial => !!m && !m.lost).slice(0, NEW_VIDEO_LIMITS.maxItems);
     const okBiz = (b?: string | null): b is BizId => !!b && businesses.some((x) => x.id === b);
-    const s = readNewVideo(store());
+    // one saved slot per business: the link's / last used business, else the old single slot
+    const lastBiz = (() => { try { return store()?.getItem(NEW_VIDEO_LAST_KEY) ?? null; } catch { return null; } })();
+    const s = readNewVideo(store(), okBiz(pre?.biz) ? pre.biz : okBiz(lastBiz) ? lastBiz : null) ?? readNewVideo(store());
     void (async () => {
-      const linked = !!(fromLink.length || pre?.assets?.length || pre?.brief || pre?.biz || pre?.mode || pre?.capLang || pre?.speechLang);
+      // a link that only names the business («?biz=») keeps what was picked there; only a link with content replaces it
+      const linked = !!(fromLink.length || pre?.assets?.length || pre?.brief || pre?.mode || pre?.capLang || pre?.speechLang);
       if (linked) {
         // the link replaces what was on the screen: device files kept for it are freed (no orphans in IndexedDB)
         for (const it of s?.items ?? []) if (it.kind === "file") void deleteFile(newFileKey(it.key));
@@ -202,7 +206,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         });
         if (s?.jobId) follow(s.jobId);
       } else if (s && !initial) {
-        if (okBiz(s.business)) setBusiness(s.business, false);
+        if (okBiz(pre?.biz)) { setBusiness(pre.biz, false); u.searchParams.delete("biz"); window.history.replaceState(window.history.state, "", u.toString()); }
+        else if (okBiz(s.business)) setBusiness(s.business, false);
         else try { const last = localStorage.getItem(LAST_BIZ_KEY); if (okBiz(last) && last !== businesses[0].id) setBusiness(last, false); } catch { /* none */ }
         const back: NewItem[] = [];
         const lost: string[] = [];
@@ -216,7 +221,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         if (lost.length) setNote(t("montage.start.wp1.lostFiles", { list: lost.join(", ") }));
         if (s.jobId) follow(s.jobId);
       } else {
-        try { const last = localStorage.getItem(LAST_BIZ_KEY); if (okBiz(last) && last !== businesses[0].id) setBusiness(last, false); else setPairRaw(defaultPair(readLangPair(businesses[0].id), brandLang(businesses[0].id))); } catch { /* none */ }
+        if (okBiz(pre?.biz)) { setBusiness(pre.biz, false); u.searchParams.delete("biz"); window.history.replaceState(window.history.state, "", u.toString()); }
+        else try { const last = localStorage.getItem(LAST_BIZ_KEY); if (okBiz(last) && last !== businesses[0].id) setBusiness(last, false); else setPairRaw(defaultPair(readLangPair(businesses[0].id), brandLang(businesses[0].id))); } catch { /* none */ }
       }
       // a build started on another tab / device, or before the session was lost: follow it
       if (!s?.jobId) void api<{ jobId: string | null }>("/api/video/from-materials?open=1").then((r) => { if (r.jobId) follow(r.jobId); }).catch(() => undefined);
@@ -318,7 +324,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   function finish() {
     // the reel is a project now: the screen starts clean next time (the pair of languages stays remembered per business)
     for (const it of items) if (it.kind === "file") void deleteFile(newFileKey(it.key));
-    clearNewVideo(store());
+    clearNewVideo(store(), business);
   }
   function follow(id: string, captionsOnly = false) {
     setJobId(id);
@@ -623,7 +629,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                 <li key={x.id} className="flex items-center gap-1.5">
                   {k > 0 && <span aria-hidden="true" className="text-muted">·</span>}
                   <button type="button" disabled={running} onClick={() => tapPart(x)} aria-label={t("montage.intent.tapAria", { what: partText(x) })} data-testid={`start-intent-${x.id}`} data-on={x.on ? "" : undefined}
-                    className={clsx("chip min-h-[36px] border px-3 text-sm font-semibold", x.on ? "border-ink bg-stone text-ink" : "border-line bg-white text-muted line-through decoration-1")}>{partText(x)}</button>
+                    className={clsx("chip min-h-[36px] border px-3 text-sm font-semibold", intentChipClass(x))}>{partText(x)}</button>
                 </li>
               ))}
             </ul>

@@ -16,6 +16,7 @@ import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { encodeWav } from "./audio";
 import { enginePlan, engineTimeoutMs, holeWindows, needsAlignment, recogniseByQuality, wordsFromSegments, type SpeechEngine } from "./speech-engines";
 import { fitWordsToSound } from "./clean-speech";
+import { interactiveBudgetMs } from "./whisper-plan";
 
 const RATE = 16_000;
 type Lang = "lv" | "ru" | "en";
@@ -166,10 +167,19 @@ export const serverSpeechDeps: MainSpeechDeps = {
     const r = await withWhisperSlot("montage", async (signal) => {
       const have = stored ? await stored(i.assetId!, i.language).catch(() => null) : null;
       if (have?.length) return { words: have, meanwhile: true };
-      return { ...(await whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds), signal, log: i.log, onProgress: i.onProgress })), meanwhile: false };
+      // a long clip: the pieces the background queue (stopped for this build) or an earlier build already decoded are taken over, the
+      // rest decoded within ≈ real time (whisper-plan.ts); every piece is stored as it is done, so a stop never loses them
+      const sp = i.assetId && (i.language as string) !== "auto" ? await import("./speech-store") : null;
+      const resume = sp ? await sp.partialSpeech(i.assetId!, i.language).catch(() => null) : null;
+      if (resume) i.log(`whisper: taking over ${resume.words.length} words decoded before up to ${resume.upTo.toFixed(1)} s`);
+      return { ...(await whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds), signal, log: i.log, onProgress: i.onProgress,
+        budgetMs: interactiveBudgetMs(seconds), resume,
+        onPiece: sp ? (upTo, words) => sp.savePartialSpeech(i.assetId!, i.language, upTo, words).catch(() => undefined) : undefined })), meanwhile: false };
     }, { onWait, signal: i.signal });
     if (r.meanwhile) { i.log(`whisper: words stored by the background queue meanwhile (${r.words.length}) — no run`); return { words: r.words, name: STORED_MEANWHILE }; }
-    i.log(`whisper: ${seconds.toFixed(1)} s of sound → ${r.words.length} words, ${((Date.now() - t0) / 1000).toFixed(1)} s in all (slot wait included)`);
+    const tiers = "tiers" in r && r.tiers ? ` (pieces: ${r.tiers.best} turbo, ${r.tiers.fast} fast${r.tiers.failed ? `, ${r.tiers.failed} failed` : ""})` : "";
+    const left = "unrecognised" in r && r.unrecognised?.length ? r.unrecognised.reduce((n, x) => n + x.end - x.start, 0) : 0;
+    i.log(`whisper: ${seconds.toFixed(1)} s of sound → ${r.words.length} words${tiers}${left ? `, ${left.toFixed(0)} s not recognised` : ""}, ${((Date.now() - t0) / 1000).toFixed(1)} s in all (slot wait included)`);
     return { words: r.words, name: "whisper.cpp" };
   },
 };

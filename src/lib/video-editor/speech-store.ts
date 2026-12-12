@@ -51,3 +51,23 @@ export async function hasSpeech(assetId: string, language: string): Promise<bool
 }
 
 export const forgetSpeech = (assetId: string) => db().delete(schema.assetSpeech).where(eq(schema.assetSpeech.assetId, assetId));
+
+/**
+ * The words decoded so far of a long clip (whisper-plan.ts: piece by piece), kept in the same row under a «partial» engine name, so a stopped
+ * run — the background queue stopped for a person's build, a build at its limit — never loses them: the next run (the build taking over
+ * the same file, or the queue again) goes on from `upTo`. Never overwrites complete words; never read as complete (`storedSpeech`).
+ */
+const PARTIAL = `${WHISPER_ENGINE}#partial@`;
+export async function savePartialSpeech(assetId: string, language: string, upTo: number, words: readonly LocalWord[]): Promise<void> {
+  const row = { assetId, language, engine: `${PARTIAL}${upTo.toFixed(3)}`, words: words.map((w) => ({ text: w.text, start: w.start, end: w.end })), createdAt: new Date() };
+  await db().insert(schema.assetSpeech).values(row).onConflictDoUpdate({ target: schema.assetSpeech.assetId, set: { language: row.language, engine: row.engine, words: row.words, createdAt: row.createdAt },
+    setWhere: sql`${schema.assetSpeech.engine} <> ${WHISPER_ENGINE}` });
+}
+
+/** The partial words of this asset in this language (this engine), or null. */
+export async function partialSpeech(assetId: string, language: string): Promise<{ upTo: number; words: LocalWord[] } | null> {
+  const [r] = await db().select().from(schema.assetSpeech).where(eq(schema.assetSpeech.assetId, assetId)).limit(1);
+  if (!r || r.language !== language || !r.engine.startsWith(PARTIAL)) return null;
+  const upTo = Number(r.engine.slice(PARTIAL.length));
+  return Number.isFinite(upTo) && upTo > 0 ? { upTo, words: r.words as LocalWord[] } : null;
+}

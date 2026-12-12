@@ -20,7 +20,7 @@ import { materialAudioMayGoToCloud, type AudioBusiness } from "@/lib/polar-audio
 import { materialOfAsset } from "./gate";
 import { WhisperAborted, whisperAvailable, whisperWordsRaw, withWhisperSlot } from "@/lib/video-editor/whisper-local";
 import { whisperTimeoutMs } from "@/lib/video-editor/whisper-timeout";
-import { hasSpeech, saveSpeech, storedSpeech, type SpeechLang } from "@/lib/video-editor/speech-store";
+import { hasSpeech, partialSpeech, saveSpeech, savePartialSpeech, storedSpeech, type SpeechLang } from "@/lib/video-editor/speech-store";
 
 export type TranscribeOutcome = "skip" | "blocked" | "done" | "transcribed" | "none" | "silent";
 
@@ -71,9 +71,15 @@ export async function transcribeMaterialAudio(assetId: string): Promise<Transcri
       const sound = await speechPcmFromFile(file, a.kind === "audio");
       if (!sound) return { kind: "silent" }; // no sound track (or nothing but a click)
       // a long video (up to 10 min, an edited reel) gets a limit scaled to its length; the pass log goes to the worker log
-      const seconds = sound.length / 16_000, t0 = Date.now();
-      const r = await whisperWordsRaw(sound, 16_000, language, { signal, timeoutMs: whisperTimeoutMs(seconds), log: (l) => console.log(`[transcribe] ${a.id}: ${l}`) });
+      // a long one goes piece by piece, each stored as it is done: stopped for a person's build, it loses nothing — the build takes the
+      // decoded pieces over (main-speech.ts), and this queue goes on from where it stopped next time
+      const seconds = sound.length / 16_000, t0 = Date.now(), timeoutMs = whisperTimeoutMs(seconds);
+      const resume = await partialSpeech(a.id, language).catch(() => null);
+      const r = await whisperWordsRaw(sound, 16_000, language, { signal, timeoutMs, budgetMs: timeoutMs, resume, log: (l) => console.log(`[transcribe] ${a.id}: ${l}`),
+        onPiece: (upTo, words) => savePartialSpeech(a.id, language, upTo, words).catch(() => undefined) });
       console.log(`[transcribe] ${a.id}: ${seconds.toFixed(0)} s of sound → ${r.words.length} words in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+      // stored INSIDE the slot: a build waiting for the slot finds them the moment it gets it (no second run of the same file)
+      await saveSpeech(a.id, language, r.words);
       return { kind: "words", words: r.words };
     } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
   }, { preemptible });
@@ -91,7 +97,6 @@ export async function transcribeMaterialAudio(assetId: string): Promise<Transcri
     return "silent";
   }
   if (r.kind === "stored") { const w = (await storedSpeech([a.id], language)).get(a.id); if (w) await fillTranscriptFromWords(a.id, business, w.words, a.transcript); return "done"; }
-  await saveSpeech(a.id, language, r.words);
   await fillTranscriptFromWords(a.id, business, r.words, a.transcript);
   return "transcribed";
 }

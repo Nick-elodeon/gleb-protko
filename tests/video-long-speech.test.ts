@@ -94,7 +94,8 @@ describe("time limits scale with the length; a stuck build ends", () => {
     for (const s of [30, 120, 258.6, 600]) expect(engineTimeoutMs("whisper", s)).toBe(whisperTimeoutMs(s));
     expect(whisperTimeoutMs(600)).toBeGreaterThan(whisperTimeoutMs(300));
     const tr = readFileSync("src/lib/pool/transcribe.ts", "utf8");
-    expect(tr).toMatch(/timeoutMs: whisperTimeoutMs\(seconds\)/u);
+    expect(tr).toMatch(/timeoutMs = whisperTimeoutMs\(seconds\)/u);
+    expect(tr).toMatch(/\{ signal, timeoutMs, budgetMs: timeoutMs/u);
   });
 
   it("the build's hard ceiling: 20 min + 4× the speech, ≤ 90 min, above the speech limit; a human message", async () => {
@@ -257,6 +258,68 @@ describe("recognition at upload, in the background (DB)", () => {
       expect(r.name).toBe(STORED_MEANWHILE);
       expect(r.words.length).toBe(40);
       expect(m.whisperRaw).not.toHaveBeenCalled();
+    } finally { delete process.env.WHISPER_NO_DB_LOCK; }
+  });
+
+  it("12.12 takeover: the build goes on from the pieces the background queue decoded before it was stopped (no restart), within ≈ real time, storing each piece", async () => {
+    process.env.WHISPER_NO_DB_LOCK = "1";
+    try {
+      const v = await polarVideo();
+      // the background queue decoded the first 120 s before the person's build stopped it
+      await sp.savePartialSpeech(v.assetId, "lv", 120, talk(200).slice(0, 90));
+      expect(await sp.hasSpeech(v.assetId, "lv")).toBe(false); // a partial result is never taken as the words
+      const { serverSpeechDeps } = await import("@/lib/video-editor/main-speech");
+      const { interactiveBudgetMs } = await import("@/lib/video-editor/whisper-plan");
+      m.whisperRaw.mockImplementation(async (_pcm: Float32Array, _r: number, _l: string, o: { onPiece?: (u: number, w: unknown[]) => Promise<void>; resume?: { upTo: number; words: unknown[] } }) => {
+        await o.onPiece?.(150, [...(o.resume?.words ?? []), { text: "jauns", start: 121, end: 121.4 }]);
+        return { words: talk(), language: "lv", tiers: { best: 0, fast: 5, failed: 0 } };
+      });
+      const lines: string[] = [];
+      const pcm = new Float32Array(Math.round(16_000 * DURATION));
+      const r = await serverSpeechDeps.run("whisper", { pcm, wav: Buffer.alloc(0), language: "lv", business: "polar", materialId: v.materialId, userId: null, holes: null, log: (l) => lines.push(l), assetId: v.assetId });
+      const o = m.whisperRaw.mock.calls[0][3];
+      expect(o.resume).toMatchObject({ upTo: 120 });
+      expect(o.resume.words.length).toBe(90);
+      expect(o.budgetMs).toBe(interactiveBudgetMs(DURATION));
+      expect((await sp.partialSpeech(v.assetId, "lv"))?.upTo).toBe(150);
+      expect(r.words.length).toBe(600);
+      expect(lines.join("\n")).toMatch(/taking over 90 words decoded before up to 120\.0 s/u);
+      expect(lines.join("\n")).toMatch(/pieces: 0 turbo, 5 fast/u);
+    } finally { delete process.env.WHISPER_NO_DB_LOCK; }
+  });
+
+  it("partial words never overwrite complete ones", async () => {
+    const v = await polarVideo();
+    await sp.saveSpeech(v.assetId, "lv", talk(50));
+    await sp.savePartialSpeech(v.assetId, "lv", 30, talk(5));
+    expect((await sp.storedSpeech([v.assetId], "lv")).get(v.assetId)?.words.length).toBe(50);
+    expect(await sp.partialSpeech(v.assetId, "lv")).toBeNull();
+  });
+
+  it("the background queue: goes on from its own stored pieces, stores each piece, and stores the words INSIDE the slot (a waiting build finds them)", async () => {
+    process.env.WHISPER_NO_DB_LOCK = "1";
+    try {
+      const v = await polarVideo();
+      await sp.savePartialSpeech(v.assetId, "lv", 60, talk(100).slice(0, 40));
+      m.sound.mockResolvedValue(new Float32Array(Math.round(16_000 * DURATION)));
+      m.whisperRaw.mockImplementation(async (_p: Float32Array, _r: number, _l: string, o: { onPiece?: (u: number, w: unknown[]) => Promise<void> }) => {
+        await o.onPiece?.(90, talk(100).slice(0, 60));
+        expect((await sp.partialSpeech(v.assetId, "lv"))?.upTo).toBe(90);
+        return { words: talk(), language: "lv" };
+      });
+      const real = (await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local")).withWhisperSlot;
+      let storedInSlot = false;
+      m.slot.mockImplementation((prio: "montage" | "background", fn: (s: AbortSignal) => Promise<unknown>, o: unknown) => real(prio, async (sig) => {
+        const out = await fn(sig);
+        storedInSlot = await sp.hasSpeech(v.assetId, "lv");
+        return out;
+      }, o as never));
+      expect(await tr.transcribeMaterialAudio(v.assetId)).toBe("transcribed");
+      const o = m.whisperRaw.mock.calls[0][3];
+      expect(o.resume).toMatchObject({ upTo: 60 });
+      const { whisperTimeoutMs } = await import("@/lib/video-editor/whisper-timeout");
+      expect(o.budgetMs).toBe(whisperTimeoutMs(DURATION));
+      expect(storedInSlot).toBe(true);
     } finally { delete process.env.WHISPER_NO_DB_LOCK; }
   });
 

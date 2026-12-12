@@ -19,6 +19,7 @@ import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { coverageHole, fillSpans, guardWords, speechCoverage, type GWord, type GuardSpan } from "@/lib/montage/asr-guard";
 import { estimateWordTimings, speechRegions } from "@/lib/montage/vad-timings";
 import { whisperTimeoutMs } from "./whisper-timeout";
+import { interactiveBudgetMs } from "./whisper-plan";
 import { getProject } from "./service";
 import { z } from "zod";
 
@@ -350,7 +351,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
             const r = await withWhisperSlot("montage", (sig) => whisperWordsRaw(cut.pcm, 16_000, language, { timeoutMs: engineTimeoutMs(e, cut.seconds), signal: sig, onProgress: at }), { signal, onWait: slotWait });
             return { words: cutWordsToClip(cut.parts, r.words), name: "whisper.cpp large-v3-turbo (holes)" };
           }
-          const r = await withWhisperSlot("montage", (sig) => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration), signal: sig }), { signal, onWait: slotWait });
+          const r = await withWhisperSlot("montage", (sig) => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration), signal: sig, budgetMs: interactiveBudgetMs(duration), log }), { signal, onWait: slotWait });
           return { words: r.words, name: "whisper.cpp large-v3-turbo greedy" };
         })());
         if (!needsAlignment(e) || holes || !heard.words.length) return heard;

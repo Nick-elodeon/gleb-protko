@@ -347,6 +347,17 @@ describe("link to a Reels post and export", () => {
     await svc.saveVersion(owner(), p.id, { doc: doc(20, "Edited after export."), baseVersion: 1 });
     expect((await svc.manualPack(owner(), p.id)).warnings.map((w) => w.code)).toContain("stale_export");
   });
+  it("an older render finishing after a newer one never replaces it (every saved version renders by itself, 12.12)", async () => {
+    const p = await make();
+    await svc.saveVersion(owner(), p.id, { doc: doc(20, "Second."), baseVersion: 1 });
+    const v2 = await svc.attachExport(owner(), p.id, { buf: Buffer.from("v2"), mime: "video/mp4", name: "b.mp4", version: 2 });
+    const v1 = await svc.attachExport(owner(), p.id, { buf: Buffer.from("v1"), mime: "video/mp4", name: "a.mp4", version: 1 });
+    expect(v1).toMatchObject({ superseded: true, assetId: v2.assetId, postUpdated: false });
+    const row = await svc.getProject(owner(), p.id);
+    expect(row.exportedVersion).toBe(2); expect(row.exportAssetId).toBe(v2.assetId);
+    const pack = await svc.manualPack(owner(), p.id);
+    expect(pack.video).toMatchObject({ version: 2, current: true });
+  });
 });
 
 describe("transcription through the gateway (Gemini fixture; network forbidden)", () => {

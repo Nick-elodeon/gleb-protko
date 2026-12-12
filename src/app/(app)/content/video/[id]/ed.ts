@@ -72,5 +72,9 @@ export type Ed = {
   captionBand: { y0: number; y1: number } | null;
   /** SA MG0/MG5: the export of an auto-montage is reported to the server (numbers only) */
   reportExport?: (info: { exportSec: number; outputSec: number; cuts: number; animations: number; zooms: number; captionCards: number }) => void;
+  /** a montage / captions run is changing the document now (or is about to): the automatic render waits for its version */
+  holdExport?: boolean;
+  /** the plaque layer of the Claude montage can draw frames (false while it loads): the automatic render waits for it */
+  layerReady?: boolean;
   claudeLayer?: () => Promise<{ frame: (sourceSec: number) => Promise<ImageBitmap | null>; done: () => void } | null>;
 };

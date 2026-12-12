@@ -70,7 +70,7 @@ describe("P2-10 recognition details in plain words", () => {
 
 describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
   it("export is always saved to the project; the post only as decided (H2/M1)", () => {
-    expect(publish).toContain("if (ed.canWrite) await upload(done, toPost);");
+    expect(publish).toContain("if (ed.canWrite && !(await upload(done, toPost))) setFailed(version);");
     expect(publish).toContain('if (toPost !== undefined) fd.set("toPost", toPost ? "1" : "0");');
     // the person's press asks BEFORE the render: locked → project only (+ unschedule for scheduled), ready/approved → default project only
     expect(publish).toContain('if (info?.postId && LOCKED.has(st)) { setAsk({ kind: "locked"');

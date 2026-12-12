@@ -953,7 +953,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // «Скачать видео с титрами» (captions mode top bar): one click renders the reel here and the file downloads as soon as it is ready
   const [wantDownload, setWantDownload] = useState(false);
   const downloadCaptioned = useCallback(() => {
-    if (exportState?.url && !exportState.running && !dirtyRef.current) { saveBlobUrl(exportState.url, `${(title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}.mp4`); return; }
+    if (exportState?.url && !exportState.running && !dirtyRef.current && exportState.version === savedRef.current.version) { saveBlobUrl(exportState.url, `${(title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}.mp4`); return; }
     setWantDownload(true); startRender();
   }, [exportState, title, startRender]);
   useEffect(() => {
@@ -983,7 +983,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [canWrite, dirty, hist.present, save]);
   // SA: closing the tab during the automatic montage or the render warns (the run lives in this tab)
   const autoRunning = autoOpen && !(exportState?.url && !exportState.running) && !claude.error && !claude.noSpeech;
-  const exportRunning = !!exportState?.running || !!exportState?.uploading || !!dropUp;
+  // the automatic render of a saved version resumes on the next open: closing the tab during it is not warned about
+  const exportRunning = (!!exportState?.running && !exportState.auto) || (!!exportState?.uploading && !exportState.auto) || !!dropUp;
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty || autoRunning || exportRunning) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", warn);
@@ -1074,7 +1075,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, sourceLoading: download && !download.error ? sourceLine : "", needFile, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, buildSpeech: proj.buildSpeech, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
-    projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
+    projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, layerReady: !claude.active || claude.ready, holdExport: !!claude.phase || claude.autoWaiting || capOnly === "running" || langGate || (autoOpen && !autoRender), reportExport: claude.reportExport,
   };
 
   const outT = map ? (sourceToOutput(map, Math.min(t, mp.duration - 1e-6)) ?? 0) : t;
@@ -1286,7 +1287,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
               ))}
             </nav>
             {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} /></div>}
-            {TABS.filter((x) => visited.has(x.id)).map((x) => (
+            {/* «Экспорт» is always mounted: every saved version renders its MP4 by itself in the background (owner 12.12) */}
+            {TABS.filter((x) => visited.has(x.id) || x.id === "publish").map((x) => (
               <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
                 {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}

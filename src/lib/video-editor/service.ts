@@ -3,7 +3,7 @@
  * the exported MP4 (an asset) and the link to a Reels post. Every function takes the session and checks `can()` itself:
  * business scope (`session.businesses`), `content.write` for changes. Feature flag `content.video` is checked by pages and routes.
  */
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
@@ -340,15 +340,18 @@ const ASK_BEFORE_REPLACE = new Set(["ready", "pending_approval", "approved"]);
  * the person said «Заменить в посте» (`toPost: true`) for a ready/approved one; a scheduled/publishing/published post is never touched,
  * and nothing that fails on the post side after the file is stored turns the save into an error — the answer says `postUpdated: false`.
  */
-export async function attachExport(s: Session, projectId: string, input: ExportInput & { toPost?: boolean }): Promise<{ assetId: string; stale: boolean; postId: string | null; postUpdated: boolean; postSkipped?: "locked" | "asked" | "declined" | "changed"; postError?: string }> {
+export async function attachExport(s: Session, projectId: string, input: ExportInput & { toPost?: boolean }): Promise<{ assetId: string; stale: boolean; superseded?: boolean; postId: string | null; postUpdated: boolean; postSkipped?: "locked" | "asked" | "declined" | "changed"; postError?: string }> {
   const p = await writable(s, projectId);
   if (input.buf.length > VIDEO_LIMITS.maxExportBytes) throw new HttpError(413, "Видео больше 200 МБ.");
   if (!input.buf.length) throw new HttpError(400, "Файл пустой.");
   if (!Number.isInteger(input.version) || input.version < 1 || input.version > p.currentVersion) throw new HttpError(400, "Неверная версия проекта.");
+  // the editor renders every saved version by itself (owner 12.12): an older render that finishes after a newer one never replaces it
+  if (p.exportAssetId && p.exportedVersion !== null && input.version < p.exportedVersion) return { assetId: p.exportAssetId, stale: true, superseded: true, postId: p.postId, postUpdated: false };
   // the export is the panel's result, not footage: a hidden working file (owner 08.12), shown in the video list and on the post, never in «Материалы»
   const asset = await storeSystemAsset({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId, business: p.business });
   await db().transaction(async (tx) => {
-    await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() })
+      .where(and(eq(schema.videoProjects.id, projectId), or(isNull(schema.videoProjects.exportedVersion), lte(schema.videoProjects.exportedVersion, input.version))));
     // the export's marks row is named as such (hidden from «Материалы»; the plan never takes it as footage: published-import.ts)
     await tx.update(schema.materialItems).set({ title: `Монтаж: ${p.title}`.slice(0, 120), updatedAt: new Date() }).where(and(eq(schema.materialItems.assetId, asset.id), isNull(schema.materialItems.title)));
     await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });
@@ -368,11 +371,11 @@ export async function manualPack(s: Session, projectId: string): Promise<ManualP
   const p = await getProject(s, projectId);
   const asset = p.exportAssetId ? await getAsset(p.exportAssetId) : null;
   const [post] = p.postId ? await db().select().from(schema.posts).where(eq(schema.posts.id, p.postId)) : [];
-  let frame: "reel" | "square" | "portrait" | "source" | null = null, seconds: number | null = null;
+  let frame: "reel" | "square" | "portrait" | "source" | null = null, seconds: number | null = null, keepWhole = false;
   const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, p.exportedVersion ?? p.currentVersion)));
   const d = v ? parseDoc(v.doc) : null;
-  if (d?.ok) { frame = d.doc.frame?.format ?? "source"; seconds = docSummary(d.doc).seconds; }
-  return buildManualPack({
+  if (d?.ok) { frame = d.doc.frame?.format ?? "source"; seconds = docSummary(d.doc).seconds; keepWhole = d.doc.keepWhole === true; }
+  return buildManualPack({ keepWhole,
     project: { id: p.id, title: p.title, currentVersion: p.currentVersion, exportedVersion: p.exportedVersion, durationSec: p.durationSec, exportedAt: p.exportedAt },
     frameFormat: frame, outputSeconds: seconds,
     asset: asset ? { id: asset.id, storageKey: asset.storageKey, bytes: asset.bytes, width: asset.width, height: asset.height, durationSec: asset.durationSec } : null,

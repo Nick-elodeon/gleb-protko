@@ -16,16 +16,18 @@ import { DateSections } from "@/components/ui/date-sections";
 import { StatusPill } from "@/components/ui/status-pill";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { labelYmd } from "@/lib/content/d/pure";
-import { pickProblem, readRealiseDraft, realiseDraftKey, mayStart, type RealiseDraft, type RealiseFormat, type RealiseLang, type RealiseState } from "@/lib/content/d/realise-pure";
+import { pickProblem, readRealiseDraft, realiseDraftKey, realiseStageKey, mayStart, type RealiseDraft, type RealiseFormat, type RealiseLang, type RealiseState } from "@/lib/content/d/realise-pure";
 import { pickMain, serverPercent, type MaterialItem } from "@/lib/video-editor/new-video";
-import { defaultPair, readLangPair } from "@/lib/video-editor/caption-langs";
+import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
 import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
 
 export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
 export type RealiseVideo = VideoMaterial;
 type Props = {
   idea: IdeaView; initialState: RealiseState; canWrite: boolean; aiReady: boolean;
-  format: RealiseFormat; ideaFormat: RealiseFormat; language: RealiseLang; brandLang: RealiseLang;
+  format: RealiseFormat; ideaFormat: RealiseFormat; language: RealiseLang;
+  /** Reels: «Язык видео» by default (the idea's own language, else the business's); the business's remembered pick wins on the device */
+  speechLanguage: RealiseLang;
   /** the idea's text as the request, written for each language */
   requests: Record<RealiseLang, string>;
   photos: RealisePhoto[]; videos: RealiseVideo[]; suggested: { photos: string[]; videos: string[] }; videoOn: boolean;
@@ -42,30 +44,16 @@ function formatHint(f: RealiseFormat): string {
   switch (f) { case "reel": return t("content.realise.hint.reel"); case "carousel": return t("content.realise.hint.carousel"); case "post": return t("content.realise.hint.post"); default: return t("content.realise.hint.story"); }
 }
 const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t("content.realise.err.needVideo") : t("content.realise.err.needPhoto"));
-function stageText(st: RealiseState): string {
-  if (st.kind === "reel") {
-    switch (st.stage) {
-      case "speech": return t("montage.start.wp1.stage.speech");
-      case "choose": return t("montage.start.wp1.stage.choose");
-      case "render": return t("montage.start.wp1.stage.render");
-      case "save": return t("montage.start.wp1.stage.save");
-      default: return t("montage.start.wp1.stage.prepare");
-    }
-  }
-  switch (st.stage) {
-    case "brief": return t("content.realise.phase.brief");
-    case "images": return t("content.realise.phase.images");
-    case "checks": return t("content.realise.phase.checks");
-    default: return t("content.realise.phase.compose");
-  }
-}
+/** every server stage has its own words (realise-pure: «plaques» said «Читаю видео…» at 78 %) */
+const stageText = (st: RealiseState): string => t(realiseStageKey(st));
 const asItem = (v: RealiseVideo): MaterialItem => ({ key: v.id, kind: "material", materialId: v.id, assetId: v.assetId, name: v.name, bytes: v.bytes, duration: v.durationSec, business: v.business, ...(v.speechWords ? { speechWords: v.speechWords } : {}) });
 
-export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, brandLang, requests, photos, videos, suggested, videoOn }: Props) {
+export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn }: Props) {
   const router = useRouter();
   const [state, setState] = useState<RealiseState>(initialState);
   const [format, setFormat] = useState<RealiseFormat>(format0);
   const [language, setLanguageRaw] = useState<RealiseLang>(lang0);
+  const [speech, setSpeech] = useState<RealiseLang>(speech0);
   const [request, setRequestRaw] = useState(requests[lang0]);
   const [edited, setEdited] = useState(false);
   const usable = useMemo(() => new Set(videos.filter((v) => !v.lost).map((v) => v.id)), [videos]);
@@ -87,15 +75,19 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
         setFormat(d.format); setLanguageRaw(d.language); setRequestRaw(d.edited ? d.request : requests[d.language]); setEdited(d.edited);
         setPicked(d.videos.filter((id) => usable.has(id))); setMain(d.main); setPhotoPick(d.photos.filter((id) => photos.some((p) => p.assetId === id)));
       }
+      // «Язык видео»: this screen's own pick, else the business's remembered one from «Новый ролик», else the idea / business default
+      const stored = readLangPair(idea.business ?? "")?.speech;
+      const sp = d?.speech ?? stored;
+      if (sp === "lv" || sp === "ru" || sp === "en") setSpeech(sp);
     } catch { /* storage off */ }
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
   }, []);
   useEffect(() => {
     if (!restored) return;
-    const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: mainPick, edited };
+    const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: mainPick, edited, speech };
     try { sessionStorage.setItem(realiseDraftKey(idea.id), JSON.stringify(d)); } catch { /* storage off */ }
-  }, [restored, idea.id, format, request, language, photoPick, picked, mainPick, edited]);
+  }, [restored, idea.id, format, request, language, photoPick, picked, mainPick, edited, speech]);
 
   const setLanguage = (l: RealiseLang) => { setLanguageRaw(l); if (!edited) setRequestRaw(requests[l]); };
   const setRequest = (v: string) => { setRequestRaw(v); setEdited(true); };
@@ -132,12 +124,13 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
     if (busy || problem || textShort) return;
     setBusy(true); setError(null);
     try {
-      const speech = defaultPair(readLangPair(idea.business ?? ""), brandLang).speech;
       const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
       const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
         id: idea.id, format, request, language,
         ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech } : { assetIds: photoPick }),
       } });
+      // the pair is remembered for this business, as «Новый ролик» does (its «Язык видео» opens with it next time)
+      if (format === "reel" && idea.business) saveLangPair(idea.business, { speech, captions: language });
       startedHere.current = true;
       setState(r.state);
       if (r.state.status === "ready" && r.state.openHref) { startedHere.current = false; try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ } router.push(r.state.openHref); }
@@ -204,6 +197,13 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 ))}
               </div>
             </div>
+            {format === "reel" && (
+              // «Язык видео»: the language spoken in the main video (its speech is recognised in it), apart from the captions' language
+              <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t("montage.langs.video")} data-testid="realise-speech-lang">
+                <span className="label mb-0 mr-1">{t("montage.langs.video")}</span>
+                {LANGS.map((l) => <button key={l} type="button" role="radio" aria-checked={speech === l} onClick={() => setSpeech(l)} data-testid={`realise-speech-${l}`} className={clsx("chip min-h-[36px] border px-3", speech === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="label mb-0 mr-1">{format === "reel" ? t("content.realise.langCaptions") : t("content.realise.lang")}</span>
               {LANGS.map((l) => <button key={l} type="button" aria-pressed={language === l} onClick={() => setLanguage(l)} className={clsx("chip min-h-[36px] border px-3", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
@@ -248,6 +248,23 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 {photoPick.length > 0 && <button type="button" className="btn-quiet" onClick={() => setPhotoPick([])}>{t("content.realise.clearPhotos")}</button>}
               </div>
               <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")}</p>
+              {/* the pick in its order, above the (long) grid by days: a preselected photo is seen at once, not somewhere down the list */}
+              {photoPick.length > 0 && (
+                <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t("content.realise.pickedPhotos", { n: photoPick.length })} data-testid="realise-picked-photos">
+                  {photoPick.map((id, n) => {
+                    const p = photos.find((x) => x.assetId === id);
+                    if (!p) return null;
+                    return (
+                      <li key={id} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-stone-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.thumb} alt={p.description ?? ""} loading="lazy" className="h-full w-full object-cover" />
+                        <span className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-micro font-bold text-white">{n + 1}</span>
+                        <button type="button" className="absolute right-0.5 top-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-ink" onClick={() => togglePhoto(id)} aria-label={t("content.realise.removePhoto", { n: n + 1 })}><Icon name="x" className="h-3.5 w-3.5" /></button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
               {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
                 <div className="max-h-[60vh] overflow-y-auto pr-1">

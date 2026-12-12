@@ -424,6 +424,7 @@
   "montage.ed.sourceFailed": "Serveris neatdeva video (kods {status}). Mēģiniet vēlreiz.",
   "montage.ed.sourceGone": "Video fails serverī ir pazudis — atsūtiet to botam vēlreiz.",
   "montage.ed.sourceRetry": "Ielādēt vēlreiz",
+  "montage.ed.sourceSlow": "Video ilgi neatveras. Nospiediet «Ielādēt vēlreiz».",
   "montage.ed.waitSource": "Gaidu video no servera…",
   "montage.ed.sourceExportFailed": "Video no servera neielādējās, bet eksports notiek no tā. Nospiediet «Ielādēt vēlreiz» zem atskaņotāja.",
   "montage.ed.sourceWaitCancel": "Atcelt",

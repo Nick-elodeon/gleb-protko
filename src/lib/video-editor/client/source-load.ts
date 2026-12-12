@@ -152,6 +152,63 @@ export function sourcePlan(sourceUrl: string | null | undefined): SourcePlan {
   return { stream, localWaitMs: stream ? SOURCE_LOAD.localTimeoutMs : SOURCE_LOAD.localOnlyTimeoutMs, mayPickFile: !stream };
 }
 
+/** An abort or a time limit (DOMException AbortError / TimeoutError): not an answer about the file. */
+export function isAbortLike(e: unknown): boolean {
+  const n = (e as { name?: string } | null | undefined)?.name;
+  return n === "AbortError" || n === "TimeoutError";
+}
+
+/**
+ * What a failed read of the source means (owner 12.12: the realise screen opened the editor and the player said «Действие отменено.
+ * Нажмите ещё раз… [Загрузить снова]»; the button then loaded fine). `stopped` = the editor itself stopped it (the effect ran again —
+ * StrictMode, the source id arriving after the first render, a route change): nothing to show. Any other abort or time limit (a tab in the
+ * background defers loading a video's metadata, a read cut short) is not an answer about the file: read again, silently. Only a real
+ * answer (the browser cannot open the file, there is no video in it) is a failure for the retry card.
+ */
+export function sourceReadFailure(e: unknown, stopped: boolean): "stop" | "retry" | "fail" {
+  if (stopped) return "stop";
+  return isAbortLike(e) ? "retry" : "fail";
+}
+
+/** A read that kept timing out while the page was visible: a human text, never «Действие отменено». */
+export class SourceSlowError extends Error {
+  constructor(message: string) { super(message); this.name = "SourceSlowError"; }
+}
+
+/**
+ * Reads the source (`probe`: the video's metadata) with a time limit per try. An abort the editor caused (`signal`) → null, silently; an
+ * abort / time limit it did not cause → the same read again (a try that failed while the page was hidden does not count, the next one waits
+ * for the page to wake); a real error is thrown as it is; `attempts` visible tries that all time out → SourceSlowError(`slowMessage`).
+ */
+export async function readSource<T>(probe: (signal: AbortSignal) => Promise<T>, o: { signal?: AbortSignal; wake?: WakeSource; isHidden?: () => boolean;
+  timeoutMs?: number; attempts?: number; pauseMs?: number; slowMessage?: string } = {}): Promise<T | null> {
+  const hidden = o.isHidden ?? (() => typeof document !== "undefined" && document.visibilityState === "hidden");
+  for (let tries = 0; ;) {
+    if (o.signal?.aborted) return null;
+    const ac = new AbortController();
+    const onOuter = () => ac.abort();
+    o.signal?.addEventListener("abort", onOuter, { once: true });
+    const timer = setTimeout(() => ac.abort(), o.timeoutMs ?? 20_000);
+    try {
+      return await probe(ac.signal);
+    } catch (e) {
+      const what = sourceReadFailure(e, !!o.signal?.aborted);
+      if (what === "stop") return null;
+      if (what === "fail") throw e;
+      const wasHidden = hidden();
+      if (!wasHidden && ++tries >= (o.attempts ?? 3)) throw new SourceSlowError(o.slowMessage ?? "slow");
+      // a pause (or, hidden, until the page is back) that ends early on a wake-up or the editor's own abort
+      await new Promise<void>((done) => {
+        let off: () => void = () => undefined;
+        const finish = () => { clearTimeout(t); off(); o.signal?.removeEventListener("abort", finish); done(); };
+        const t = setTimeout(finish, wasHidden && o.wake ? 60_000 : (o.pauseMs ?? 1000));
+        off = o.wake?.(finish) ?? off;
+        o.signal?.addEventListener("abort", finish, { once: true });
+      });
+    } finally { clearTimeout(timer); o.signal?.removeEventListener("abort", onOuter); }
+  }
+}
+
 /** The editor's source states: `gone` = the server says the file is lost (410), `failed` = the server copy cannot be opened right now. */
 export type SourceFileState = "loading" | "missing" | "ready" | "mismatch" | "gone" | "failed";
 /** What the frame shows instead of the player. A server project never lands on the file picker (`pick`). */

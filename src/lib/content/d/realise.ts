@@ -123,7 +123,7 @@ export async function realiseState(idea: Idea): Promise<RealiseState> {
     phase = ev?.type.startsWith("carousel.") ? ev.type.slice(9) : null;
   }
   const job = rec?.kind === "reel" && !rec.projectId && !rec.error ? await jobOf(rec) : undefined;
-  const st = realiseStateOf({ ideaFormat: idea.format as RealiseFormat, postId: idea.postId, rec, post: post ?? null, job, phase });
+  const st = realiseStateOf({ ideaId: idea.id, ideaFormat: idea.format as RealiseFormat, postId: idea.postId, rec, post: post ?? null, job, phase });
   return st.message === REALISE_LOST ? { ...st, message: t("content.realise.err.lost") } : st;
 }
 
@@ -280,7 +280,7 @@ export async function realiseStates(ideas: readonly Idea[]): Promise<Map<string,
     const pid = rec?.postId ?? i.postId;
     const post = posts.find((p) => p.id === pid) ?? null;
     const job = rec?.kind === "reel" && !rec.projectId && !rec.error ? await jobOf(rec) : undefined;
-    const st = realiseStateOf({ ideaFormat: i.format as RealiseFormat, postId: i.postId, rec, post, job });
+    const st = realiseStateOf({ ideaId: i.id, ideaFormat: i.format as RealiseFormat, postId: i.postId, rec, post, job });
     out.set(i.id, st.message === REALISE_LOST ? { ...st, message: t("content.realise.err.lost") } : st);
   }
   return out;

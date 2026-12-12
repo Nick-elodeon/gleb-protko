@@ -1779,6 +1779,7 @@
   "content.realise.noPhotos": "Šim uzņēmumam foto vēl nav. Nosūtiet tos botam vai augšupielādējiet Materiālos.",
   "content.realise.pickedVideos": "{n, plural, zero{{n} video} one{{n} video} other{{n} video}}",
   "content.realise.pickedPhotos": "{n, plural, zero{{n} foto} one{{n} foto} other{{n} foto}}",
+  "content.realise.removePhoto": "Noņemt foto {n}",
   "content.realise.noAi": "MI nav pieslēgts: būs tukšs melnraksts darbam ar rokām.",
   "content.realise.starting": "Palaižu…",
   "content.realise.makeAgain": "Taisīt vēlreiz",

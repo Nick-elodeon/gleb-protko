@@ -143,3 +143,60 @@ describe("редактор: поток сразу, потребители жду
     expect(ru["montage.ed.sourceLoading"]).toBe("Загружаю видео с сервера · {pct} %");
   });
 });
+
+describe("первое открытие из «Реализовать»: отмена, которую вызвал сам редактор, не показывает «Действие отменено» (12.12)", () => {
+  const abort = () => new DOMException("Aborted", "AbortError");
+  it("классификация: своя остановка — тихо, чужая отмена/таймаут — читать снова, настоящая ошибка — карточка", async () => {
+    const { sourceReadFailure, isAbortLike } = await import("@/lib/video-editor/client/source-load");
+    expect(sourceReadFailure(abort(), true)).toBe("stop");
+    expect(sourceReadFailure(new Error("Браузер не смог открыть этот файл."), true)).toBe("stop");
+    expect(sourceReadFailure(abort(), false)).toBe("retry");
+    expect(sourceReadFailure(new DOMException("t", "TimeoutError"), false)).toBe("retry");
+    expect(sourceReadFailure(new Error("Браузер не смог открыть этот файл."), false)).toBe("fail");
+    expect(isAbortLike(null)).toBe(false);
+  });
+  it("отмена посреди чтения, которую редактор не просил (скрытая вкладка, таймаут), перезапускается сама и открывает видео", async () => {
+    const { readSource } = await import("@/lib/video-editor/client/source-load");
+    let calls = 0;
+    const m = await readSource(async () => { calls++; if (calls < 3) throw abort(); return { width: 1080, height: 1920 }; }, { pauseMs: 1, isHidden: () => false });
+    expect(m).toEqual({ width: 1080, height: 1920 });
+    expect(calls).toBe(3);
+  });
+  it("время чтения вышло (видео в фоне не грузится): пробует снова, а не падает", async () => {
+    const { readSource } = await import("@/lib/video-editor/client/source-load");
+    let calls = 0;
+    const m = await readSource((sig) => new Promise((res, rej) => {
+      calls++;
+      if (calls === 2) { res("ok"); return; }
+      sig.addEventListener("abort", () => rej(abort()), { once: true }); // the first read hangs until its own time limit
+    }), { timeoutMs: 5, pauseMs: 1, isHidden: () => false });
+    expect(m).toBe("ok");
+  });
+  it("пока вкладка скрыта, попытки не считаются: потом всё равно открывается", async () => {
+    const { readSource } = await import("@/lib/video-editor/client/source-load");
+    let calls = 0, hidden = true;
+    const m = await readSource(async () => { calls++; if (calls === 6) hidden = false; if (calls < 7) throw abort(); return 1; }, { attempts: 2, pauseMs: 1, isHidden: () => hidden });
+    expect(m).toBe(1);
+  });
+  it("остановка самим редактором (эффект перезапустился, StrictMode, ушли со страницы) — null без ошибки", async () => {
+    const { readSource } = await import("@/lib/video-editor/client/source-load");
+    const ac = new AbortController();
+    const p = readSource((sig) => new Promise((_res, rej) => sig.addEventListener("abort", () => rej(abort()), { once: true })), { signal: ac.signal, timeoutMs: 10_000 });
+    ac.abort();
+    await expect(p).resolves.toBeNull();
+    await expect(readSource(async () => 1, { signal: ac.signal })).resolves.toBeNull();
+  });
+  it("настоящая ошибка файла — как есть (карточка «Загрузить снова»); видимые таймауты подряд — человеческий текст, не «Действие отменено»", async () => {
+    const { readSource, SourceSlowError } = await import("@/lib/video-editor/client/source-load");
+    await expect(readSource(async () => { throw new Error("В файле нет видео, которое умеет показывать браузер."); }, { isHidden: () => false })).rejects.toThrow("В файле нет видео");
+    const e = await readSource(async () => { throw abort(); }, { attempts: 2, pauseMs: 1, isHidden: () => false, slowMessage: "Видео долго не открывается." }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceSlowError);
+    expect((e as Error).message).toBe("Видео долго не открывается.");
+  });
+  it("редактор: чтение исходника идёт через readSource с сигналом эффекта, «Действие отменено» не попадает в карточку", () => {
+    const src = readFileSync("src/app/(app)/content/video/[id]/editor.tsx", "utf8");
+    expect(src).toContain("attachRef.current(local, false, ac.signal)");
+    expect(src).not.toContain("probeVideoFile(f, AbortSignal.timeout(");
+    expect(src).toMatch(/if \(signal\?\.aborted\) return;/u);
+  });
+});

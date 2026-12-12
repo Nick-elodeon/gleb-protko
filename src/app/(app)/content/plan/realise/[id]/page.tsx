@@ -6,7 +6,7 @@ import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { getIdea, ideaAssets, ideaView } from "@/lib/content/d/ideas";
 import { ideaRequest, realiseState } from "@/lib/content/d/realise";
-import { isRealiseFormat, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
+import { isRealiseFormat, suggestRealisePhotos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
 import { ideaLanguageOf } from "@/lib/content/d/plan-language";
 import { libraryMaterial } from "@/lib/pool/published-import";
 import { getBrand } from "@/lib/posts";
@@ -51,8 +51,19 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
     ideaAssets({ ...idea, format: "carousel" }).catch(() => [] as string[]),
   ]);
   const suggestedVideos = sugVideoAssets.map((aid) => videos.find((v) => v.assetId === aid && !v.lost)?.id).filter((x): x is string => !!x);
-  const suggestedPhotos = sugPhotos.filter((aid) => photos.some((p) => p.assetId === aid));
+  // the same for photos (owner 12.12: videos came preselected, photos not): the plan's own pick, else the photos of this screen that share a
+  // subject with the idea (title, hook, the request) by their AI description / tags — the person sees them and may change the pick
+  const suggestedPhotos = suggestRealisePhotos({
+    planPick: sugPhotos,
+    photos: photoRows.map(({ m, a }) => ({ assetId: a.id, safe: !m.sensitive && !m.minorsPossible, text: `${m.title ?? ""} ${a.description ?? m.description ?? ""} ${(m.tagsAi ?? []).join(" ")} ${(m.tagsManual ?? []).join(" ")}` })),
+    topic: `${idea.title} ${idea.hook ?? ""} ${requests[own]}`,
+  });
   const brand = await getBrand(business).catch(() => null);
+  // «Язык видео» (Reels): the language the idea is written in when it says so, else the business's first language; the screen then
+  // prefers this business's remembered «Язык видео» of «Новый ролик» (Polar often speaks Russian under Latvian captions)
+  const brandLang = (brand?.defaultLanguages?.[0] ?? own) as RealiseLang;
+  const explicit = (idea.details as { language?: unknown } | null)?.language;
+  const speechLanguage: RealiseLang = explicit === "lv" || explicit === "ru" || explicit === "en" ? explicit : brandLang;
   const format: RealiseFormat = isRealiseFormat(sp.format) ? sp.format : isRealiseFormat(idea.format) ? idea.format : "carousel";
   const { aiReady } = await import("@/lib/ai");
 
@@ -60,7 +71,7 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
     <RealiseScreen
       idea={ideaView(idea)} initialState={await realiseState(idea)} canWrite={canWrite} aiReady={await aiReady().catch(() => false)}
       format={format} ideaFormat={idea.format as RealiseFormat} language={own} requests={requests}
-      brandLang={(brand?.defaultLanguages?.[0] ?? own) as RealiseLang}
+      speechLanguage={speechLanguage}
       photos={photos} videos={videos} suggested={{ photos: suggestedPhotos, videos: suggestedVideos }} videoOn={flags["content.video"] === true}
     />
   );

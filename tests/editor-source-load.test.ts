@@ -71,7 +71,8 @@ describe("исходник редактора: сервер сразу, лока
     expect(ed).toMatch(/setFileState\("gone"\); setSourceError\(gone\); say\(gone, "bad"\)/u);
     expect(ed).not.toMatch(/await putFile\(sourceKey/u);
     expect(ed).toMatch(/void putFile\(sourceKey\(project\.id\), f\)/u);
-    expect(ed).toMatch(/probeVideoFile\(f, AbortSignal\.timeout\(/u);
+    // the probe has a time limit per try, an abort the editor did not cause reads again (readSource), never «Действие отменено»
+    expect(ed).toMatch(/readSource\(\(sig\) => probeVideoFile\(f, sig\)/u);
     // the automatic montage starts by itself once the file and the words are there (no reload): it depends on the file's url / meta
     const cm = readFileSync("src/app/(app)/content/video/[id]/claude-montage.tsx", "utf8");
     expect(cm).toMatch(/if \(!ready \|\| !brand \|\| !url \|\| !video \|\| phase \|\| waitWords/u);

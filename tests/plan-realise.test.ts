@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
 import { useTestEnv, resetDb } from "./setup-db";
 
 useTestEnv();
@@ -108,7 +109,8 @@ describe("Реализовать: карусель", () => {
     // the worker finished: «черновик готов», «Открыть» leads to the post
     await D().update(S().posts).set({ status: "ready" }).where(eq(S().posts.id, st.postId!));
     const ready = await R.realiseState(await reload(i.id));
-    expect(ready).toMatchObject({ status: "ready", openHref: `/content/posts/${st.postId}` });
+    // (and «Назад» on the post leads back to the plan, where the person came from)
+    expect(ready).toMatchObject({ status: "ready", openHref: `/content/posts/${st.postId}?returnTo=${encodeURIComponent(`/content/plan?idea=${i.id}`)}` });
     // the plan board reads the same state
     const [view] = await ideas.ideaViewsWithPosts([await reload(i.id)]);
     expect(view!.realise?.status).toBe("ready");
@@ -299,3 +301,80 @@ describe("чистая часть", () => {
     expect(P.realiseHref("i-1", "reel")).toBe("/content/plan/realise/i-1?format=reel");
   });
 });
+
+describe("прогон «как Глеб» 12.12: шероховатости экрана «Реализовать»", () => {
+  async function screen(id: string, format?: string) {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { default: Page } = await import("@/app/(app)/content/plan/realise/[id]/page");
+    box.s = owner;
+    return renderToStaticMarkup(await Page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(format ? { format } : {}) }));
+  }
+  it("каждая стадия сборки — свои слова: «plaques» (78–99 %) — плашки, не «Читаю видео и беру кадры»", async () => {
+    const P = await import("@/lib/content/d/realise-pure");
+    const { t } = await import("@/i18n");
+    const stages = ["prepare", "speech", "choose", "render", "save", "plaques"] as const;
+    const keys = stages.map((stage) => P.realiseStageKey({ kind: "reel", stage }));
+    expect(keys).toEqual(stages.map((x) => `montage.start.wp1.stage.${x}`));
+    expect(new Set(keys.map((k) => t(k))).size).toBe(stages.length); // six different texts, every one translated
+    for (const k of keys) expect(t(k)).not.toBe(k);
+    expect(t(P.realiseStageKey({ kind: "reel", stage: "plaques" }))).toBe(t("montage.start.wp1.stage.plaques"));
+    expect(t(P.realiseStageKey({ kind: "reel", stage: "plaques" }))).not.toBe(t("montage.start.wp1.stage.prepare"));
+    expect(P.realiseStageKey({ kind: "carousel", stage: "images" })).toBe("content.realise.phase.images");
+    expect(P.realiseStageKey({ kind: "carousel", stage: null })).toBe("content.realise.phase.compose");
+    // the server's own list of stages: every one is mapped (a new stage would fail here, not say «Читаю видео…»)
+    const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
+    const declared = /export type Stage = ([^;]+);/u.exec(fm)![1]!.match(/"(\w+)"/gu)!.map((x) => x.slice(1, -1));
+    for (const st of declared) expect(P.realiseStageKey({ kind: "reel", stage: st })).toBe(`montage.start.wp1.stage.${st}`);
+  });
+  it("Reels: «Язык видео» рядом с «Язык титров», по умолчанию язык идеи; уходит в сборку как speechLanguage", async () => {
+    const i = await idea({ format: "reel" });
+    await video();
+    const html = await screen(i.id, "reel");
+    expect(html).toContain('data-testid="realise-speech-lang"');
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="realise-speech-ru"/u); // the idea says ru
+    expect(html).toContain("Язык видео");
+    expect(html).toContain("Язык титров");
+    const carousel = await screen(i.id, "carousel");
+    expect(carousel).not.toContain('data-testid="realise-speech-lang"');
+    const src = readFileSync("src/app/(app)/content/plan/realise/[id]/realise-screen.tsx", "utf8");
+    expect(src).toMatch(/speechLanguage: speech/u);
+    const P = await import("@/lib/content/d/realise-pure");
+    expect(P.readRealiseDraft(JSON.stringify({ format: "reel", request: "x", language: "lv", photos: [], videos: [], main: null, edited: false, speech: "ru" }))?.speech).toBe("ru");
+    expect(P.readRealiseDraft(JSON.stringify({ format: "reel", request: "x", language: "lv", photos: [], videos: [], main: null, edited: false }))?.speech).toBeNull();
+  });
+  it("карусель: фото подобраны по идее (по описанию материала), как видео в Reels — «Подобрано по идее. Можно поменять.»", async () => {
+    const i = await idea({ format: "carousel" });
+    const fit = await photo(), other = await photo();
+    await D().update(S().assets).set({ description: "Холодная купель во дворе, пар над водой" }).where(eq(S().assets.id, fit));
+    await D().update(S().assets).set({ description: "Маркиза над террасой кафе" }).where(eq(S().assets.id, other));
+    const html = await screen(i.id);
+    expect(html).toContain('data-testid="realise-picked-photos"');
+    expect(html).toContain("Подобрано по идее. Можно поменять.");
+    expect((html.match(/aria-pressed="true"[^>]*data-testid="realise-photo"/gu) ?? []).length).toBe(1);
+    const P = await import("@/lib/content/d/realise-pure");
+    const photos = [{ assetId: "a", text: "маркиза", safe: true }, { assetId: "b", text: "купель зимой", safe: true }, { assetId: "c", text: "сауна и купель", safe: false }];
+    expect(P.suggestRealisePhotos({ planPick: [], photos, topic: "Холодная купель после сауны" })).toEqual(["b"]);
+    expect(P.suggestRealisePhotos({ planPick: ["a", "zzz"], photos, topic: "купель" })).toEqual(["a"]); // the plan's own pick wins
+    expect(P.suggestRealisePhotos({ planPick: [], photos, topic: "бухгалтерия" })).toEqual([]); // nothing in common: none
+  });
+  it("пост карусели из «Реализовать» ведёт назад в План («← План»), не в Календарь", async () => {
+    const P = await import("@/lib/content/d/realise-pure");
+    const { returnLabel, safeReturnTo } = await import("@/lib/ui/return-to");
+    const { t } = await import("@/i18n");
+    const st = P.realiseStateOf({ ideaId: "i-1", ideaFormat: "carousel", postId: "p", rec: null, post: { id: "p", status: "ready" } });
+    expect(st.openHref).toBe(`/content/posts/p?returnTo=${encodeURIComponent("/content/plan?idea=i-1")}`);
+    const back = safeReturnTo(new URL(st.openHref!, "http://x").searchParams.get("returnTo"));
+    expect(back).toBe("/content/plan?idea=i-1");
+    expect(returnLabel(back!)).toBe(t("content.postPage.plan"));
+    // the real flow: «Сделать» on a scheduled idea → the post opens with its way back to the plan
+    const i = await idea();
+    const made = await R.realiseIdea(owner, i.id, { format: "carousel", request: "Карусель про купель" });
+    expect(made.openHref).toBe(`/content/posts/${made.postId}?returnTo=${encodeURIComponent(`/content/plan?idea=${i.id}`)}`);
+    const { default: PostPage } = await import("@/app/(app)/content/posts/[id]/page");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    box.s = owner;
+    const html = renderToStaticMarkup(await PostPage({ params: Promise.resolve({ id: made.postId! }), searchParams: Promise.resolve({ returnTo: `/content/plan?idea=${i.id}` }) }));
+    expect(html).toMatch(/data-testid="back-link"[^>]*>← План</u);
+  });
+});
+

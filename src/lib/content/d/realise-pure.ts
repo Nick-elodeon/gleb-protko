@@ -3,6 +3,9 @@
  * plan remembers about its realisation (`content_ideas.details.realise`) and the ONE state the plan card, the realise screen and the post
  * page read from it. Pure: no DB, no server imports (the client screen uses it too).
  */
+import type { Stage } from "@/lib/video-editor/from-materials";
+import { topicScore } from "@/lib/pool/topic-match";
+
 export type RealiseFormat = "reel" | "carousel" | "post" | "story";
 export const REALISE_FORMATS: readonly RealiseFormat[] = ["reel", "carousel", "post", "story"];
 export type RealiseLang = "lv" | "ru" | "en";
@@ -62,6 +65,8 @@ export type JobView = { status: "running"; stage: string; note?: string; progres
  * before «Реализовать», by the autopilot or the studio) is «ready» by its post.
  */
 export function realiseStateOf(i: {
+  /** the idea: a post opened from here comes back to the plan (`?returnTo=`, owner 12.12: it said «← Календарь») */
+  ideaId?: string | null;
   ideaFormat: RealiseFormat; postId: string | null; rec: RealiseRecord | null;
   post: { id: string; status: string; error?: string | null; updatedAt?: Date | string | null } | null;
   job?: JobView; phase?: string | null; now?: number;
@@ -71,7 +76,7 @@ export function realiseStateOf(i: {
   const kind = rec?.kind ?? (i.postId ? i.ideaFormat : null);
   const postId = i.post?.id ?? rec?.postId ?? i.postId ?? null;
   const projectId = rec?.projectId ?? null;
-  const open = (pid: string | null) => (kind === "reel" && projectId ? `/content/video/${projectId}` : pid ? `/content/posts/${pid}` : null);
+  const open = (pid: string | null) => (kind === "reel" && projectId ? `/content/video/${projectId}` : pid ? realisePostHref(pid, i.ideaId) : null);
   if (!rec && !i.postId) return { status: "idle", kind: null, postId: null, projectId: null, openHref: null };
   if (i.post?.status === "published") return { status: "published", kind, postId, projectId, openHref: open(postId) };
   const since = rec ? Math.max(0, Math.round((now - Date.parse(rec.at)) / 1000)) : null;
@@ -91,6 +96,52 @@ export function realiseStateOf(i: {
   return { status: "ready", kind, postId, projectId, openHref: open(postId) };
 }
 
+/** A post made by «Реализовать»: its «Назад» leads to the plan (the idea open), where the person came from — never «← Календарь». */
+export const realisePostHref = (postId: string, ideaId?: string | null) =>
+  `/content/posts/${postId}${ideaId ? `?returnTo=${encodeURIComponent(`/content/plan?idea=${ideaId}`)}` : ""}`;
+
+/**
+ * The words of the work in progress (owner 12.12: at the server's «plaques» step, 78–99 %, the screen said «Читаю видео и беру кадры»):
+ * EVERY stage of the «Новый ролик» build has its own text (the same keys as /content/video), the carousel its phases.
+ */
+const REEL_STAGE_KEY = {
+  prepare: "montage.start.wp1.stage.prepare",
+  speech: "montage.start.wp1.stage.speech",
+  choose: "montage.start.wp1.stage.choose",
+  render: "montage.start.wp1.stage.render",
+  save: "montage.start.wp1.stage.save",
+  plaques: "montage.start.wp1.stage.plaques",
+} as const satisfies Record<Stage, string>;
+const CAROUSEL_STAGE_KEY: Record<string, string> = {
+  brief: "content.realise.phase.brief", compose: "content.realise.phase.compose", images: "content.realise.phase.images", checks: "content.realise.phase.checks", done: "content.realise.phase.checks",
+};
+export function realiseStageKey(st: Pick<RealiseState, "kind" | "stage">): string {
+  if (st.kind === "reel") return (REEL_STAGE_KEY as Record<string, string>)[st.stage ?? ""] ?? REEL_STAGE_KEY.prepare;
+  return CAROUSEL_STAGE_KEY[st.stage ?? ""] ?? CAROUSEL_STAGE_KEY.compose!;
+}
+
+/**
+ * The photos preselected for a carousel / post (owner 12.12: the Reels videos came «Подобрано по идее», the carousel 0 photos). The plan's
+ * own pick first (the idea's materials / its automatic pool pick, already checked); else the photos of this screen whose title, AI
+ * description or tags share a subject with the idea (title, hook, the request text), best first. A photo that shares nothing is never
+ * preselected; sensitive / possibly-minors photos never are. The person sees the pick and may change it.
+ */
+export function suggestRealisePhotos(i: {
+  planPick: string[];
+  photos: Array<{ assetId: string; text: string; safe: boolean }>;
+  topic: string;
+  max?: number;
+}): string[] {
+  const max = i.max ?? 6;
+  const offered = new Set(i.photos.map((p) => p.assetId));
+  const own = [...new Set(i.planPick.filter((id) => offered.has(id)))];
+  if (own.length) return own.slice(0, Math.max(max, 10));
+  return i.photos.map((p, n) => ({ id: p.assetId, safe: p.safe, fit: topicScore(i.topic, p.text), n }))
+    .filter((x) => x.safe && x.fit >= 1)
+    .sort((a, b) => b.fit - a.fit || a.n - b.n)
+    .slice(0, max).map((x) => x.id);
+}
+
 /** Said when the server lost a running build (a restart): the person starts it again, the pick is kept. */
 export const REALISE_LOST = "lost";
 
@@ -106,14 +157,16 @@ export function pickProblem(format: RealiseFormat, picked: { photos: number; vid
 
 /** sessionStorage key of the realise screen of one idea: the pick, the text and the format survive a reload / «назад». */
 export const realiseDraftKey = (ideaId: string) => `gp-realise:${ideaId}`;
-export type RealiseDraft = { format: RealiseFormat; request: string; language: RealiseLang; photos: string[]; videos: string[]; main: string | null; edited: boolean };
+export type RealiseDraft = { format: RealiseFormat; request: string; language: RealiseLang; photos: string[]; videos: string[]; main: string | null; edited: boolean;
+  /** Reels: the language spoken in the video («Язык видео»), apart from the captions' `language` */
+  speech?: RealiseLang | null };
 export function readRealiseDraft(raw: string | null): RealiseDraft | null {
   if (!raw) return null;
   try {
     const o = JSON.parse(raw) as Partial<RealiseDraft>;
     if (!isRealiseFormat(o.format) || typeof o.request !== "string" || !isLang(o.language)) return null;
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 20) : []);
-    return { format: o.format, request: o.request.slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true };
+    return { format: o.format, request: o.request.slice(0, 4000), language: o.language, photos: ids(o.photos), videos: ids(o.videos), main: typeof o.main === "string" ? o.main : null, edited: o.edited === true, speech: isLang(o.speech) ? o.speech : null };
   } catch { return null; }
 }
 

@@ -15,7 +15,7 @@ import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { ACCEPTED_VIDEO_EXT, VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, decodeVideoAudio, speechWave, analyzeAudio, probeVideoFile, probeVideoUrl, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
-import { browserWake, downloadPercent, fetchInParts, sourcePlan, sourceScreen, withTimeout, type DownloadProgress, type SourceFileState } from "@/lib/video-editor/client/source-load";
+import { browserWake, downloadPercent, fetchInParts, readSource, SourceSlowError, sourcePlan, sourceScreen, withTimeout, type DownloadProgress, type SourceFileState } from "@/lib/video-editor/client/source-load";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeWords, type AsrProgress } from "@/lib/video-editor/client/asr";
 import { cloudCaptionWords, refineCaptionWords, startEarlyTranscript, type CloudAsrConfig } from "@/lib/montage/cloud-asr";
@@ -185,10 +185,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   useEffect(() => { if (file) settleWaiters(file); }, [file, settleWaiters]);
   useEffect(() => () => settleWaiters(null), [settleWaiters]);
   const bgLoad = useRef<AbortController | null>(null);
-  const attach = useCallback(async (f: File, remember: boolean) => {
+  const attach = useCallback(async (f: File, remember: boolean, signal?: AbortSignal) => {
     try {
-      // a probe that never answers (a tab woken from sleep) must not keep «Ищу видеофайл…» forever
-      const m = await probeVideoFile(f, AbortSignal.timeout(20_000));
+      // a probe that never answers (a tab woken from sleep) must not keep «Ищу видеофайл…» forever; an abort the editor itself caused
+      // (the load effect ran again) ends here silently, a time limit in a hidden tab reads again (readSource)
+      const m = await readSource((sig) => probeVideoFile(f, sig), { signal, wake: browserWake, slowMessage: tl("montage.ed.sourceSlow") });
+      if (!m) return;
       if (Math.abs(m.duration - doc.duration) > Math.max(0.5, doc.duration * 0.02)) { setFileState("mismatch"); say(`Длительность файла ${m.duration.toFixed(1)} с, а в проекте ${doc.duration.toFixed(1)} с. Это другой ролик.`, "bad"); return; }
       if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 300 МБ.", "bad"); return; }
       // a file the person picked replaces the server copy on this page: the stream and its background download stop
@@ -209,7 +211,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           })
           .catch(() => say("Исходник не удалось сохранить на сервере: на других устройствах файл придётся выбрать заново.", "bad"));
       }
-    } catch (e) { setFileState(sourceUrl ? "failed" : "missing"); if (sourceUrl) setSourceError(errorMessage(e)); say(errorMessage(e), "bad"); }
+    } catch (e) {
+      if (signal?.aborted) return;
+      const why = e instanceof SourceSlowError ? e.message : errorMessage(e);
+      setFileState(sourceUrl ? "failed" : "missing"); if (sourceUrl) setSourceError(why); say(why, "bad");
+    }
   }, [doc.duration, project.id, project.business, sourceUrl, canWrite, say]);
   const attachRef = useRef(attach);
   attachRef.current = attach;
@@ -224,7 +230,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     void (async () => {
       const local = await withTimeout(getFile(sourceKey(project.id)).catch(() => null), plan.localWaitMs, null);
       if (ac.signal.aborted) return;
-      if (local) { void attachRef.current(local, false); return; }
+      if (local) { void attachRef.current(local, false, ac.signal); return; }
       if (!plan.stream) { setFileState("missing"); return; }
       const src = plan.stream;
       bgLoad.current = ac;
@@ -268,7 +274,10 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       void putFile(sourceKey(project.id), f);
       setFile(f); setDownload(null);
       // the stream never opened (an old browser, the metadata read kept failing): the downloaded file opens the player
-      if (!streamed) void probeVideoFile(f, AbortSignal.timeout(20_000)).then((m) => { if (!ac.signal.aborted) { setMeta({ width: m.width, height: m.height }); setFileState("ready"); } }, (e) => { if (!ac.signal.aborted) { setFileState("failed"); setSourceError(errorMessage(e)); } });
+      // (an abort is never the end here: a hidden tab defers the read, it is read again — only a real answer shows «Загрузить снова»)
+      if (!streamed) void readSource((sig) => probeVideoFile(f, sig), { signal: ac.signal, wake: browserWake, slowMessage: tl("montage.ed.sourceSlow") })
+        .then((m) => { if (m && !ac.signal.aborted) { setMeta({ width: m.width, height: m.height }); setFileState("ready"); } },
+          (e) => { if (!ac.signal.aborted) { setFileState("failed"); setSourceError(e instanceof SourceSlowError ? e.message : errorMessage(e)); } });
     })();
     return () => { ac.abort(); comingRef.current = false; };
   }, [project.id, project.sourceName, sourceUrl, say, settleWaiters, loadKey]);

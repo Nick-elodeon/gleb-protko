@@ -424,6 +424,7 @@
   "montage.ed.sourceFailed": "Сервер не отдал видео (код {status}). Попробуйте ещё раз.",
   "montage.ed.sourceGone": "Файл видео потерян на сервере — пришлите его в бота заново.",
   "montage.ed.sourceRetry": "Загрузить снова",
+  "montage.ed.sourceSlow": "Видео долго не открывается. Нажмите «Загрузить снова».",
   "montage.ed.waitSource": "Жду видео с сервера…",
   "montage.ed.sourceExportFailed": "Видео с сервера не загрузилось, а экспорт идёт из него. Нажмите «Загрузить снова» под плеером.",
   "montage.ed.sourceWaitCancel": "Отмена",

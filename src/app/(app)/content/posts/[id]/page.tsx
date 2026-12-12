@@ -72,6 +72,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   const forecastIdea = ideaRow?.title?.slice(0, 80) ?? "";
   // one helper for the post page, Queue and calendar (post-title.ts): idea title → brief topic without «Тема:» / «Крючок (…):» → caption
   const named = namedPostTitle({ ideaTitle: ideaRow?.title, brief: post.brief, caption: post.caption });
+  // a Reels post with its montage project (made by «Реализовать» or linked in the editor): the montage opens from here (it was a dead end)
+  const [montage] = post.format === "reel" ? await db().select({ id: schema.videoProjects.id, exportedAt: schema.videoProjects.exportedAt }).from(schema.videoProjects).where(eq(schema.videoProjects.postId, post.id)).orderBy(desc(schema.videoProjects.updatedAt)).limit(1) : [];
   const postTitle = named ? clipName(named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
   return (
     <div className="space-y-5">
@@ -86,6 +88,12 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         )}
         {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
       </header>
+      {montage && (
+        <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="post-montage">
+          <p className="min-w-0 flex-1 text-sm">{montage.exportedAt ? tl("content.realise.post.montageExported") : tl("content.realise.post.montageDraft")}</p>
+          <Link href={`/content/video/${montage.id}`} className="btn-primary min-h-[44px] px-4">{tl("content.realise.openMontage")}</Link>
+        </div>
+      )}
       <LintPanel postId={post.id} items={lintItems} music={post.music} isVideo={post.format === "reel"} canAck={session?.role === "owner" && post.business === "polar"} locked={["publishing", "published"].includes(post.status)} />
       {forecast && (
         <details className="card p-4" data-testid="post-forecast">

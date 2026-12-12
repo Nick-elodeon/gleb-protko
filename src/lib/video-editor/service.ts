@@ -263,7 +263,7 @@ async function transcriptOf(projectId: string, version: number): Promise<string>
  * A new Reels post made from the editor gets its caption and hashtags from the speech of the video when the AI is connected;
  * otherwise (or on any failure) the draft stays empty for the person to fill. Never throws: the link must not depend on the AI.
  */
-async function captionFromTranscript(postId: string, projectId: string, version: number): Promise<void> {
+export async function captionFromTranscript(postId: string, projectId: string, version: number): Promise<void> {
   try {
     const { aiReady, generatePost } = await import("@/lib/ai");
     const transcript = await transcriptOf(projectId, version);

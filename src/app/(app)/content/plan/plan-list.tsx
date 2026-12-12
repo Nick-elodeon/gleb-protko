@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { realiseHref } from "@/lib/content/d/realise-pure";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
@@ -150,16 +151,21 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                   <button type="button" className="block text-left font-semibold leading-snug text-ink hover:underline" onClick={() => onOpen(it)}>{it.title}</button>
                   {it.hook && <p className="text-sm text-muted">{it.hook}</p>}
                   {it.ie && <IdeaScoreMini ie={it.ie} />}
-                  {it.postId && (
+                  {it.realise?.status === "working" ? (
                     <p className="flex flex-wrap items-center gap-2 text-sm" data-idea-progress>
-                      <span role="status">{postLabel(it.postStatus)}</span>
-                      <Link className="btn-quiet" href={`/content/posts/${it.postId}`}>{t("content.planList.open")}</Link>
+                      <span role="status" className="flex items-center gap-1.5"><span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />{t("content.realise.status.working")}</span>
+                      <Link className="btn-quiet" href={realiseHref(it.id)}>{t("content.realise.showProgress")}</Link>
+                    </p>
+                  ) : it.postId && (
+                    <p className="flex flex-wrap items-center gap-2 text-sm" data-idea-progress>
+                      <span role="status">{it.realise?.status === "failed" ? t("content.realise.status.failedShort") : postLabel(it.postStatus)}</span>
+                      <Link className="btn-quiet" href={it.realise?.openHref ?? `/content/posts/${it.postId}`}>{t("content.planList.open")}</Link>
                     </p>
                   )}
                   {canWrite && (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {!it.postId && it.status !== "done" && (
-                        <Link className="btn-ghost px-3" aria-label={`${t("content.planList.makeCarousel")}: ${it.title}`} href={`/content/studio?idea=${encodeURIComponent(it.id)}&format=carousel`}>{t("content.planList.makeCarousel")}</Link>
+                      {(!it.postId || it.realise?.status === "failed") && it.status !== "done" && it.business && !it.threads && (
+                        <Link className="btn-primary px-3" aria-label={`${t("content.realise.cta")}: ${it.title}`} href={realiseHref(it.id)}>{t("content.realise.cta")}</Link>
                       )}
                       {movable && (
                         <label className="flex items-center gap-1.5 text-sm"><span className="text-muted">{t("content.planList.move")}</span>

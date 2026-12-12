@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { MakeChoices } from "@/components/content/idea-make";
+import { realiseHref } from "@/lib/content/d/realise-pure";
 import { ThreadsFromIdeaButton } from "@/components/content/ie/threads-from-idea-button";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
@@ -21,7 +21,6 @@ import { FilterChips } from "@/components/ui/filter-chips";
 import { IdeaInsight } from "@/components/content/ie/idea-insight";
 import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
 import { IdeaBoard } from "@/components/content/ie/idea-board";
-import { LanguagePicker, type LangCode } from "@/components/content/language-picker";
 import { PlanAutopilot } from "@/components/content/ie/plan-autopilot";
 import { enumLabel, IE_TEXT } from "@/lib/content/ie/labels";
 import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
@@ -30,7 +29,7 @@ import { dragRule, planMove, type CalItem, type DropTarget } from "@/lib/content
 import { toRigaLocalInput } from "@/components/ui/datetime";
 import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
-import { ideaLang, readLastLang, saveLastLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
+import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
@@ -65,7 +64,7 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, brandLang = {} }: { brandLang?: Readonly<Record<string, PlanLang>>; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
+export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove }: { brandLang?: Readonly<Record<string, PlanLang>>; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -157,7 +156,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
 
   // A6: «Разобрать идею» / «Оценить неделю» run in the worker; while any idea is being analysed the board refreshes itself.
   const [batch, setBatch] = useState<{ ids: string[] } | null>(null);
-  const anyQueued = ideas.some((i) => i.ieQueued);
+  // «Реализовать» running on the server (a montage, a carousel being written): the cards follow it too
+  const anyQueued = ideas.some((i) => i.ieQueued || i.realise?.status === "working");
   useEffect(() => {
     if (!anyQueued) return;
     const h = setTimeout(() => { void reload().catch(() => {}); }, 4000);
@@ -372,7 +372,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       )}
 
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
-      {edit && <IdeaDialog it={edit} businesses={businesses} brandLang={brandLang} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
+      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
       <DragGhost drag={dnd.drag} allowed={dnd.allowed} where={dnd.drag?.target ? (dnd.allowed ? (dnd.drag.target.day ? labelYmd(dnd.drag.target.day) : t("content.planBoard.ideiBezDaty")) : t("content.planCal.notHere")) : undefined} />
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
@@ -393,9 +393,17 @@ function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; t
       {it.ieQueued && <span className="mt-1 flex items-center gap-1 text-micro text-muted"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-2" />{t("content.ieAnalyse.cardWorking")}</span>}
       {it.ie?.lineage && !it.threads && <span className="mt-1 block text-micro text-warn-text">{it.ie.lineage === "leader-rework" ? IE_TEXT.lineageRework : IE_TEXT.lineageSimilar}</span>}
       {it.ie?.planLeader && !it.threads && <span className="mt-1 block text-micro font-semibold text-ink">{IE_TEXT.planLeader}</span>}
-      <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{postLabel(it.postStatus, t)}</span>}</span>
+      <span className="mt-1 flex flex-wrap items-center gap-1">{missed && !it.postId ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}<RealiseNote it={it} /></span>
     </button>
   );
+}
+
+/** The card's word about what was made from the idea: «делается» while the server works, the failure, else the post's own state. */
+function RealiseNote({ it }: { it: IdeaView }) {
+  const st = it.realise?.status;
+  if (st === "working") return <span className="flex items-center gap-1 text-ink-2" data-testid="idea-card-working"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-2" />{t("content.realise.status.working")}</span>;
+  if (st === "failed") return <span className="text-bad-text">{t("content.realise.status.failedShort")}</span>;
+  return it.postId ? <span className="text-ink-2">{postLabel(it.postStatus, t)}</span> : null;
 }
 
 function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Biz[]; defaultBiz: Biz; onClose: () => void; onSave: (b: Record<string, unknown>) => Promise<void> }) {
@@ -416,14 +424,9 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
   );
 }
 
-function IdeaDialog({ it, businesses, brandLang, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; brandLang: Readonly<Record<string, PlanLang>>; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
+function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
-  // the post is written in the idea's language unless the person picks another one; an idea without a language: the last pick for its business,
-  // else the brand's own language (P1-15: never a silent LV for a RU brand)
-  const [picked, setPicked] = useState<LangCode | "">("");
-  const draftLang: LangCode = picked || ideaLang({ language: it.language, business: biz || it.business }, brandLang, biz || it.business ? readLastLang([biz || it.business!]) : null);
-  const setDraftLang = (l: LangCode) => { setPicked(l); if (biz || it.business) saveLastLang([biz || it.business!], l); };
   // A Threads post is edited in the Threads week: here it is read-only.
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
@@ -445,19 +448,11 @@ function IdeaDialog({ it, businesses, brandLang, canWrite, busy, onClose, onAct,
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
         {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
         {it.threads && <ThreadsBlock th={it.threads} />}
-        {canWrite && !it.threads && it.business && (
-          <div className="space-y-2 border-t border-line pt-3">
-            <p className="text-sm font-bold">Сделать материал в студии</p>
-            <MakeChoices idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />
-            <p className="text-xs text-muted">Идея, бренд и дата уже будут в запросе — останется выбрать фото или видео.</p>
-            <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />
-          </div>
-        )}
+        {!it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
+        {canWrite && !it.threads && it.business && <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />}
         {canWrite && !it.threads && (
           <div className="space-y-2 border-t border-line pt-3">
-            {!it.postId && it.business && <LanguagePicker label={t("content.planBoard.yazykPosta")} hint={it.language ? t("content.planBoard.yazykPostaIdei", { lang: it.language.toUpperCase() }) : undefined} value={draftLang} onChange={setDraftLang} compact />}
             <div className="flex flex-wrap gap-2">
-              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft", ...(draftLang !== it.language ? { language: draftLang } : {}) }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
               <button className="btn-ghost px-3" disabled={!!busy} onClick={() => onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto"))}>{it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu")}</button>
               {it.status === "dropped" ? <button className="btn-ghost px-3" onClick={() => onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas"))}>{t("content.planBoard.vernut")}</button> : !used && <button className="btn-danger px-3" onClick={() => onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana"))}>{t("content.planBoard.ubrat")}</button>}
             </div>
@@ -471,6 +466,30 @@ function IdeaDialog({ it, businesses, brandLang, canWrite, busy, onClose, onAct,
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * «Реализовать» in the idea's window (owner 12.12): ONE primary button to the realise screen (format, text, business, language set there);
+ * once something is made, its state and «Открыть» instead — never a second draft from the same idea.
+ */
+function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean; dirty: boolean }) {
+  const st = it.realise;
+  const status = st?.status ?? (it.postId ? "ready" : "idle");
+  return (
+    <div className="space-y-2 border-t border-line pt-3" data-testid="idea-realise">
+      {status === "working" && <p role="status" className="flex items-center gap-2 text-sm"><span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />{t("content.realise.status.working")}</p>}
+      {status === "failed" && <p role="alert" className="text-sm text-bad-text">{t("content.realise.status.failed")}{st?.message ? ` — ${st.message}` : ""}</p>}
+      {(status === "ready" || status === "published") && <p className="text-sm font-semibold">{status === "published" ? t("content.realise.status.published") : t("content.realise.status.ready")}</p>}
+      <div className="flex flex-wrap gap-2">
+        {(status === "ready" || status === "published") && (st?.openHref ?? it.postId) && <Link className="btn-primary min-h-[44px] px-4" href={st?.openHref ?? `/content/posts/${it.postId}`} data-testid="idea-open-draft">{t("content.realise.openDraft")}</Link>}
+        {status === "working" && <Link className="btn-ghost min-h-[44px] px-4" href={realiseHref(it.id)}>{t("content.realise.showProgress")}</Link>}
+        {canWrite && (status === "idle" || status === "failed") && (dirty
+          ? <button type="button" className="btn-primary min-h-[44px] px-4" disabled title={t("content.ieAnalyse.saveFirst")}>{t("content.realise.cta")}</button>
+          : <Link className="btn-primary min-h-[44px] px-4" href={realiseHref(it.id)} data-testid="idea-realise-btn">{status === "failed" ? t("content.realise.makeAgain") : t("content.realise.cta")}</Link>)}
+      </div>
+      {canWrite && status === "idle" && <p className="text-xs text-muted">{t("content.realise.ctaHint")}</p>}
+    </div>
   );
 }
 

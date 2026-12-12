@@ -22,6 +22,12 @@ export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
   const { s, actor } = await guard(b.business);
   const post = await createCarouselPost({ ...b, userId: s.userId, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null });
+  // a carousel FOR a plan idea: the idea ↔ post link both ways and the idea «в работе» (the plan card and the Library show it; it was one-way)
+  if (b.ideaId && !post.reused) {
+    const { getIdea, linkIdeaToPost } = await import("@/lib/content/d/ideas");
+    const idea = await getIdea(s, b.ideaId).catch(() => null);
+    if (idea && idea.business === b.business) await linkIdeaToPost(idea.id, post.id, s.userId);
+  }
   const urls = extractUrls(b.request);
   // A twin of a keyed request (unique index, race-safe) gets the same carousel; one whose first call died after the insert
   // (a draft that never started) is resumed here; a running or finished one is not touched.

@@ -265,6 +265,24 @@ export async function draftFromIdea(idea: Idea, userId: string | null, o: { auto
   return { post: { ...post, ideaId: idea.id }, created: true as const, generated: generate };
 }
 
+/**
+ * The idea ↔ post link both ways and the idea «в работе» — for every path that makes a post FOR a plan idea (studio carousel, realise).
+ * Only an idea without a post (or already with this one) is taken; returns false when another post won the idea.
+ */
+export async function linkIdeaToPost(ideaId: string, postId: string, userId: string | null): Promise<boolean> {
+  const [cur] = await db().select({ status: schema.contentIdeas.status, postId: schema.contentIdeas.postId }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, ideaId));
+  if (!cur) return false;
+  if (cur.postId && cur.postId !== postId) return false;
+  await withTx(async (tx) => {
+    // a published idea («Сделано») keeps its status; anything else is in work now
+    const status = cur.status === "done" ? "done" : "in_work";
+    await tx.update(schema.contentIdeas).set({ postId, status, used: true, updatedAt: new Date() }).where(and(eq(schema.contentIdeas.id, ideaId), or(isNull(schema.contentIdeas.postId), eq(schema.contentIdeas.postId, postId))));
+    await tx.update(schema.posts).set({ ideaId }).where(eq(schema.posts.id, postId));
+    if (cur.postId !== postId) await mutate(tx, { entityType: "content_idea", entityId: ideaId, actor: userActor(userId), changes: { status: [cur.status, status], postId: [cur.postId, postId] } });
+  });
+  return true;
+}
+
 /** Idea → post. With the AI ready the post is written at once (the person can still edit it); `autoGenerate: false` — an empty draft. */
 export async function ideaToDraft(s: S, id: string, o: { autoGenerate?: boolean; language?: Lang } = {}) {
   const idea = await getIdea(s, id);
@@ -383,6 +401,8 @@ export type IdeaView = {
   ieQueued?: string | null; ieError?: string | null; ieStale?: boolean;
   /** «Отметить использованной» (plan list): the idea was taken into work by hand; the column the status also feeds. */
   used?: boolean;
+  /** «Реализовать»: in work / draft ready / published / failed, and where «Открыть» leads (realise.ts); absent = nothing made yet */
+  realise?: import("./realise-pure").RealiseState | null;
 };
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
@@ -392,7 +412,9 @@ export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
   // a finished carousel with an open stop-check is not «waiting for approval»: no card exists until the check is fixed (needs_fix)
   const stopped = (r: (typeof rows)[number]) => r.format === "carousel" && r.status === "ready" && (r.quality as { pass?: boolean } | null)?.pass === false;
   const byId = new Map(rows.map((r) => [r.id, reelNeedsMontage(r) ? "needs_montage" : stopped(r) ? "needs_fix" : (r.status as string)]));
-  return ideas.map((i) => ({ ...ideaView(i), postStatus: i.postId ? byId.get(i.postId) ?? null : null }));
+  // «Реализовать»: the one state of each idea that has a draft or a running build (a finished Reels build is linked on the way)
+  const states = ideas.some((i) => i.postId || (i.details as { realise?: unknown } | null)?.realise) ? await (await import("./realise")).realiseStates(ideas).catch(() => new Map()) : new Map();
+  return ideas.map((i) => ({ ...ideaView(i), postStatus: i.postId ? byId.get(i.postId) ?? null : null, realise: states.get(i.id) ?? null }));
 }
 export function ideaView(i: Idea): IdeaView {
   const d = (i.details ?? {}) as Record<string, unknown>;

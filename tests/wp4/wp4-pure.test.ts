@@ -15,10 +15,10 @@ const idea = (format: CalendarEntry["format"], extra: Partial<CalendarEntry> = {
   ({ kind: "idea", state: "idea", format, brand: "polar", ideaId: "i-1", contentId: undefined, assetId: undefined, genre: undefined, threads: undefined, ...extra }) as unknown as CalendarEntry;
 
 describe("P1-7: the calendar's main button does what it says", () => {
-  it("«Сделать карусель» opens the studio with the idea and the format, not the plan window", () => {
-    expect(mainHref(idea("carousel"), { canCreate: true })).toBe("/content/studio?idea=i-1&format=carousel");
-    expect(mainHref(idea("reel"), { canCreate: true })).toBe("/content/studio?idea=i-1&format=reel");
-    expect(mainHref(idea("story"), { canCreate: true })).toBe("/content/studio?idea=i-1&format=story");
+  it("«Сделать карусель» opens the one «Реализовать» screen of the idea with the format, not the plan window", () => {
+    expect(mainHref(idea("carousel"), { canCreate: true })).toBe("/content/plan/realise/i-1?format=carousel");
+    expect(mainHref(idea("reel"), { canCreate: true })).toBe("/content/plan/realise/i-1?format=reel");
+    expect(mainHref(idea("story"), { canCreate: true })).toBe("/content/plan/realise/i-1?format=story");
   });
   it("a Threads idea opens the plan window with its Threads button; a viewer gets the read-only plan", () => {
     expect(mainHref(idea("threads"), { canCreate: true })).toBe(makeAsHref(idea("threads"), "threads", { canCreate: true }));

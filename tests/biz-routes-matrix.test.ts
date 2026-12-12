@@ -189,6 +189,7 @@ const CASES: Record<string, Case> = {
   "content/photo-post POST": hs({ b: () => ({ business: "polar", assetIds: ["00000000-0000-4000-8000-000000000000"] }) }),
   "content/photo-post PUT": none("предложение фото-поста по id: права проверяет `can(content.write, предприятие поста)` внутри"),
   "content/plan POST": hs({ b: () => ({ action: "create", title: "x", business: "polar" }) }),
+  "content/plan/realise POST": pol({ b: (f) => ({ id: f.hIdea.id, format: "carousel", request: "карусель по идее" }), hides: "идея другого бизнеса не выдаётся: getIdea отвечает 404" }),
   "content/research POST": hs({ b: () => ({ business: "polar", urls: ["https://example.com"] }) }),
   "content/research PATCH": hs({ b: (f) => ({ business: "homestory", id: f.pResearch.id, review: "accepted" }) }),
   "content/threads POST": hs({ b: () => ({ action: "generate", business: "polar", weekStart: "2026-12-07", language: "ru" }) }),

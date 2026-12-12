@@ -1,4 +1,5 @@
 import type { CalendarEntry } from './types';
+import { realiseHref } from '../d/realise-pure';
 
 export type EntryLinkOptions = {
   /** The person may create in this entry's business (writes the plan, makes materials). Without it every idea opens the plan read-only. */
@@ -32,11 +33,11 @@ export type MakeAs = (typeof MAKE_AS)[number];
 /** True when «Сделать как» applies: an ordinary plan idea that the person may create from (a Threads text and a post already are what they are). */
 export const canMakeAs = (entry: Pick<CalendarEntry, 'kind' | 'ideaId'>, options: Pick<EntryLinkOptions, 'canCreate'>): boolean => entry.kind === 'idea' && !!entry.ideaId && options.canCreate;
 
-/** The idea of this entry opened as another format: the studio with the idea, its business and its day already in the request. Threads: the plan window, which holds the Threads text button. */
+/** The idea of this entry made as a format: the ONE «Реализовать» screen (idea, business, day, text already set; only the media are picked). Threads: the plan window, which holds the Threads text button. */
 export function makeAsHref(entry: LinkEntry, target: MakeAs, _options: EntryLinkOptions): string {
   if (!entry.ideaId) return '/content/plan';
   if (target === 'threads') return `/content/plan${query([['idea', entry.ideaId], ['make', 'threads']])}`;
-  return `/content/studio${query([['idea', entry.ideaId], ['format', target]])}`;
+  return realiseHref(entry.ideaId, target);
 }
 
 /**

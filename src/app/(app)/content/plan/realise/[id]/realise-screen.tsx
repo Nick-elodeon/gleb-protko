@@ -1,0 +1,291 @@
+"use client";
+/**
+ * «Реализовать» — one screen from a plan idea to a finished draft (owner 12.12). Prefilled from the idea: the format, the idea's text as the
+ * request, the business (fixed), the language; the plan's own pick of materials is preselected. The person picks videos (Reels: main +
+ * b-roll, the same picker as «Новый ролик») or photos (carousel / post), presses ONE button; the work runs on the server and its state
+ * is read back from it (a reload, a closed tab, another device). Nothing is published from here.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+import { t } from "@/i18n";
+import { api, errorMessage } from "@/lib/api-client";
+import { Icon } from "@/components/ui";
+import { DateSections } from "@/components/ui/date-sections";
+import { StatusPill } from "@/components/ui/status-pill";
+import type { IdeaView } from "@/lib/content/d/ideas";
+import { labelYmd } from "@/lib/content/d/pure";
+import { pickProblem, readRealiseDraft, realiseDraftKey, mayStart, type RealiseDraft, type RealiseFormat, type RealiseLang, type RealiseState } from "@/lib/content/d/realise-pure";
+import { pickMain, serverPercent, type MaterialItem } from "@/lib/video-editor/new-video";
+import { defaultPair, readLangPair } from "@/lib/video-editor/caption-langs";
+import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
+
+export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
+export type RealiseVideo = VideoMaterial;
+type Props = {
+  idea: IdeaView; initialState: RealiseState; canWrite: boolean; aiReady: boolean;
+  format: RealiseFormat; ideaFormat: RealiseFormat; language: RealiseLang; brandLang: RealiseLang;
+  /** the idea's text as the request, written for each language */
+  requests: Record<RealiseLang, string>;
+  photos: RealisePhoto[]; videos: RealiseVideo[]; suggested: { photos: string[]; videos: string[] }; videoOn: boolean;
+};
+
+const FORMATS: RealiseFormat[] = ["reel", "carousel", "post", "story"];
+const LANGS: RealiseLang[] = ["lv", "ru", "en"];
+const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
+const CAROUSEL_PCT: Record<string, number> = { brief: 10, compose: 35, images: 65, checks: 88, done: 99 };
+function formatText(f: RealiseFormat): string {
+  switch (f) { case "reel": return t("content.realise.format.reel"); case "carousel": return t("content.realise.format.carousel"); case "post": return t("content.realise.format.post"); default: return t("content.realise.format.story"); }
+}
+function formatHint(f: RealiseFormat): string {
+  switch (f) { case "reel": return t("content.realise.hint.reel"); case "carousel": return t("content.realise.hint.carousel"); case "post": return t("content.realise.hint.post"); default: return t("content.realise.hint.story"); }
+}
+const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t("content.realise.err.needVideo") : t("content.realise.err.needPhoto"));
+function stageText(st: RealiseState): string {
+  if (st.kind === "reel") {
+    switch (st.stage) {
+      case "speech": return t("montage.start.wp1.stage.speech");
+      case "choose": return t("montage.start.wp1.stage.choose");
+      case "render": return t("montage.start.wp1.stage.render");
+      case "save": return t("montage.start.wp1.stage.save");
+      default: return t("montage.start.wp1.stage.prepare");
+    }
+  }
+  switch (st.stage) {
+    case "brief": return t("content.realise.phase.brief");
+    case "images": return t("content.realise.phase.images");
+    case "checks": return t("content.realise.phase.checks");
+    default: return t("content.realise.phase.compose");
+  }
+}
+const asItem = (v: RealiseVideo): MaterialItem => ({ key: v.id, kind: "material", materialId: v.id, assetId: v.assetId, name: v.name, bytes: v.bytes, duration: v.durationSec, business: v.business, ...(v.speechWords ? { speechWords: v.speechWords } : {}) });
+
+export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, brandLang, requests, photos, videos, suggested, videoOn }: Props) {
+  const router = useRouter();
+  const [state, setState] = useState<RealiseState>(initialState);
+  const [format, setFormat] = useState<RealiseFormat>(format0);
+  const [language, setLanguageRaw] = useState<RealiseLang>(lang0);
+  const [request, setRequestRaw] = useState(requests[lang0]);
+  const [edited, setEdited] = useState(false);
+  const usable = useMemo(() => new Set(videos.filter((v) => !v.lost).map((v) => v.id)), [videos]);
+  const [picked, setPicked] = useState<string[]>(() => suggested.videos.filter((id) => usable.has(id)).slice(0, 4));
+  const [mainPick, setMain] = useState<string | null>(null);
+  const [photoPick, setPhotoPick] = useState<string[]>(() => suggested.photos.slice(0, 10));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showAllVideos, setShowAllVideos] = useState(false);
+  const [restored, setRestored] = useState(false);
+  /** pressed «Сделать» on this tab: when the draft is ready, it opens by itself */
+  const startedHere = useRef(false);
+
+  // ---- restore what was on this screen (reload / «назад»): the pick, the text, the format, the language
+  useEffect(() => {
+    try {
+      const d = readRealiseDraft(sessionStorage.getItem(realiseDraftKey(idea.id)));
+      if (d) {
+        setFormat(d.format); setLanguageRaw(d.language); setRequestRaw(d.edited ? d.request : requests[d.language]); setEdited(d.edited);
+        setPicked(d.videos.filter((id) => usable.has(id))); setMain(d.main); setPhotoPick(d.photos.filter((id) => photos.some((p) => p.assetId === id)));
+      }
+    } catch { /* storage off */ }
+    setRestored(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
+  }, []);
+  useEffect(() => {
+    if (!restored) return;
+    const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: mainPick, edited };
+    try { sessionStorage.setItem(realiseDraftKey(idea.id), JSON.stringify(d)); } catch { /* storage off */ }
+  }, [restored, idea.id, format, request, language, photoPick, picked, mainPick, edited]);
+
+  const setLanguage = (l: RealiseLang) => { setLanguageRaw(l); if (!edited) setRequestRaw(requests[l]); };
+  const setRequest = (v: string) => { setRequestRaw(v); setEdited(true); };
+  const resetRequest = () => { setRequestRaw(requests[language]); setEdited(false); };
+
+  // ---- the main video: the person's pick, else the one that talks / the longest (same rule as «Новый ролик»)
+  const pickedItems = useMemo(() => picked.map((id) => videos.find((v) => v.id === id)).filter((v): v is RealiseVideo => !!v), [picked, videos]);
+  const main = mainPick && picked.includes(mainPick) ? mainPick : pickMain(pickedItems.map(asItem));
+  const toggleVideo = (m: VideoMaterial) => setPicked((xs) => (xs.includes(m.id) ? xs.filter((x) => x !== m.id) : xs.length >= 6 || m.lost ? xs : [...xs, m.id]));
+  const togglePhoto = (id: string) => setPhotoPick((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : xs.length >= 10 ? xs : [...xs, id]));
+
+  // ---- the server state: polled while it works (also after a reload); the draft opens by itself for the person who pressed the button
+  const poll = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refresh = useCallback(async () => {
+    try {
+      const r = await api<{ state: RealiseState }>(`/api/content/plan/realise?id=${idea.id}`);
+      setState(r.state);
+      if (r.state.status === "ready" && startedHere.current && r.state.openHref) {
+        startedHere.current = false;
+        try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ }
+        router.push(r.state.openHref);
+      }
+    } catch { /* a short restart: the next tick asks again */ }
+  }, [idea.id, router]);
+  useEffect(() => {
+    if (state.status !== "working") return;
+    poll.current = setTimeout(() => void refresh(), 3000);
+    return () => { if (poll.current) clearTimeout(poll.current); };
+  }, [state, refresh]);
+
+  const problem = pickProblem(format, { photos: photoPick.length, videos: picked.length });
+  const textShort = request.trim().length < 3;
+  async function make() {
+    if (busy || problem || textShort) return;
+    setBusy(true); setError(null);
+    try {
+      const speech = defaultPair(readLangPair(idea.business ?? ""), brandLang).speech;
+      const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
+      const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
+        id: idea.id, format, request, language,
+        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech } : { assetIds: photoPick }),
+      } });
+      startedHere.current = true;
+      setState(r.state);
+      if (r.state.status === "ready" && r.state.openHref) { startedHere.current = false; try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ } router.push(r.state.openHref); }
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  const formatLabel = formatText;
+  const when = idea.date ? `${labelYmd(idea.date)}${idea.time ? `, ${idea.time}` : ""}` : t("content.realise.noDate");
+  const open = mayStart(state);
+  const pct = (st: RealiseState) => (st.kind === "reel" ? serverPercent(st.stage ?? "prepare", st.note, 0, st.progress) : CAROUSEL_PCT[st.stage ?? "compose"] ?? 35);
+
+  return (
+    <div className="space-y-4 pb-28" data-testid="realise">
+      <Link href={`/content/plan?idea=${idea.id}`} className="inline-block text-sm font-bold text-primary" data-testid="realise-back">← {t("content.realise.back")}</Link>
+      <header className="card space-y-1.5 border-primary/40 bg-primary/5 p-4">
+        <p className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-primary">
+          <span>{t("content.realise.fromPlan")}</span><span>· {BIZ[idea.business ?? ""] ?? ""}</span><span>· {when}</span>
+        </p>
+        <h1 className="h1 break-words" data-testid="realise-title">{idea.title}</h1>
+        {idea.hook && <p className="text-sm text-muted">{idea.hook}</p>}
+      </header>
+
+      {state.status === "working" && (
+        <div className="card space-y-2 p-4" role="status" data-testid="realise-working">
+          <div className="flex items-center justify-between gap-2 font-semibold"><span className="min-w-0 break-words">{stageText(state)}{state.note ? ` · ${state.note}` : ""}</span><span className="num shrink-0">{pct(state)}%</span></div>
+          <div className="h-2 overflow-hidden rounded-full bg-stone-2" aria-hidden="true"><div className="h-full bg-primary transition-[width]" style={{ width: `${pct(state)}%` }} /></div>
+          <p className="text-xs text-muted">{t("content.realise.canClose")}</p>
+        </div>
+      )}
+      {(state.status === "ready" || state.status === "published") && (
+        <div className="card space-y-3 border-ok/40 p-4" data-testid="realise-ready">
+          <p className="flex flex-wrap items-center gap-2"><StatusPill tone="done">{state.status === "published" ? t("content.realise.status.published") : t("content.realise.status.ready")}</StatusPill><span className="text-sm text-muted">{state.kind ? formatLabel(state.kind) : ""}</span></p>
+          {state.speech === "no_speech" && <p className="text-sm">{t("montage.build.noSpeech")}</p>}
+          {state.speech === "failed" && <p className="text-sm">{t("montage.build.speechFailed")}</p>}
+          <div className="flex flex-wrap gap-2">
+            {state.openHref && <Link href={state.openHref} className="btn-primary min-h-[44px] px-4" data-testid="realise-open">{state.kind === "reel" && state.projectId ? t("content.realise.openMontage") : t("content.realise.openDraft")}</Link>}
+            {state.kind === "reel" && state.projectId && state.postId && <Link href={`/content/posts/${state.postId}`} className="btn-ghost min-h-[44px] px-4">{t("content.realise.openPost")}</Link>}
+            <Link href="/content/plan" className="btn-quiet min-h-[44px] px-4">{t("content.realise.toPlan")}</Link>
+          </div>
+          <p className="text-xs text-muted">{t("content.realise.noPublish")}</p>
+        </div>
+      )}
+      {state.status === "failed" && (
+        <div className="card space-y-1 border-bad/40 bg-bad/5 p-4" role="alert" data-testid="realise-failed">
+          <p className="font-semibold text-bad-text">{t("content.realise.status.failed")}</p>
+          {state.message && <p className="text-sm">{state.message}</p>}
+          <p className="text-xs text-muted">{t("content.realise.retryHint")}</p>
+          {state.openHref && <Link href={state.openHref} className="btn-quiet">{t("content.realise.openDraft")}</Link>}
+        </div>
+      )}
+
+      {open && canWrite && (
+        <>
+          <section className="card space-y-3 p-4" aria-label={t("content.realise.what")}>
+            <div>
+              <span className="label">{t("content.realise.what")}</span>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={t("content.realise.what")}>
+                {FORMATS.filter((f) => f !== "reel" || videoOn).map((f) => (
+                  <button key={f} type="button" role="radio" aria-checked={format === f} onClick={() => setFormat(f)} data-testid={`realise-format-${f}`}
+                    className={clsx("min-h-[56px] rounded-[10px] border p-2.5 text-left transition", format === f ? "border-primary bg-primary/10" : "border-line hover:bg-stone-2")}>
+                    <span className="flex items-center gap-1.5 text-sm font-bold"><Icon name={f} className="h-4 w-4" />{formatLabel(f)}</span>
+                    <span className="block text-micro text-muted">{f === ideaFormat ? t("content.realise.asPlanned") : formatHint(f)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="label mb-0 mr-1">{format === "reel" ? t("content.realise.langCaptions") : t("content.realise.lang")}</span>
+              {LANGS.map((l) => <button key={l} type="button" aria-pressed={language === l} onClick={() => setLanguage(l)} className={clsx("chip min-h-[36px] border px-3", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
+            </div>
+            <label className="block">
+              <span className="label">{format === "reel" ? t("content.realise.requestReel") : t("content.realise.request")}</span>
+              <textarea className="input min-h-[140px] resize-y" rows={6} maxLength={4000} value={request} onChange={(e) => setRequest(e.target.value)} data-testid="realise-request" />
+            </label>
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span>{format === "reel" ? t("content.realise.requestHintReel") : t("content.realise.requestHint")}</span>
+              {edited && <button type="button" className="font-bold text-primary underline" onClick={resetRequest}>{t("content.realise.resetRequest")}</button>}
+            </p>
+          </section>
+
+          {format === "reel" ? (
+            <section className="card space-y-3 p-4" aria-label={t("content.realise.videos")} data-testid="realise-videos">
+              <h2 className="h2">{t("content.realise.videos")}</h2>
+              {pickedItems.length > 0 ? (
+                <ul className="divide-y divide-line rounded-xl border border-line" role="radiogroup" aria-label={t("montage.start.wp1.mainAria")}>
+                  {[...pickedItems].sort((a, b) => Number(b.id === main) - Number(a.id === main)).map((v) => (
+                    <li key={v.id} className="flex items-center gap-2 px-3 py-2" data-testid={v.id === main ? "realise-main" : "realise-broll"}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/pool/${v.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
+                      <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium" translate="no">{v.name}</span><span className="block text-xs text-muted">{durText(v.durationSec)} · {v.id === main ? t("content.realise.mainHint") : t("content.realise.brollHint")}</span></span>
+                      {v.id === main
+                        ? <span role="radio" aria-checked="true" tabIndex={0} className="chip shrink-0 bg-ink text-white">{t("montage.start.wp1.main")}</span>
+                        : <button type="button" role="radio" aria-checked="false" className="btn-quiet min-h-[36px] shrink-0 !px-2 text-xs" onClick={() => setMain(v.id)}>{t("montage.start.wp1.makeMain")}</button>}
+                      <button type="button" className="btn-quiet min-h-[36px] shrink-0 !px-2" onClick={() => toggleVideo(v)} aria-label={t("montage.start.wp1.removeOne", { name: v.name })}><Icon name="x" className="h-4 w-4" /></button>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm text-muted">{t("content.realise.pickVideos")}</p>}
+              {suggested.videos.length > 0 && picked.length > 0 && picked.every((x) => suggested.videos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
+              {(showAllVideos || picked.length === 0)
+                ? <MaterialPicker materials={videos} business={idea.business ?? ""} pickedIds={picked} onToggle={toggleVideo} full={picked.length >= 6} />
+                : <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setShowAllVideos(true)} data-testid="realise-more-videos"><Icon name="grid" className="h-4 w-4" />{t("content.realise.moreVideos")}</button>}
+            </section>
+          ) : (
+            <section className="card space-y-3 p-4" aria-label={t("content.realise.photos")} data-testid="realise-photos">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="h2">{t("content.realise.photos")}</h2>
+                {photoPick.length > 0 && <button type="button" className="btn-quiet" onClick={() => setPhotoPick([])}>{t("content.realise.clearPhotos")}</button>}
+              </div>
+              <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")}</p>
+              {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
+              {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
+                <div className="max-h-[60vh] overflow-y-auto pr-1">
+                  <DateSections items={photos} at={(p) => p.createdAt} keyOf={(p) => p.assetId} showMonths={false} gridClass="grid grid-cols-3 gap-2 sm:grid-cols-5"
+                    render={(p) => {
+                      const idx = photoPick.indexOf(p.assetId);
+                      return (
+                        <button type="button" onClick={() => togglePhoto(p.assetId)} aria-pressed={idx >= 0} title={p.description ?? ""} data-testid="realise-photo"
+                          className={clsx("relative block aspect-[4/5] w-full overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={p.thumb} alt={p.description ?? ""} loading="lazy" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+                          {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
+                        </button>
+                      );
+                    }} />
+                </div>
+              )}
+            </section>
+          )}
+
+          <div className="sticky bottom-0 z-20 -mx-1 rounded-t-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur" data-testid="realise-bar">
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm">
+                <b>{formatLabel(format)}</b>{" · "}
+                {format === "reel" ? t("content.realise.pickedVideos", { n: picked.length }) : t("content.realise.pickedPhotos", { n: photoPick.length })}
+                {problem && <span className="block text-xs text-warn-text">{problemText(problem)}</span>}
+                {!problem && textShort && <span className="block text-xs text-warn-text">{t("content.realise.err.needText")}</span>}
+                {!aiReady && <span className="block text-xs text-muted">{t("content.realise.noAi")}</span>}
+                {error && <span role="alert" className="block text-xs font-semibold text-bad-text">{error}</span>}
+              </p>
+              <button type="button" className="btn-primary min-h-[48px] px-6 text-base" disabled={busy || !!problem || textShort} onClick={() => void make()} data-testid="realise-make">
+                {busy ? t("content.realise.starting") : state.status === "failed" ? t("content.realise.makeAgain") : t("content.realise.make")}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      {open && !canWrite && <p className="card p-4 text-sm text-muted">{t("content.realise.readOnly")}</p>}
+    </div>
+  );
+}

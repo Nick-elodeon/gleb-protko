@@ -21,6 +21,8 @@ import { PhotoToPost } from "./photo-to-post";
 import { instagramState, studioProposal } from "@/lib/content/photo-post";
 import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { realiseHref } from "@/lib/content/d/realise-pure";
 import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +31,11 @@ const homeOrigins = ["style", "occasion", "trend", "niche", "best"];
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; again?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; launch?: string }> }) {
   const sp = await searchParams;
+  // a plan idea is made on its ONE «Реализовать» screen (owner 12.12): old links `?idea=…&format=…` land there, nothing is lost on the way
+  if (sp.idea && /^[0-9a-f-]{36}$/iu.test(sp.idea) && !sp.proposal && (await loadFeatureFlags())["content.plan"] === true) {
+    const f = (["story", "post", "carousel", "reel"] as const).find((x) => x === sp.format) ?? null;
+    redirect(realiseHref(sp.idea, f));
+  }
   const scope = await getScope();
   const session = await getSession();
   const flags = await loadFeatureFlags();

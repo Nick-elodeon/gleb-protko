@@ -239,7 +239,8 @@ describe("recognition at upload, in the background (DB)", () => {
     await sp.saveSpeech(v.assetId, "lv", talk());
     const { recogniseMainOnServer } = await import("@/lib/video-editor/main-speech");
     const lines: string[] = [];
-    const r = await recogniseMainOnServer({ pcm: new Float32Array(16_000 * 5), assetId: v.assetId, materialId: v.materialId }, { business: "polar", language: "lv", userId: null, log: (l) => lines.push(l) });
+    const was = process.env.MONTAGE_CLOUD_ASR_POLAR; process.env.MONTAGE_CLOUD_ASR_POLAR = "0"; // whisper-only server: the stored words are reused
+    const r = await recogniseMainOnServer({ pcm: new Float32Array(16_000 * 5), assetId: v.assetId, materialId: v.materialId }, { business: "polar", language: "lv", userId: null, log: (l) => lines.push(l) }).finally(() => { if (was === undefined) delete process.env.MONTAGE_CLOUD_ASR_POLAR; else process.env.MONTAGE_CLOUD_ASR_POLAR = was; });
     expect(r.via).toBe("stored");
     expect(m.whisperRaw).not.toHaveBeenCalled();
     expect(lines.join("\n")).toMatch(/stored words 600/u);

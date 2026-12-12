@@ -57,15 +57,18 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
   signal?: AbortSignal }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure }> {
   const log = o.log ?? (() => undefined);
   const toWords = (ws: readonly GWord[]) => fitWordsToSound(ws.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-  if (c.assetId) {
-    const have = await deps.stored(c.assetId, o.language ?? null).catch(() => null);
-    if (have?.length) { log(`main: stored words ${have.length}`); return { words: toWords(have), via: "stored" }; }
-  }
   const duration = c.pcm.length / RATE;
   const engines = mainEngines({ business: o.business, seconds: duration, cloudProvider: await deps.cloudProvider().catch(() => null), gemini: await deps.gemini().catch(() => false), whisper: await deps.whisper().catch(() => false) });
   // whisper.cpp needs the language (no detection pass); the cloud engines too — without «Язык видео» only whisper with its own detection
   const lang: Lang | undefined = o.language;
   const usable = lang ? engines : engines.filter((e) => e === "whisper");
+  // stored words are whisper.cpp words (the background queue, earlier builds — on a long clip partly the fast model): reused only when
+  // whisper is the best engine this build has; with a cloud engine first (HomeStory; Polar since the owner's 12.12 decision) the cloud
+  // recognises again — the stored words were the poor «Opinga uz glot pušadiem» captions of 12.12
+  if (c.assetId && (!usable.length || usable[0] === "whisper")) {
+    const have = await deps.stored(c.assetId, o.language ?? null).catch(() => null);
+    if (have?.length) { log(`main: stored words ${have.length}`); return { words: toWords(have), via: "stored" }; }
+  } else if (c.assetId) log(`main: stored whisper words skipped — ${usable[0]} first`);
   if (!usable.length) { log("main: no server engine"); return { words: [], via: "none" }; }
   const wav = Buffer.from(encodeWav(c.pcm, RATE));
   let timedOut = false;

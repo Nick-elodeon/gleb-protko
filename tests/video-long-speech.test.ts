@@ -153,7 +153,7 @@ describe("honest progress: whisper.cpp's percent → the build's job → the sta
     expect(new Set(moving).size).toBe(4);
     expect(moving[3]).toBeGreaterThan(30);
     const st = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
-    expect(st).toMatch(/serverPercent\(st\.stage, st\.note, inStage, st\.progress\)/u);
+    expect(st).toMatch(/serverPercent\(st\.stage, st\.note, inStage, st\.progress, capOnly\)/u);
     const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
     expect(fm).toMatch(/onProgress: onSpeechProgress/u);
   });

@@ -400,3 +400,30 @@ export async function renderCut(file: string, hasAudio: boolean, pieces: Readonl
     await ffmpeg(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
   } finally { for (const x of parts) await rm(x, { force: true }).catch(() => undefined); }
 }
+
+// ------------------------------------------------------------------ a whole video from its proxy, no encode
+
+/**
+ * «не резать» / «Только титры» (owner 12.12: a 4:19 reel rendered for 5.5 min — 1.3 s per second on 2 cores): a ready proxy IS the draft
+ * already — 1080×1920, 30 fps, H.264, AAC 48 kHz stereo, +faststart (proxyArgs). It is copied as it is (seconds, no decode) when it is
+ * exactly the output frame and small enough for the editor; else the whole video is re-encoded from the proxy (≈ 0.3× real time), never
+ * from the 4K original. Pure.
+ */
+export function canCopyWhole(p: { proxied: boolean; width: number; height: number; rotation?: number; bytes: number }, maxBytes: number): boolean {
+  const turned = Math.abs(p.rotation ?? 0) % 180 === 90;
+  const w = turned ? p.height : p.width, h = turned ? p.width : p.height;
+  return p.proxied && w === PROXY.outW && h === PROXY.outH && p.bytes > 0 && p.bytes <= maxBytes;
+}
+
+/** The ffmpeg arguments of that copy (a proxy without sound gets silence, as the cut gives). Pure. */
+export function copyWholeArgs(file: string, hasAudio: boolean, duration: number, out: string): string[] {
+  const t = ["-t", duration.toFixed(3)];
+  return hasAudio
+    ? ["-loglevel", "error", "-y", "-i", file, "-map", "0:v:0", "-map", "0:a:0", ...t, "-c", "copy", "-movflags", "+faststart", out]
+    : ["-loglevel", "error", "-y", "-i", file, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", ...t,
+      "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart", out];
+}
+
+export async function copyWhole(file: string, hasAudio: boolean, duration: number, out: string): Promise<void> {
+  await ffmpeg(copyWholeArgs(file, hasAudio, duration, out));
+}

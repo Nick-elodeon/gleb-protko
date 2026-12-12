@@ -63,6 +63,21 @@ export function montageOrder(items: readonly NewItem[], main: string | null): Ne
 export const fitsEditor = (it: Pick<NewItem, "bytes" | "duration">) => it.bytes <= VIDEO_LIMITS.maxBytes && (it.duration ?? Infinity) <= VIDEO_LIMITS.maxWholeSeconds + 0.05;
 
 /**
+ * Where «Только титры» runs (owner 12.12: «захотел только протитровать — только протитровал»; a 4:19 4K reel of 1.1 GB had the button off and
+ * was sent to «Смонтировать» + «не резать»). ONE button for any video up to 10 min, whatever its size:
+ *  - `browser`: it fits the editor — the project opens at once on the file itself (no upload, no render: the fastest way);
+ *  - `server`: too big for the browser — the server makes the 1080×1920 draft from its proxy and the captions (no AI director, no b-roll,
+ *    no cuts) with the montage's progress, then the editor opens on «Титры» with the words;
+ *  - `too_long`: over 10 min — said in words (never «cut it»).
+ * Pure.
+ */
+export type CaptionsRoute = "browser" | "server" | "too_long";
+export function captionsRoute(it: Pick<NewItem, "bytes" | "duration">): CaptionsRoute {
+  if ((it.duration ?? 0) > VIDEO_LIMITS.maxWholeSeconds + 0.05) return "too_long";
+  return fitsEditor(it) ? "browser" : "server";
+}
+
+/**
  * «Смонтировать» always runs on the server (lead 09.12, P0: nothing of the build may depend on an open, awake tab): device files go to
  * «Материалы» first, then ONE server job — the main video's speech on the server, the pieces chosen, b-roll laid over it, captions in
  * «Язык титров», music — and the draft is a project in Library «Видео» even if the tab is closed. The editor adds the graphics on open.
@@ -96,8 +111,10 @@ export function fileProblem(f: { name: string; type?: string; size: number }): N
  * measured share of time: reading the files and frames, the speech of the main video, the AI choosing, cutting, saving.
  */
 const STAGE_RANGE: Record<string, [number, number]> = { prepare: [0, 15], speech: [15, 35], choose: [35, 65], render: [65, 92], save: [92, 99] };
-export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0, progress?: number | null): number {
-  const [a, b] = STAGE_RANGE[stage] ?? [0, 99];
+/** «Только титры» on the server: no AI choosing — the speech is most of the wait, then the whole video (copied or re-encoded) */
+const CAPTIONS_RANGE: Record<string, [number, number]> = { prepare: [0, 10], speech: [10, 70], render: [70, 94], save: [94, 99] };
+export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0, progress?: number | null, captionsOnly = false): number {
+  const [a, b] = (captionsOnly ? CAPTIONS_RANGE : STAGE_RANGE)[stage] ?? [0, 99];
   const m = /(\d+)\s*\/\s*(\d+)/u.exec(note ?? "");
   // the step's own progress (the main speech: whisper.cpp's percent, 12.12 — the bar sat at 25 % for 12 min) wins; «n/m» = the n-th of m
   // is running now: (n-1)/m done; without either the time in the step slowly fills half of its range

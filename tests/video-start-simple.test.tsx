@@ -68,16 +68,18 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(html.indexOf('data-testid="start-create"')).toBeLessThan(html.indexOf('data-testid="start-more"'));
   });
 
-  it("a main video too big for the browser editor: «Только титры» is off with the reason; «Смонтировать» stays", () => {
-    const f = new File([new Uint8Array(10)], "long.mov", { type: "video/quicktime" });
-    // owner 12.12: 4:19 (an edited reel) fits now; past 10 min the reason names the whole-keeping way («не резать»), never «cut it»
-    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 700 }] }} />);
-    expect(html).toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
-    expect(html).toContain("открывает видео в браузере целиком: до 300 МБ и 10 мин");
-    expect(html).toContain("«Видео уже смонтировано — не резать»");
-    const ok = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 259 }] }} />);
-    expect(ok).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
-    expect(html).not.toMatch(/disabled=""[^>]*data-testid="start-create"/);
+  it("«Только титры» is ONE button for any size up to 10 min (owner 12.12: a 1.1 GB 4K reel had it off): never disabled, no «Смонтировать + не резать» detour", () => {
+    const f = new File([new Uint8Array(10)], "IMG_2573.MP4", { type: "video/mp4" });
+    Object.defineProperty(f, "size", { value: Math.round(1.1 * 1024 ** 3) });
+    const big = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 259 }] }} />);
+    expect(big).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
+    expect(big).not.toContain("start-captions-why");
+    expect(big).not.toContain("открывает видео в браузере целиком");
+    expect(big).toContain("«Только титры» — основное видео как есть");
+    // past 10 min the button stays pressable too: the press says why in words (montage.whole.tooLong), nothing is greyed out
+    const long = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 700 }] }} />);
+    expect(long).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
+    expect(long).not.toMatch(/disabled=""[^>]*data-testid="start-create"/);
   });
 
   it("one business in the header scope: no business picker, just its name", () => {

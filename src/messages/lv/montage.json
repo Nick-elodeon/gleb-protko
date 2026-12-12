@@ -364,7 +364,6 @@
   "montage.start.wp1.uploading": "Augšupielādēju video Materiālos: {i} no {n}",
   "montage.start.wp1.notStored": "«{name}» netika saglabāts kā video Materiālos. Pārbaudiet failu.",
   "montage.start.wp1.retryKept": "Izvēle saglabāta — nospiediet «Samontēt» vēlreiz.",
-  "montage.start.wp1.captionsTooBig": "«Tikai titri» atver video pārlūkā veselu: līdz {mb} MB un {min} min. Lielākam nospiediet «Samontēt» ar atzīmi «Video jau ir samontēts — negriezt»: serveris failu saspiedīs, neko neizgriezīs un izveidos titrus.",
   "montage.start.wp1.addMore": "Pievienot vēl video",
   "montage.start.wp1.dropHint": "Galvenais video ar runu un, ja vajag, papildkadri · MP4, MOV, WebM",
   "montage.start.wp1.matHide": "Paslēpt Materiālus",

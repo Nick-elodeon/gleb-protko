@@ -131,7 +131,8 @@ describe("the montage build's correction (from-materials.ts)", () => {
   it("Polar's main speech gets the quick correction (main model, thinking off, 20 s), HomeStory the main model with thinking; both: text only, words on the heard times", async () => {
     const { readFileSync } = await import("node:fs");
     const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
-    expect(fm).toContain('fast: business === "polar", throwOnNoCredit: true');
+    // strict for the montage; soft only for «Только титры» (its captions never wait for the AI's credit)
+    expect(fm).toContain('fast: business === "polar", throwOnNoCredit: !o.soft');
     const { fixSpeechText } = await import("@/lib/video-editor/speech-fix");
     const heard = LV.replace("šujam", "šuyam").split(" ").map((text, i) => ({ id: i, text, raw: text, start: i, end: i + 0.5 }));
     m.ask.mockResolvedValue({ text: JSON.stringify({ text: LV, swear: [] }), costCents: 2, aiRunId: "r", model: "x", stopReason: null });

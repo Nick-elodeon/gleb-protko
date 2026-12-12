@@ -29,7 +29,7 @@ import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-e
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
-  NEW_VIDEO_LIMITS, clearNewVideo, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
+  NEW_VIDEO_LIMITS, captionsRoute, clearNewVideo, fileProblem, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
   openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import { wantsKeepWhole } from "@/lib/video-editor/build-rules";
@@ -51,7 +51,7 @@ type Props = {
   /** files already read (a render test) */
   initial?: { files: File[]; metas: Array<{ duration: number }> };
 };
-type Job = { status: "running"; stage: string; note?: string; progress?: number; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number; speech?: "ok" | "no_speech" | "failed"; inserts?: number } } | { status: "error"; elapsedSec: number; message: string };
+type Job = { status: "running"; stage: string; note?: string; progress?: number; elapsedSec: number; captionsOnly?: boolean } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number; speech?: "ok" | "no_speech" | "failed"; inserts?: number; captionsOnly?: boolean } } | { status: "error"; elapsedSec: number; message: string };
 /** a finished build that has something to say before the editor opens (no captions): the person reads it and opens the reel */
 type Done = { url: string; title: string; speech: "no_speech" | "failed"; inserts: number };
 /** what the screen shows while something runs: the step, its %, whether the tab may be closed */
@@ -275,9 +275,11 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     for (const it of items) if (it.kind === "file") void deleteFile(newFileKey(it.key));
     clearNewVideo(store());
   }
-  function follow(id: string) {
+  function follow(id: string, captionsOnly = false) {
     setJobId(id);
     setRun({ step: "server", pct: 0, label: stageLabel("prepare"), closable: true });
+    // «Только титры» on the server: its own percent ranges (no AI step) and the editor opens on «Титры» (also when followed after a reload)
+    let capOnly = captionsOnly;
     if (timer.current) clearInterval(timer.current);
     let misses = 0;
     let opened = false;
@@ -287,17 +289,20 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         const st = await api<Job>(`/api/video/from-materials?job=${id}`);
         misses = 0;
         if (st.status === "running") {
+          if (st.captionsOnly) capOnly = true;
           if (stageAt.current.stage !== st.stage) stageAt.current = { stage: st.stage, at: Date.now() };
           const inStage = (Date.now() - stageAt.current.at) / 1000;
           // a long step says how long it already runs (the speech of a 10-min main video on the server takes minutes)
           const mins = Math.floor(inStage / 60);
-          setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage, st.progress), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
+          setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage, st.progress, capOnly), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
           return;
         }
         if (st.status === "done") {
           // the editor opens only on the build's final version (its words saved): never on a version a browser would have to recognise
           const cur = await api<{ project: { currentVersion: number } }>(`/api/video/projects/${st.result.projectId}`).then((r) => r.project.currentVersion, () => null);
-          const url = openWhenFinished(st, cur);
+          const ready = openWhenFinished(st, cur);
+          // the words are in the project already: the editor shows them on «Титры» (no pair in the link — nothing is recognised again)
+          const url = ready && (capOnly || st.result.captionsOnly) ? captionsOnlyHref(ready) : ready;
           if (!url || opened) { if (!url) setRun({ step: "server", pct: 99, label: stageLabel("save"), closable: true }); return; }
           opened = true;
           if (timer.current) { clearInterval(timer.current); timer.current = null; }
@@ -340,23 +345,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       // a build of this person is already running: show it, upload nothing (one build on the server at a time)
       const open = await api<{ jobId: string | null }>("/api/video/from-materials?open=1").catch(() => ({ jobId: null }));
       if (open.jobId) { setNote(t("montage.start.wp1.alreadyRunning")); setBusy(""); follow(open.jobId); return; }
-      // 1. device files → «Материалы» of this business (the server works only with stored videos); each becomes a material at once,
-      //    so a reload in the middle never uploads it twice
-      let list = [...items];
-      const ups = list.filter((i) => i.kind === "file");
-      const { uploadFile } = await import("@/components/marketing/pool-uploader");
-      for (const [k, it] of ups.entries()) {
-        const f = files.current.get(it.key);
-        if (!f) throw new Error(t("montage.start.wp1.lostFiles", { list: it.name }));
-        const label = t("montage.start.wp1.uploading", { i: k + 1, n: ups.length });
-        setRun({ step: "upload", pct: uploadPercent(ups.map((x) => x.bytes), k, 0), label, closable: false });
-        const u = await uploadFile(f, business, (pct) => setRun({ step: "upload", pct: uploadPercent(ups.map((x) => x.bytes), k, pct), label, closable: false }));
-        if (!u.assetId || (u.kind && u.kind !== "video")) throw new Error(t("montage.start.wp1.notStored", { name: it.name }));
-        const done: MaterialItem = { key: it.key, kind: "material", materialId: u.materialId, assetId: u.assetId, name: it.name, bytes: it.bytes, duration: it.duration, business };
-        list = list.map((x) => (x.key === it.key ? done : x));
-        files.current.delete(it.key); void deleteFile(newFileKey(it.key));
-        setItems(list);
-      }
+      // 1. device files → «Материалы» of this business (the server works only with stored videos)
+      const list = await uploadDeviceFiles([...items]);
       // 2. ONE build on the server: the main video first; only its speech is recognised (on the server), the rest are b-roll
       const ordered = montageOrder(list, main) as MaterialItem[];
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
@@ -373,11 +363,65 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     }
   }
 
+  /**
+   * Device files → «Материалы» of this business (the server works only with stored videos); each becomes a material at once, so a reload
+   * in the middle never uploads it twice. `only`: the keys to upload (the rest stay as they are).
+   */
+  async function uploadDeviceFiles(start: NewItem[], only?: ReadonlySet<string>): Promise<NewItem[]> {
+    let list = start;
+    const ups = list.filter((i) => i.kind === "file" && (!only || only.has(i.key)));
+    if (!ups.length) return list;
+    const { uploadFile } = await import("@/components/marketing/pool-uploader");
+    for (const [k, it] of ups.entries()) {
+      const f = files.current.get(it.key);
+      if (!f) throw new Error(t("montage.start.wp1.lostFiles", { list: it.name }));
+      const label = t("montage.start.wp1.uploading", { i: k + 1, n: ups.length });
+      setRun({ step: "upload", pct: uploadPercent(ups.map((x) => x.bytes), k, 0), label, closable: false });
+      const u = await uploadFile(f, business, (pct) => setRun({ step: "upload", pct: uploadPercent(ups.map((x) => x.bytes), k, pct), label, closable: false }));
+      if (!u.assetId || (u.kind && u.kind !== "video")) throw new Error(t("montage.start.wp1.notStored", { name: it.name }));
+      const done: MaterialItem = { key: it.key, kind: "material", materialId: u.materialId, assetId: u.assetId, name: it.name, bytes: it.bytes, duration: it.duration, business };
+      list = list.map((x) => (x.key === it.key ? done : x));
+      files.current.delete(it.key); void deleteFile(newFileKey(it.key));
+      setItems(list);
+    }
+    return list;
+  }
+
+  /**
+   * «Только титры» of a video too big for the browser (> 300 MB, up to 10 min): the SAME button, run on the server — the main video whole,
+   * only its captions (no AI director, no b-roll, no cuts), the draft from its 1080×1920 proxy; the montage's progress; then the editor on
+   * «Титры» with the words. A device file is uploaded to «Материалы» first (as «Смонтировать» does).
+   */
+  async function captionsOnServer() {
+    if (!mainItem) return;
+    setProblems([]); setNote(""); setDone(null); setBusy("captions");
+    try {
+      // a build of this person is already running: show it, upload nothing (one build on the server at a time)
+      const open = await api<{ jobId: string | null }>("/api/video/from-materials?open=1").catch(() => ({ jobId: null }));
+      if (open.jobId) { setNote(t("montage.start.wp1.alreadyRunning")); setBusy(""); follow(open.jobId); return; }
+      const list = await uploadDeviceFiles([...items], new Set([mainItem.key]));
+      const m = list.find((x) => x.key === mainItem.key);
+      if (!m || m.kind !== "material") throw new Error(t("montage.start.wp1.notStored", { name: mainItem.name }));
+      const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
+        business, materialIds: [m.materialId], mainId: m.materialId, language: pair.captions, speechLanguage: pair.speech, keepWhole: true, captionsOnly: true,
+        // owner decision 3cc234a (unchanged): the consent as the montage sends it (no frame goes to the AI on this path)
+        aiConsent: true, speechConsent: true,
+      } });
+      saveLangPair(business, pair);
+      follow(id, true);
+    } catch (e) {
+      setRun({ step: "error", pct: 0, label: "", closable: true, message: `${errorMessage(e)} ${t("montage.start.wp1.retryKept")}` });
+      setBusy("");
+    }
+  }
+
   /** «Только титры» / «Вручную»: the MAIN video as is in the editor (no AI, nothing cut); b-roll is not used. */
   async function openMain(mode: "captions" | "manual") {
     if (!mainItem) return;
-    // never «cut it»: a too big / too long file keeps whole through «Смонтировать» + «не резать» (the server shrinks it, nothing is cut)
-    if (!fitsEditor(mainItem)) { setProblems([t("montage.start.wp1.captionsTooBig", { mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2), min: VIDEO_LIMITS.maxWholeSeconds / 60 })]); return; }
+    // one button for any size (owner 12.12): too big for the browser → the same captions on the server; over 10 min → said in words
+    const where = captionsRoute(mainItem);
+    if (where === "too_long") { setProblems([t("montage.whole.tooLong", { name: mainItem.name, min: VIDEO_LIMITS.maxWholeSeconds / 60 })]); return; }
+    if (where === "server") { await captionsOnServer(); return; }
     setBusy(mode); setProblems([]);
     try {
       if (mainItem.kind === "material") {
@@ -409,7 +453,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const mine = saved.filter((x) => x.business === business);
   const mainUrl = useMemo(() => (mainItem?.kind === "file" && files.current.get(mainItem.key) ? URL.createObjectURL(files.current.get(mainItem.key)!) : null), [mainItem]);
   useEffect(() => () => { if (mainUrl) URL.revokeObjectURL(mainUrl); }, [mainUrl]);
-  const captionsFit = !!mainItem && fitsEditor(mainItem);
   const pickedMaterialIds = items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId);
   const lostIds = useMemo(() => new Set(materials.filter((m) => m.lost).map((m) => m.id)), [materials]);
   const full = items.length >= NEW_VIDEO_LIMITS.maxItems;
@@ -501,13 +544,12 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
-          {!captionsFit && <p className="text-sm text-muted" data-testid="start-captions-why">{t("montage.start.wp1.captionsTooBig", { mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2), min: VIDEO_LIMITS.maxWholeSeconds / 60 })}</p>}
           <div className="grid gap-3 sm:grid-cols-2" data-primary={primary}>
-            <button ref={captionsBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "captions" ? "btn-primary" : "btn-ghost order-last border-2 border-ink font-semibold")} disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
+            <button ref={captionsBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "captions" ? "btn-primary" : "btn-ghost order-last border-2 border-ink font-semibold")} disabled={running} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
             <button ref={montageBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "montage" ? "btn-primary" : "btn-ghost border-2 border-ink font-semibold")} disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>
           </div>
           <ul className="space-y-0.5 text-xs text-muted" data-testid="start-captions-hint">
-            {captionsFit && <li>{t("montage.start.wp1.captionsHint")}</li>}
+            <li>{t("montage.start.wp1.captionsHint")}</li>
             <li>{request.trim().length < 3 ? t("montage.start.wp1.needText") : broll.length ? t("montage.start.wp1.montageHintMany", { n: broll.length }) : t("montage.start.wp1.montageHintOne")}</li>
           </ul>
 
@@ -583,7 +625,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
             </div>
             <p className="text-xs text-muted">{t("montage.start.wp1.scriptOnlyMain")}</p>
           </>)}
-          <button type="button" className="btn-ghost min-h-[44px]" disabled={!captionsFit || running} onClick={() => void openMain("manual")} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
+          <button type="button" className="btn-ghost min-h-[44px]" disabled={running} onClick={() => void openMain("manual")} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
         </div>
       </details>
     </section>

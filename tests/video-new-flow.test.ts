@@ -165,11 +165,12 @@ describe("controller fixes 09.12", () => {
     expect(fm).toContain("await sweepStaleDirs()");
     expect(fm).toContain("Распознать речь не удалось — титров нет: откройте ролик и нажмите «Повторить» во вкладке «Титры».");
   });
-  it("links: mode=captions|montage focus the button, speechLang/capLang set the pair; the captions limit is said above the buttons", () => {
+  it("links: mode=captions|montage focus the button, speechLang/capLang set the pair; no size limit is said for «Только титры» (it runs on the server when big)", () => {
     expect(speechLangFromLink({ speechLang: "ru" })).toBe("ru");
     expect(speechLangFromLink({})).toBeUndefined();
     expect(start).toContain('pre?.mode === "captions" ? captionsBtn.current : montageBtn.current');
-    expect(start.indexOf('data-testid="start-captions-why"')).toBeLessThan(start.indexOf('data-testid="start-captions"'));
+    expect(start).not.toContain('data-testid="start-captions-why"');
+    expect(start).toContain('if (where === "server") { await captionsOnServer(); return; }');
   });
 });
 

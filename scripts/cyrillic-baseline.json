@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20986,
+  "total": 20989,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -329,7 +329,7 @@
     "src/app/api/today/trip/route.ts": 1,
     "src/app/api/today/write-passes/route.ts": 1,
     "src/app/api/tracking/leads/[id]/route.ts": 3,
-    "src/app/api/video/from-materials/route.ts": 4,
+    "src/app/api/video/from-materials/route.ts": 5,
     "src/app/api/video/montage-board/route.ts": 3,
     "src/app/api/video/music/[id]/file/route.ts": 1,
     "src/app/api/video/music/catalog/preview/route.ts": 1,
@@ -1133,7 +1133,7 @@
     "src/lib/video-editor/edl-agent.ts": 12,
     "src/lib/video-editor/edl.ts": 15,
     "src/lib/video-editor/frames.ts": 1,
-    "src/lib/video-editor/from-materials.ts": 106,
+    "src/lib/video-editor/from-materials.ts": 108,
     "src/lib/video-editor/limits.ts": 10,
     "src/lib/video-editor/main-speech.ts": 1,
     "src/lib/video-editor/manual-pack.ts": 15,

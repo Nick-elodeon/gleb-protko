@@ -56,7 +56,8 @@ describe("translation answer check", () => {
     expect(translationProblem(ru, ["Sveiki, šie ir mūsu aizkari.", ""], "lv")).toBe("empty");
   });
   it("Polar voice to a cloud model only by the owner's switch (07.12: no ticks, flag only)", () => {
-    expect(cloudAudioAllowedFor("polar", {} as NodeJS.ProcessEnv)).toBe(false);
+    expect(cloudAudioAllowedFor("polar", {} as NodeJS.ProcessEnv)).toBe(true); // owner 12.12: on by default
+    expect(cloudAudioAllowedFor("polar", { MONTAGE_CLOUD_ASR_POLAR: "0" } as unknown as NodeJS.ProcessEnv)).toBe(false);
     expect(cloudAudioAllowedFor("polar", { MONTAGE_CLOUD_ASR_POLAR: "1" } as unknown as NodeJS.ProcessEnv)).toBe(true);
     expect(cloudAudioAllowedFor("homestory", {} as NodeJS.ProcessEnv)).toBe(true);
   });

@@ -30,7 +30,7 @@ beforeEach(async () => {
   await resetDb();
   vi.resetAllMocks();
   m.slot.mockImplementation((await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local")).withWhisperSlot);
-  delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+  process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
   m.whisperRaw.mockResolvedValue({ words: [{ text: "Sveiki", start: 0.1, end: 0.5 }], language: "lv" });
 
   m.assetBuffer.mockResolvedValue(Buffer.from("x"));

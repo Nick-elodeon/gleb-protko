@@ -37,7 +37,7 @@ export async function transcribeProject(s: Session, projectId: string, input: Tr
   if (!input.audio.length) throw new HttpError(400, "Звук не получен.");
   if (input.audio.length > VIDEO_LIMITS.maxAudioBytes) throw new HttpError(413, "Запись слишком длинная для расшифровки.");
   if (!(input.seconds > 0) || input.seconds > VIDEO_LIMITS.maxTotalSeconds + 0.5) throw new HttpError(413, `Длительность больше ${VIDEO_LIMITS.maxTotalSeconds} с.`);
-  // owner (07.12): a Polar client's voice goes to a cloud model only with the server switch MONTAGE_CLOUD_ASR_POLAR=1 — a browser's
+  // owner (07.12): a Polar client's voice goes to a cloud model unless the server switch MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default) — a browser's
   // `consent=1` never opens it; the person recognises the speech on the computer («Распознать»)
   if (!cloudAudioAllowedFor(p.business)) return manual("forced", POLAR_AUDIO_LOCAL);
   try {

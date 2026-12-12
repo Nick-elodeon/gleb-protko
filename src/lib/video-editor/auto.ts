@@ -207,7 +207,7 @@ export async function buildMontage(row: AiProposal, now = new Date()): Promise<v
   const gate = await aiGateForAsset(pay.assetId);
   const claude = await aiReady().catch(() => false);
   const aiMay = gate.ok && claude;
-  // owner (07.12): a Polar voice reaches the cloud transcriber only with MONTAGE_CLOUD_ASR_POLAR=1; without it the montage goes by frames and pauses
+  // owner (07.12): a Polar voice reaches the cloud transcriber unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default); without it the montage goes by frames and pauses
   const speechBlocked = !cloudAudioAllowedFor(business);
   const a = await analyseVideo(buf, { frames: aiMay, audio: aiMay && !speechBlocked });
   if (a.probe.duration < 1) throw new Error(t("media.video.skipNone"));

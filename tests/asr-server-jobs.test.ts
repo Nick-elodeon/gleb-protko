@@ -163,7 +163,7 @@ describe("the server job writes the captions into the project (DB)", () => {
     // by default the aligner is not installed: the estimated times stay (as on a server without the model)
     m.align.mockImplementation(async (i: { words: Array<{ text: string; start: number; end: number }> }) => ({ words: i.words, aligned: false, model: "ggml-base-q5_1", matched: 0, total: i.words.length, medianShift: 0, seconds: 0 }));
     delete process.env.MONTAGE_CLOUD_ASR;
-    delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+    process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
     // by default the correction gives the heard text back unchanged
     m.ask.mockImplementation(async (c: { messages: Array<{ content: string }> }) => ({ text: JSON.stringify({ text: /<untrusted id="1"[^>]*>\n([\s\S]*?)\n<\/untrusted>/u.exec(c.messages[0].content)?.[1] ?? "", swear: [] }), costCents: 0, aiRunId: "r", model: "fast", stopReason: null }));
   });

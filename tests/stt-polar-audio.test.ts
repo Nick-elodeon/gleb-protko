@@ -18,13 +18,13 @@ beforeAll(async () => {
   envm = await import("@/lib/env");
 });
 beforeEach(() => {
-  process.env.STT_PROVIDER = "openai"; process.env.OPENAI_API_KEY = "sk-test"; delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+  process.env.STT_PROVIDER = "openai"; process.env.OPENAI_API_KEY = "sk-test"; process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
   envm.resetEnvCache();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ text: "Sveiki" }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => { vi.unstubAllGlobals(); delete process.env.MONTAGE_CLOUD_ASR_POLAR; delete process.env.STT_PROVIDER; delete process.env.OPENAI_API_KEY; envm.resetEnvCache(); });
+afterEach(() => { vi.unstubAllGlobals(); process.env.MONTAGE_CLOUD_ASR_POLAR = "0"; delete process.env.STT_PROVIDER; delete process.env.OPENAI_API_KEY; envm.resetEnvCache(); });
 
 describe("stt.transcribe (bot, worker ingest)", () => {
   it("Polar audio: no request to the provider without the switch; with it, and for HomeStory or no business, as before", async () => {

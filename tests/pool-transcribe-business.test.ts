@@ -31,9 +31,9 @@ beforeEach(async () => {
   m.pcm.mockResolvedValue(new Float32Array(32_000));
   m.enqueue.mockResolvedValue("job");
   m.assetBuffer.mockResolvedValue(Buffer.from("voice"));
-  delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+  process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
 });
-afterEach(() => { delete process.env.MONTAGE_CLOUD_ASR_POLAR; });
+afterEach(() => { process.env.MONTAGE_CLOUD_ASR_POLAR = "0"; });
 
 /** A bot batch with one voice file, its business not chosen yet (as on ingest). */
 async function batch() {

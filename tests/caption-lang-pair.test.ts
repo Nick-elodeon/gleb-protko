@@ -103,7 +103,7 @@ describe("the server job: recognise in «Язык видео», translate to «�
     m.ask.mockImplementation(async (c: { messages: { content: string }[] }) => latvian(c));
     m.segments.mockResolvedValue([{ start: 0.8, end: 9.2, text: RU }, { start: 9.8, end: 17.2, text: RU2 }]);
     delete process.env.MONTAGE_CLOUD_ASR;
-    delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+    process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
   });
   async function project(business: "polar" | "homestory", language: "lv" | "ru" = "lv") {
     const { db, schema } = dbm;

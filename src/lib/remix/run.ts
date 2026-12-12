@@ -320,7 +320,7 @@ async function speechAllowed(run: RemixRun, m: typeof schema.materialItems.$infe
   // Polar: the speech is never sent while the owner's flag `ai.polar_triage_text` is off (health may be mentioned)
   const { polarTextBlocked } = await import("@/lib/ai/polar-text");
   if (run.business === "polar" && await polarTextBlocked({ business: "polar" })) return "blocked_polar";
-  // and a Polar voice reaches a cloud transcriber only with the owner's switch MONTAGE_CLOUD_ASR_POLAR=1 (07.12, one rule for every path)
+  // and a Polar voice reaches a cloud transcriber unless the owner switch MONTAGE_CLOUD_ASR_POLAR=0 (12.12: on by default) (07.12, one rule for every path)
   const { cloudAudioAllowedFor } = await import("@/lib/video-editor/montage-asr");
   if (!cloudAudioAllowedFor(run.business)) return "blocked_polar";
   const { aiMayDescribe, describePeoplelessOn } = await import("@/lib/pool/gate");

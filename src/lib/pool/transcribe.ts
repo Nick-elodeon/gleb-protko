@@ -5,7 +5,7 @@
  *    after montage); only files that have a sound track; one job per asset;
  *  - the sound stays on the server, so both brands are allowed; «Общее» (no business) is never queued — it may be a Polar client;
  *  - the plain `assets.transcript` (posts, studio send it to cloud models) is filled from the words ONLY where the cloud gate allows it
- *    (`materialAudioMayGoToCloud`: HomeStory; Polar only with MONTAGE_CLOUD_ASR_POLAR=1). The gate is not changed.
+ *    (`materialAudioMayGoToCloud`: HomeStory; Polar unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default)). The gate is not changed.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";

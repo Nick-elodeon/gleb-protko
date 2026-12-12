@@ -98,7 +98,7 @@ export async function setBatchAnswers(collectionId: string, a: { business?: Busi
       ...(a.business !== undefined ? { business: [c.business, a.business] } : {}), ...(a.people ? { people: [c.pendingPeople, a.people] } : {}) } });
   });
   // the brand is known now: the sound of the batch's videos/voices goes to transcription if this business allows the cloud (HomeStory;
-  // Polar only with MONTAGE_CLOUD_ASR_POLAR=1; «Общее» never) — the ingest skipped it while the business was unknown
+  // Polar unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default); «Общее» never) — the ingest skipped it while the business was unknown
   if (a.business !== undefined) {
     const ids = (await db().select({ id: I.materialId }).from(I).where(eq(I.collectionId, collectionId))).map((r) => r.id);
     await (await import("./transcribe")).queueMaterialTranscription(ids, a.business).catch((e) => console.error("[pool] transcription queue", (e as Error).message));

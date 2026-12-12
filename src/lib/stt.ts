@@ -33,7 +33,7 @@ export async function transcribe(audio: Buffer, filename = "audio.ogg", mime = "
   const e = env();
   if (e.STT_PROVIDER === "none") return null;
   if (e.STT_PROVIDER === "openai" ? !e.OPENAI_API_KEY : !e.ELEVENLABS_API_KEY) return null;
-  // owner (07.12): a Polar voice reaches OpenAI / ElevenLabs only with MONTAGE_CLOUD_ASR_POLAR=1 — same rule as Gemini; null = «not recognised»
+  // owner (07.12): a Polar voice reaches OpenAI / ElevenLabs unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default) — same rule as Gemini; null = «not recognised»
   if (!cloudAudioAllowedFor(meta.business)) return null;
   // The hourly limit protects against voice notes of people; the audio of uploaded videos (worker) is only recorded.
   if (meta.userId) {
@@ -90,7 +90,7 @@ export function timedSttProvider(): "elevenlabs" | "openai" | null {
 /**
  * Word-timed cloud recognition for the montage captions (08.12: the browser's Whisper was garbled on Latvian). ElevenLabs Scribe
  * (`timestamps_granularity=word`) or OpenAI whisper-1 (`verbose_json`, word granularity) — by the key the server has. The cloud gate
- * applies (Polar only with MONTAGE_CLOUD_ASR_POLAR=1); every call is an `ai_runs` row. null = no provider / not allowed.
+ * applies (Polar unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default)); every call is an `ai_runs` row. null = no provider / not allowed.
  */
 export async function transcribeTimedWords(wav: Buffer, language: "lv" | "ru" | "en", meta: SttMeta = {}): Promise<{ words: TimedWord[]; provider: string } | null> {
   const provider = timedSttProvider();

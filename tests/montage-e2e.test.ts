@@ -116,7 +116,8 @@ describe("«Ролик из материалов» hands its request and genre t
 
 describe("Polar audio to a cloud model only by the owner's switch", () => {
   it("a browser consent no longer opens it; the switch does; HomeStory is unchanged", () => {
-    expect(cloudAudioAllowedFor("polar", {} as NodeJS.ProcessEnv)).toBe(false);
+    expect(cloudAudioAllowedFor("polar", {} as NodeJS.ProcessEnv)).toBe(true); // owner 12.12: on by default
+    expect(cloudAudioAllowedFor("polar", { MONTAGE_CLOUD_ASR_POLAR: "0" } as unknown as NodeJS.ProcessEnv)).toBe(false);
     expect(cloudAudioAllowedFor("polar", { MONTAGE_CLOUD_ASR_POLAR: "1" } as unknown as NodeJS.ProcessEnv)).toBe(true);
     expect(cloudAudioAllowedFor("homestory", {} as NodeJS.ProcessEnv)).toBe(true);
   });

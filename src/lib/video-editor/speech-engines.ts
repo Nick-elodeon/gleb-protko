@@ -2,7 +2,7 @@
  * Montage speech by quality (owner 08.12, second retest: the browser's greedy Whisper gave 4 garbled cards and lost 11 s of Latvian
  * speech). The editor sends the clip's sound (16 kHz mono WAV, ≤ 60 s — never the video) and the server recognises it with the best
  * engine allowed for the brand, checking every result:
- *   - HomeStory (and Polar only with MONTAGE_CLOUD_ASR_POLAR=1): the cloud model with WORD timestamps the server has a key for
+ *   - HomeStory (and Polar unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default)): the cloud model with WORD timestamps the server has a key for
  *     (ElevenLabs Scribe, else OpenAI whisper-1) → whisper.cpp large-v3-turbo, beam 5, on our server;
  *   - Polar (cloud off): whisper.cpp large-v3-turbo beam 5 only (the sound stays on our server); its TEXT then gets the quick AI
  *     correction (speech-fix.ts, owner 10.12: main model without thinking, ≤ 20 s, times kept).

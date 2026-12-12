@@ -24,9 +24,9 @@ const input = { audio: Buffer.alloc(2000), mime: "audio/wav", seconds: 10, langu
 beforeEach(() => {
   vi.resetAllMocks();
   m.transcribeAudio.mockResolvedValue({ text: "Sveiki", aiRunId: "r1", costCents: 0 });
-  delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+  process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
 });
-afterEach(() => { delete process.env.MONTAGE_CLOUD_ASR_POLAR; });
+afterEach(() => { process.env.MONTAGE_CLOUD_ASR_POLAR = "0"; });
 
 describe("editor «Расшифровать» route (video-editor/ai.ts transcribeProject)", () => {
   it("Polar with the browser's consent=1: no cloud call, the person is told to recognise on the computer", async () => {
@@ -40,7 +40,7 @@ describe("editor «Расшифровать» route (video-editor/ai.ts transcri
     m.getProject.mockResolvedValue({ id: "p1", business: "polar" });
     process.env.MONTAGE_CLOUD_ASR_POLAR = "1";
     expect(await transcribeProject(session, "p1", input)).toMatchObject({ mode: "ai" });
-    delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+    process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
     m.getProject.mockResolvedValue({ id: "p2", business: "homestory" });
     expect(await transcribeProject(session, "p2", input)).toMatchObject({ mode: "ai" });
     expect(m.transcribeAudio).toHaveBeenCalledTimes(2);
@@ -64,7 +64,7 @@ describe("bot montage (video-editor/auto.ts buildMontage)", () => {
   it("Polar with the switch, and HomeStory: audio goes on", async () => {
     process.env.MONTAGE_CLOUD_ASR_POLAR = "1";
     await expect(buildMontage(row("polar"))).rejects.toBe(stop);
-    delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+    process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
     await expect(buildMontage(row("homestory"))).rejects.toBe(stop);
     expect(m.analyseVideo.mock.calls.map((c) => c[1].audio)).toEqual([true, true]);
   });

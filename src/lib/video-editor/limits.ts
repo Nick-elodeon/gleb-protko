@@ -3,11 +3,19 @@ export const VIDEO_LIMITS = {
   maxFiles: 3,
   maxBytes: 300 * 1024 * 1024,
   maxTotalSeconds: 180,
+  /** An already-edited video opened WHOLE (owner 12.12: a 4:19 reel with «не резать» was refused): «не резать», «Только титры», a post's
+   *  video, the editor itself. Backed by the pipeline on the 2-core server: the whole draft is re-encoded from the 1080×1920 proxy (≈ 2–4×
+   *  real time, with progress), its bitrate is capped so 10 min stay under `maxBytes`, the speech of > 3 min goes to whisper.cpp / Gemini in
+   *  pieces, and the browser export caps its bitrate so the file stays under `maxExportBytes`. */
+  maxWholeSeconds: 600,
   /** Gemini transcription accepts a short mono recording only (gateway: 8 MB). 16 kHz 16-bit mono ≈ 1.9 MB per minute. */
   maxAudioBytes: 6 * 1024 * 1024,
   /** The clip's sound sent to our server for recognition (16 kHz mono WAV): the whole editor limit + a margin (08.12: was 62 s, so a
    *  71 s clip silently fell back to the in-browser Whisper — «модель загружается» for minutes). 182 s ≈ 5.8 MB < maxAudioBytes. */
   maxSpeechSeconds: 182,
+  /** The clip's sound our server takes for recognition (the editor's «Титры»): a whole video (`maxWholeSeconds`) + a margin; past
+   *  `maxSpeechSeconds` it goes to whisper.cpp / Gemini in pieces, never to the one-shot cloud call. 602 s ≈ 19 MB of WAV. */
+  maxServerSpeechSeconds: 602,
   /** Upload of the exported MP4 to the library. */
   maxExportBytes: 200 * 1024 * 1024,
   /** Versions kept per project (oldest are removed). */

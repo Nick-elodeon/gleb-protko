@@ -16,6 +16,7 @@ import { Q, enqueue } from "@/lib/queue";
 import { createPost, isLocked, getBrand, logEvent } from "@/lib/posts";
 import { cancelQueued, cancelPublishJobs } from "@/lib/content/publish/deliveries";
 import { VIDEO_LIMITS } from "./limits";
+import { t } from "@/i18n";
 import { docSummary, parseDoc, type MontageDoc } from "./doc";
 import { buildManualPack, type ManualPack } from "./manual-pack";
 import { brandMontageStyle, frameFromPack } from "./brand-style";
@@ -97,10 +98,11 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   parsed.doc = await withCheckedMaterials(await withCheckedMusic(parsed.doc, input.business), input.business);
   if (input.source) {
-    if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 300 МБ.");
-    if (input.source.durationSec > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+    // the editor opens the file in the browser whole: a bigger one is shrunk on the server by «Смонтировать» + «не резать» (kept whole)
+    if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, t("montage.whole.fileTooBig", { name: input.source.name, mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2) }));
+    if (input.source.durationSec > VIDEO_LIMITS.maxWholeSeconds + 0.05) throw new HttpError(413, t("montage.whole.editorTooLong", { min: VIDEO_LIMITS.maxWholeSeconds / 60 }));
   }
-  if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  if (parsed.doc.duration > VIDEO_LIMITS.maxWholeSeconds + 0.05) throw new HttpError(413, t("montage.whole.editorTooLong", { min: VIDEO_LIMITS.maxWholeSeconds / 60 }));
   return db().transaction(async (tx) => {
     const [p] = await tx.insert(schema.videoProjects).values({
       business: input.business, title: input.title.trim().slice(0, 120) || input.source?.name.replace(/\.[^.]+$/, "").slice(0, 120) || "Новый ролик",
@@ -127,6 +129,9 @@ export async function createCaptionsProjectFromAsset(s: Session, input: { busine
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const a = await getAsset(input.assetId);
   if (!a || a.kind !== "video" || a.deletedAt) throw new HttpError(404, "Видео не найдено в материалах.");
+  // the editor downloads this very file: a lost one is fetched again from Telegram, else a human 410 before a project is made (owner 12.12)
+  const { checkOriginals } = await import("@/lib/pool/originals");
+  if ((await checkOriginals([a])).get(a.id) === "lost") throw new HttpError(410, t("montage.lost.file", { name: a.originalName ?? "video" }));
   const duration = +(a.durationSec ?? 0).toFixed(3);
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(input.business);
@@ -157,7 +162,7 @@ export async function saveVersion(s: Session, projectId: string, input: SaveInpu
   const parsed = parseDoc(input.doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   parsed.doc = await withCheckedMaterials(await withCheckedMusic(parsed.doc, project.business), project.business);
-  if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  if (parsed.doc.duration > VIDEO_LIMITS.maxWholeSeconds + 0.05) throw new HttpError(413, t("montage.whole.editorTooLong", { min: VIDEO_LIMITS.maxWholeSeconds / 60 }));
   const source = VIDEO_VERSION_SOURCES.includes(input.source as never) ? (input.source as VideoVersionSource) : "edit";
   return db().transaction(async (tx) => {
     const [p] = await tx.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId)).for("update");
@@ -203,11 +208,11 @@ export async function revertToVersion(s: Session, projectId: string, version: nu
 
 export async function renameProject(s: Session, id: string, title: string): Promise<void> {
   const p = await writable(s, id);
-  const t = title.trim().slice(0, 120);
-  if (!t) throw new HttpError(400, "Название не может быть пустым.");
+  const name = title.trim().slice(0, 120);
+  if (!name) throw new HttpError(400, "Название не может быть пустым.");
   await db().transaction(async (tx) => {
-    await tx.update(schema.videoProjects).set({ title: t, updatedAt: new Date() }).where(eq(schema.videoProjects.id, id));
-    await mutate(tx, { entityType: "video_project", entityId: id, actor: userActor(s.userId), changes: { title: [p.title, t] } });
+    await tx.update(schema.videoProjects).set({ title: name, updatedAt: new Date() }).where(eq(schema.videoProjects.id, id));
+    await mutate(tx, { entityType: "video_project", entityId: id, actor: userActor(s.userId), changes: { title: [p.title, name] } });
   });
 }
 
@@ -424,7 +429,7 @@ export async function ensureProjectForPost(postId: string, userId: string | null
   if (linked) return { projectId: linked.id, url: `/content/video/${linked.id}${srcId ? `?source=${srcId}` : ""}`, created: false };
   const [asset] = srcId ? await db().select().from(schema.assets).where(eq(schema.assets.id, srcId)) : [];
   if (!asset || asset.kind !== "video") throw new HttpError(400, "У поста нет видео для монтажа.");
-  const duration = +Math.min(asset.durationSec ?? 0, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
+  const duration = +Math.min(asset.durationSec ?? 0, VIDEO_LIMITS.maxWholeSeconds).toFixed(3);
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(post.business);
   // the post's language is the CAPTIONS language, never the speech (WP-3 review F3: Russian HomeStory speech recognised as Latvian);

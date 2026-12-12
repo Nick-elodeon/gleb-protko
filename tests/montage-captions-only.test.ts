@@ -160,6 +160,9 @@ describe("server: stored words, whisper.cpp on our server, a captions project fr
   });
   async function poolVideo(business: "polar" | "homestory" | null = "polar", o: { bytes?: number; durationSec?: number } = {}) {
     const { db, schema } = dbm;
+    // the stored file exists (a captions-only project checks it: a lost original is a 410, owner 12.12)
+    const fs = await import("node:fs");
+    fs.mkdirSync("/tmp/polar-test-storage/pool/x", { recursive: true }); fs.writeFileSync("/tmp/polar-test-storage/pool/x/clip.mov", Buffer.alloc(1024, 1));
     const [a] = await db().insert(schema.assets).values({ kind: "video", storageKey: "pool/x/clip.mov", mime: "video/quicktime", originalName: "clip.mov", bytes: o.bytes ?? 20_000_000, durationSec: o.durationSec ?? 24 } as never).returning();
     await db().insert(schema.materialItems).values({ kind: "video", assetId: a.id, business } as never);
     return a.id as string;
@@ -198,7 +201,8 @@ describe("server: stored words, whisper.cpp on our server, a captions project fr
   it("a video of a business the person has no access to, or one too long for the editor, is refused", async () => {
     const asset = await poolVideo("polar");
     await expect(svc.createCaptionsProjectFromAsset(hsOnly, { business: "homestory", assetId: asset, language: "lv" })).rejects.toMatchObject({ status: 404 });
-    const long = await poolVideo("polar", { durationSec: 600 });
+    // owner 12.12: an edited reel opens whole up to 10 min; past it — refused
+    const long = await poolVideo("polar", { durationSec: 601 });
     await expect(svc.createCaptionsProjectFromAsset(owner, { business: "polar", assetId: long, language: "lv" })).rejects.toMatchObject({ status: 413 });
   });
   it("stored words of the source come at once; none → the server recognises (Polar too: the sound stays on our server) and stores them", async () => {

@@ -33,6 +33,10 @@ export const assets = pgTable("assets", {
   dataClass: text("data_class").notNull().default("C2"),
   thumbKey: text("thumb_key"),
   deletedAt: ts("deleted_at"),
+  /** The stored file is gone (owner 12.12: five pool originals lost on 09.12 by the old dropWorkingCopy bug): set by the check of a build,
+   *  of the original's download or of `scripts/pool-originals.ts`; cleared when the file is back (recovered from Telegram, sent again).
+   *  Lists read this mark — storage is never probed on every render. */
+  originalMissingAt: ts("original_missing_at"),
 }, (t) => [index("assets_created_idx").on(t.createdAt), index("assets_sha256_idx").on(t.sha256)]);
 
 /**

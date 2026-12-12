@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5710,
-    "lvDraft": 5710,
+    "ru": 5720,
+    "lvDraft": 5720,
     "lvMissing": 0
   },
   "draft": {
@@ -4044,6 +4044,11 @@
     "montage.list.make": "draft",
     "montage.list.redo": "draft",
     "montage.list.redoStarted": "draft",
+    "montage.lost.all": "draft",
+    "montage.lost.badge": "draft",
+    "montage.lost.broll": "draft",
+    "montage.lost.file": "draft",
+    "montage.lost.main": "draft",
     "montage.reel.captionsOnly": "draft",
     "montage.speech.align": "draft",
     "montage.speech.fix": "draft",
@@ -4200,6 +4205,11 @@
     "montage.tl.zoom": "draft",
     "montage.tl.zoomHere": "draft",
     "montage.tl.zoomTip": "draft",
+    "montage.whole.editorTooLong": "draft",
+    "montage.whole.fileTooBig": "draft",
+    "montage.whole.renderNote": "draft",
+    "montage.whole.tooBig": "draft",
+    "montage.whole.tooLong": "draft",
     "nav.common.chtoPoprobovat": "spec §3.5",
     "nav.common.marketing": "draft",
     "nav.common.nastroyki": "spec §3.5",

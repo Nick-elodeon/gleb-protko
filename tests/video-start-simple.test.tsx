@@ -70,9 +70,13 @@ describe("Контент → Видео: «Новый ролик», one flow", (
 
   it("a main video too big for the browser editor: «Только титры» is off with the reason; «Смонтировать» stays", () => {
     const f = new File([new Uint8Array(10)], "long.mov", { type: "video/quicktime" });
-    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 400 }] }} />);
+    // owner 12.12: 4:19 (an edited reel) fits now; past 10 min the reason names the whole-keeping way («не резать»), never «cut it»
+    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 700 }] }} />);
     expect(html).toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
-    expect(html).toContain("для основного видео до 300 МБ и 180 с");
+    expect(html).toContain("открывает видео в браузере целиком: до 300 МБ и 10 мин");
+    expect(html).toContain("«Видео уже смонтировано — не резать»");
+    const ok = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 259 }] }} />);
+    expect(ok).not.toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
     expect(html).not.toMatch(/disabled=""[^>]*data-testid="start-create"/);
   });
 
@@ -104,13 +108,13 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(ru["montage.capBar.download"]).toBe("Скачать видео с титрами");
     expect(ru["montage.capBar.ready"]).toContain("Титры готовы");
     expect(ed).not.toContain("ConfirmDialog");
-    expect(ed).toContain("wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds");
+    expect(ed).toContain("wave.length / 16_000 <= VIDEO_LIMITS.maxServerSpeechSeconds");
     expect(ed).not.toMatch(/16_000 <= 62/);
     // a dropped video: attach when the file is missing, otherwise own b-roll of THIS project (09.12, P1-6) — never another project
     expect(ed).toContain("onDrop={(e) => void onEditorDrop(e)}");
     expect(ed).toContain("void addOwnMaterial(media);");
     expect(ed).not.toContain("DROPPED_PARAM");
-    expect(readFileSync("src/app/api/video/projects/[id]/speech/route.ts", "utf8")).toContain("VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2");
+    expect(readFileSync("src/app/api/video/projects/[id]/speech/route.ts", "utf8")).toContain("VIDEO_LIMITS.maxServerSpeechSeconds * 16_000 * 2");
   });
 
   it("Материалы: a «Титры» quick action on a pool video card (one click → captions-only project)", () => {

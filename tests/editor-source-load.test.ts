@@ -62,7 +62,9 @@ describe("исходник редактора: сервер сразу, лока
   }, 20_000);
   it("редактор: загрузка через loadSource, запоминание в браузере не ждётся, проба файла с таймаутом", () => {
     const ed = readFileSync("src/app/(app)/content/video/[id]/editor.tsx", "utf8");
-    expect(ed).toMatch(/loadSource\(\{\s*local: \(\) => getFile\(sourceKey\(project\.id\)\),\s*server: sourceUrl \? \(signal\) => fetchInParts\(sourceUrl, \{ signal, wake: browserWake \}\) : null/u);
+    expect(ed).toMatch(/loadSource\(\{\s*local: \(\) => getFile\(sourceKey\(project\.id\)\),\s*server: sourceUrl \? \(signal\) => fetchInParts\(sourceUrl, \{ signal, wake: browserWake, onGone: \(m\) => \{ gone = m; \} \}\) : null/u);
+    // a lost pool original (410) is said in words (owner 12.12), not a silent file picker
+    expect(ed).toMatch(/if \(!got\) \{ setFileState\("missing"\); if \(gone\) say\(gone, "bad"\); return; \}/u);
     expect(ed).not.toMatch(/await putFile\(sourceKey/u);
     expect(ed).toMatch(/void putFile\(sourceKey\(project\.id\), f\)/u);
     expect(ed).toMatch(/probeVideoFile\(f, AbortSignal\.timeout\(/u);

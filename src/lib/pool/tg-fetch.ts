@@ -64,7 +64,8 @@ export async function processSourceFile(id: string): Promise<"live" | "duplicate
   };
   try {
     const dup = await findDuplicate(row.externalId);
-    if (dup) { await mark("duplicate", null, dup.materialId); await finishBatch(row.collectionId, row.chatId); return "duplicate"; }
+    // a duplicate of a material whose original was lost is downloaded all the same: ingest puts its bytes back (owner 12.12, «пришлите заново»)
+    if (dup && !(await (await import("./originals")).needsRestore(dup.materialId).catch(() => false))) { await mark("duplicate", null, dup.materialId); await finishBatch(row.collectionId, row.chatId); return "duplicate"; }
     if (!row.fileId) { await mark("failed", "Нет file_id"); return "failed"; }
     if ((row.size ?? 0) > tgm.maxDownloadBytes()) {
       const why = tgm.localApi() ? "Файл больше 2 ГБ: Telegram не отдаёт такие файлы." : "Файл больше 20 МБ: Telegram не отдаёт такие файлы боту. Отправьте его позже, когда подключён собственный Bot API сервер (до 2 ГБ), или сожмите видео.";

@@ -41,6 +41,8 @@ export type PoolCard = {
   assetId: string | null;
   consent: { organic: GateCode | "ok"; paid: GateCode | "ok" };
   needsDecision: boolean;
+  /** the stored file is lost (assets.original_missing_at, owner 12.12): shown «Файл потерян — пришлите заново», never offered for a montage */
+  lost?: boolean;
 };
 export type PoolPage = { items: PoolCard[]; nextCursor: string | null };
 
@@ -108,8 +110,9 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   // M1 review: nor possible minors, nor notes with special data (health), nor text/voice bodies.
   const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
     ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
-  const rows = (await db().select({ m: M, at: sql<string>`${d}` }).from(M).where(and(where(session, f), keyset, viewerOnly))
-    .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at) }));
+  const rows = (await db().select({ m: M, at: sql<string>`${d}`, lost: sql<boolean>`exists (select 1 from assets a where a.id = ${M.assetId} and a.original_missing_at is not null)` })
+    .from(M).where(and(where(session, f), keyset, viewerOnly))
+    .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at), lost: r.lost === true }));
   const page = rows.slice(0, limit);
   const ids = page.map((r) => r.id);
   const organic = new Map((await checkMaterials(ids, "organic")).map((c) => [c.id, c.outcome]));
@@ -126,6 +129,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
       thumb: m.assetId && m.kind !== "text" && m.kind !== "voice" ? `/api/pool/${m.id}/thumb` : null,
       consent: { organic: o1 && !o1.ok ? o1.code : "ok", paid: o2 && !o2.ok ? o2.code : "ok" },
       needsDecision: pending,
+      ...(m.lost ? { lost: true } : {}),
     };
   });
   const last = page[page.length - 1];

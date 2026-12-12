@@ -14,7 +14,8 @@ import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { env } from "@/lib/env";
-import { getObject, objectResponse, objectToFile, putObject, signedGetUrl } from "@/lib/storage";
+import { getObject, objectExists, objectResponse, objectToFile, putObject, signedGetUrl } from "@/lib/storage";
+import { t } from "@/i18n";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { makePoolPreview, makePoolThumb } from "./media";
@@ -62,6 +63,11 @@ export async function servePoolFile(session: Session | null, id: string, variant
     return jsonError(403, "Оригинал материала с людьми доступен только сотрудникам с правом работы с материалами.");
   }
 
+  // the stored file is gone (owner 12.12): said in words, marked for the lists, and fetched again from Telegram in the background when it can be
+  if (isOriginalBytes && (await objectExists(a.storageKey)) === false) {
+    void import("./originals").then((o) => o.checkOriginals([a])).catch(() => undefined);
+    return jsonError(410, t("montage.lost.file", { name: a.originalName ?? "video" }));
+  }
   try {
     if (variant === "thumb") {
       let key = a.thumbKey && isPoolKey(a.thumbKey) ? a.thumbKey : null;

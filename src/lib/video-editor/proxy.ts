@@ -74,12 +74,14 @@ export type WorkFile = {
 type Meta = { source: Probe; proxy: Probe; at: string; ms: number; via?: "prewarm" | "build" };
 
 /** How an ffmpeg run is started: low priority (nice 19, idle I/O) and a handle on the process (pause / resume by the prewarm queue). */
-export type RunOpts = { lowPriority?: boolean; onProcess?: (p: ChildProcess | null) => void; timeoutMs?: number };
+export type RunOpts = { lowPriority?: boolean; onProcess?: (p: ChildProcess | null) => void; timeoutMs?: number;
+  /** the output time ffmpeg has written, seconds (its `-progress` lines; a long whole-video render shows a percent) */
+  onTime?: (sec: number) => void };
 
 function ffmpeg(args: string[], signal?: AbortSignal, timeoutMs = 20 * 60_000, run: RunOpts = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error("ABORTED")); return; }
-    const p = spawn("ffmpeg", ["-hide_banner", "-nostdin", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    const p = spawn("ffmpeg", ["-hide_banner", "-nostdin", ...(run.onTime ? ["-progress", "pipe:2"] : []), ...args], { stdio: ["ignore", "ignore", "pipe"] });
     if (run.lowPriority && p.pid) {
       // background work: the CPU and the disk go to a person's build first (nice 19; idle I/O class where `ionice` exists)
       try { setPriority(p.pid, 19); } catch { /* not allowed: runs at normal priority */ }
@@ -92,7 +94,15 @@ function ffmpeg(args: string[], signal?: AbortSignal, timeoutMs = 20 * 60_000, r
     const onAbort = () => kill();
     signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(kill, timeoutMs);
-    p.stderr.on("data", (d: Buffer) => { err = (err + d.toString()).slice(-200_000); });
+    p.stderr.on("data", (d: Buffer) => {
+      let text = d.toString();
+      if (run.onTime) {
+        // `-progress` key=value lines: the time is reported, the lines stay out of the error text
+        for (const m of text.matchAll(/^out_time_us=(\d+)$/gmu)) run.onTime(Number(m[1]) / 1e6);
+        text = text.replace(/^[a-z_]+=[^\n]*\n?/gmu, "");
+      }
+      err = (err + text).slice(-200_000);
+    });
     p.on("error", (e) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); reject(e); });
     p.on("close", (code) => {
       clearTimeout(timer); signal?.removeEventListener("abort", onAbort);
@@ -349,7 +359,7 @@ export const OUT_VF_BIG = OUT_VF.replace("force_original_aspect_ratio=increase",
  * length, never the whole clip), scaled to 1080×1920 30 fps, its sound (or silence) at 48 kHz stereo. Draft quality: veryfast. `big`: the
  * source is a 4K original read directly (no proxy) — the cheaper scaler. Pure.
  */
-export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false): string[] {
+export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false, maxKbps = 10_000): string[] {
   const inputs: string[] = [];
   const chains: string[] = [];
   const pairs: string[] = [];
@@ -363,7 +373,7 @@ export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{
   });
   const graph = `${chains.join(";")};${pairs.join("")}concat=n=${pieces.length}:v=1:a=1[v][a]`;
   return ["-loglevel", "error", "-y", ...inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-threads", "2",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-maxrate", "10M", "-bufsize", "20M", "-g", "60",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-maxrate", `${Math.round(maxKbps)}k`, "-bufsize", `${Math.round(maxKbps * 2)}k`, "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out];
 }
 
@@ -371,13 +381,17 @@ export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{
  * The cut. From a proxy / small file: one ffmpeg run (all pieces as inputs). From a BIG original read directly: one piece at a time
  * (one 4K HEVC decoder in memory, not one per piece: ~0.5 GB instead of ~1 GB+) and the parts joined without a second encode.
  */
-export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false): Promise<void> {
-  if (!big || pieces.length < 2) { await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf, big)); return; }
+export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false,
+  o: { maxKbps?: number; onTime?: (sec: number) => void } = {}): Promise<void> {
+  // a long piece (a whole 10-min video) gets the time it needs: ~real time on 2 cores for 1080×1920, ×2 for a 4K source
+  const len = pieces.reduce((n, p) => n + Math.max(0, p.end - p.start), 0);
+  const timeoutMs = Math.max(20 * 60_000, len * (big ? 6_000 : 3_000));
+  if (!big || pieces.length < 2) { await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf, big, o.maxKbps), undefined, timeoutMs, { onTime: o.onTime }); return; }
   const parts: string[] = [];
   try {
     for (const [i, p] of pieces.entries()) {
       const part = `${out}.p${i}.mp4`;
-      await ffmpeg(cutArgs(file, hasAudio, [p], part, crf, true));
+      await ffmpeg(cutArgs(file, hasAudio, [p], part, crf, true, o.maxKbps), undefined, timeoutMs);
       parts.push(part);
     }
     const list = `${out}.list.txt`;

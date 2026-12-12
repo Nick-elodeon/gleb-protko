@@ -16,7 +16,6 @@ import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { encodeWav } from "./audio";
 import { enginePlan, engineTimeoutMs, holeWindows, needsAlignment, recogniseByQuality, wordsFromSegments, type SpeechEngine } from "./speech-engines";
 import { fitWordsToSound } from "./clean-speech";
-import { VIDEO_LIMITS } from "./limits";
 
 const RATE = 16_000;
 type Lang = "lv" | "ru" | "en";
@@ -32,8 +31,9 @@ export type MainSpeechDeps = {
 
 /** Which engines the server uses for the main video: the editor's plan; the cloud only within the sound size it takes. Pure. */
 export function mainEngines(i: { business: Business; seconds: number; cloudProvider: string | null; gemini: boolean; whisper: boolean; cloudAllowed?: boolean }): SpeechEngine[] {
-  const cloudAllowed = (i.cloudAllowed ?? cloudAudioAllowedFor(i.business)) && i.seconds <= VIDEO_LIMITS.maxSpeechSeconds;
-  return enginePlan({ business: i.business, cloudAllowed, cloudProvider: i.cloudProvider, whisper: i.whisper, gemini: i.gemini });
+  // the one-shot cloud call takes ≤ maxSpeechSeconds (enginePlan), Gemini any length in pieces (owner 12.12: a whole 4:19 reel)
+  const cloudAllowed = i.cloudAllowed ?? cloudAudioAllowedFor(i.business);
+  return enginePlan({ business: i.business, cloudAllowed, cloudProvider: i.cloudProvider, whisper: i.whisper, gemini: i.gemini, seconds: i.seconds });
 }
 
 /**
@@ -99,7 +99,8 @@ export const serverSpeechDeps: MainSpeechDeps = {
     if (e === "gemini") {
       const { transcribeSegments } = await import("./montage-asr");
       // the AI log entity is the material (there is no project yet)
-      const segs = await transcribeSegments({ business: i.business, projectId: i.materialId, userId: i.userId, wav: i.wav, seconds, language: i.language });
+      const segs = seconds > 170 ? await (await import("./montage-asr")).transcribeSegmentsLong({ business: i.business, projectId: i.materialId, userId: i.userId, pcm: i.pcm, language: i.language })
+        : await transcribeSegments({ business: i.business, projectId: i.materialId, userId: i.userId, wav: i.wav, seconds, language: i.language });
       const heard = { words: wordsFromSegments(i.pcm, segs), name: "gemini (segments)" };
       if (!needsAlignment(e) || !heard.words.length) return heard;
       const { alignTextToSound } = await import("./acoustic-align");

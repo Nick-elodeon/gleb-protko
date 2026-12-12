@@ -25,9 +25,11 @@ export type SpeechEngine = "cloud" | "gemini" | "whisper";
 export type QualityResult = { words: GWord[]; engine: string; unrecognised: GuardSpan[]; silent: boolean };
 
 /** The order of engines for a brand: the best allowed first. Empty = nothing on this server can recognise (the browser is the last resort). */
-export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: boolean; cloudProvider: string | null; whisper: boolean; gemini?: boolean }): SpeechEngine[] {
+export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: boolean; cloudProvider: string | null; whisper: boolean; gemini?: boolean;
+  /** the recording's length: the one-shot cloud call takes ≤ `maxSpeechSeconds`; Gemini takes any length in pieces (transcribeSegmentsLong) */
+  seconds?: number }): SpeechEngine[] {
   const out: SpeechEngine[] = [];
-  if (i.cloudAllowed && i.cloudProvider) out.push("cloud");
+  if (i.cloudAllowed && i.cloudProvider && !((i.seconds ?? 0) > VIDEO_LIMITS.maxSpeechSeconds)) out.push("cloud");
   // 08.12: prod has no ElevenLabs / OpenAI key — Gemini (the gateway's key) hears Latvian far better than whisper; whisper.cpp next
   if (i.cloudAllowed && i.gemini) out.push("gemini");
   if (i.whisper) out.push("whisper");
@@ -230,7 +232,9 @@ export function wordsFromSegments(pcm: Float32Array, segments: readonly { start:
 export const needsAlignment = (e: SpeechEngine): boolean => e === "gemini";
 
 /** A hard limit per engine (08.12: a job sat at «93%» for 6+ minutes): whisper.cpp greedy runs ~1× real time on 2 cores. */
-export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000) : 170_000);
+export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000)
+  // a long recording goes to Gemini in pieces of ≤ 170 s, two at a time
+  : e === "gemini" ? 170_000 * Math.max(1, Math.ceil(seconds / 340)) : 170_000);
 
 /** The project's words from a finished server job, written into a new version by the server itself (the tab may be closed). */
 export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en", opts: { fresh?: boolean; markCaption?: boolean } = {}): Promise<number> {
@@ -253,7 +257,7 @@ export async function applyWordsToProject(s: Session, projectId: string, words: 
   }
 }
 const jobs = new Map<string, JobState>();
-export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxSpeechSeconds;
+export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxServerSpeechSeconds;
 
 /** Starts the recognition of a clip's sound for this project; returns the job id. */
 export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en", opts: { captionLanguage?: SpeechLang; fresh?: boolean; consent?: boolean } = {}): Promise<{ job: string; engines: SpeechEngine[] }> {
@@ -269,11 +273,11 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const duration = pcm.length / 16_000;
   if (duration < 0.3 || duration > MAX_SPEECH_SEC) throw new HttpError(413, "AUDIO_TOO_LONG");
   const { timedSttProvider, transcribeTimedWords } = await import("@/lib/stt");
-  const { montageCloudAsrEnabled, transcribeSegments } = await import("./montage-asr");
+  const { montageCloudAsrEnabled, transcribeSegments, transcribeSegmentsLong } = await import("./montage-asr");
   const { whisperAvailable, whisperWordsRaw, withWhisperSlot, encodeWav16 } = await import("./whisper-local");
   const { alignTextToSound } = await import("./acoustic-align");
   const provider = timedSttProvider();
-  const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled() });
+  const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled(), seconds: duration });
   if (!engines.length) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
   const id = randomUUID();
   const target = translationTarget(language, opts.captionLanguage);
@@ -322,7 +326,9 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
             } finally { st.phase = "recognise"; }
           }
           if (e === "gemini") {
-            const segs = await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav, seconds: duration, language });
+            // a long video (> 170 s, an already-edited reel) goes in pieces; a short one is one request as before
+            const segs = duration > 170 ? await transcribeSegmentsLong({ business: project.business, projectId, userId: s.userId, pcm, language })
+              : await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav, seconds: duration, language });
             log(`gemini: ${segs.length} segments`);
             return { words: wordsFromSegments(pcm, segs), name: "gemini (segments → VAD word times)" };
           }

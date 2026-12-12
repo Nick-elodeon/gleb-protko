@@ -330,6 +330,13 @@
       "when": 1796719243910,
       "tag": "0046_material_internal",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797061269785,
+      "tag": "0047_asset_original_missing",
+      "breakpoints": true
     }
   ]
 }

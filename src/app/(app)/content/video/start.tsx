@@ -33,6 +33,7 @@ import {
   openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import { wantsKeepWhole } from "@/lib/video-editor/build-rules";
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { LangPairPicker } from "./lang-pair";
 import { MaterialPicker, durText, sizeText, type VideoMaterial } from "./from-materials";
 
@@ -146,7 +147,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage
     setSaved(readSavedStyles());
     const u = new URL(window.location.href);
-    const fromLink = (pre?.assets ?? []).map((id) => materials.find((m) => m.assetId === id || m.id === id)).filter((m): m is VideoMaterial => !!m).slice(0, NEW_VIDEO_LIMITS.maxItems);
+    const fromLink = (pre?.assets ?? []).map((id) => materials.find((m) => m.assetId === id || m.id === id)).filter((m): m is VideoMaterial => !!m && !m.lost).slice(0, NEW_VIDEO_LIMITS.maxItems);
     const okBiz = (b?: string | null): b is BizId => !!b && businesses.some((x) => x.id === b);
     const s = readNewVideo(store());
     void (async () => {
@@ -235,7 +236,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const toggleMaterial = (m: VideoMaterial) => {
     const key = `m-${m.id}`;
     if (items.some((i) => i.key === key || (i.kind === "material" && i.materialId === m.id))) changeItems(items.filter((i) => !(i.key === key || (i.kind === "material" && i.materialId === m.id))));
-    else if (items.length < NEW_VIDEO_LIMITS.maxItems) changeItems([...items, matItem(m)]);
+    // a video whose stored file is lost cannot be added (the picker says «Файл потерян — пришлите заново»)
+    else if (!m.lost && items.length < NEW_VIDEO_LIMITS.maxItems) changeItems([...items, matItem(m)]);
   };
 
   // a video dropped anywhere on the page lands here; a video dropped on the editor of another project arrives through IndexedDB
@@ -374,7 +376,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   /** «Только титры» / «Вручную»: the MAIN video as is in the editor (no AI, nothing cut); b-roll is not used. */
   async function openMain(mode: "captions" | "manual") {
     if (!mainItem) return;
-    if (!fitsEditor(mainItem)) { setProblems([t("montage.start.wp1.captionsTooBig", { mb: 300, seconds: 180 })]); return; }
+    // never «cut it»: a too big / too long file keeps whole through «Смонтировать» + «не резать» (the server shrinks it, nothing is cut)
+    if (!fitsEditor(mainItem)) { setProblems([t("montage.start.wp1.captionsTooBig", { mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2), min: VIDEO_LIMITS.maxWholeSeconds / 60 })]); return; }
     setBusy(mode); setProblems([]);
     try {
       if (mainItem.kind === "material") {
@@ -408,6 +411,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   useEffect(() => () => { if (mainUrl) URL.revokeObjectURL(mainUrl); }, [mainUrl]);
   const captionsFit = !!mainItem && fitsEditor(mainItem);
   const pickedMaterialIds = items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId);
+  const lostIds = useMemo(() => new Set(materials.filter((m) => m.lost).map((m) => m.id)), [materials]);
   const full = items.length >= NEW_VIDEO_LIMITS.maxItems;
   const primary = primaryAction(mode, broll.length);
 
@@ -453,7 +457,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                       : <span className="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-stone"><Icon name="reel" className="h-4 w-4 text-muted" /></span>}
                     <span className="min-w-0 flex-1 text-sm">
                       <span className="block truncate font-medium" translate="no">{it.name}</span>
-                      <span className="block text-xs text-muted">{durText(it.duration)} · {sizeText(it.bytes)} · {it.kind === "material" ? t("montage.start.wp1.fromMat") : t("montage.start.wp1.fromDevice")}</span>
+                      {it.kind === "material" && lostIds.has(it.materialId)
+                        // picked before its file was found lost (a restored choice): said so — remove it or send the file to the bot again
+                        ? <span className="block text-xs font-semibold text-bad-text" data-testid="start-item-lost">{t("montage.lost.badge")}</span>
+                        : <span className="block text-xs text-muted">{durText(it.duration)} · {sizeText(it.bytes)} · {it.kind === "material" ? t("montage.start.wp1.fromMat") : t("montage.start.wp1.fromDevice")}</span>}
                     </span>
                     {isMain
                       ? <span role="radio" aria-checked="true" tabIndex={0} className="chip shrink-0 bg-ink text-white" data-testid="start-main-badge">{t("montage.start.wp1.main")}</span>
@@ -494,7 +501,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
-          {!captionsFit && <p className="text-sm text-muted" data-testid="start-captions-why">{t("montage.start.wp1.captionsTooBig", { mb: 300, seconds: 180 })}</p>}
+          {!captionsFit && <p className="text-sm text-muted" data-testid="start-captions-why">{t("montage.start.wp1.captionsTooBig", { mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2), min: VIDEO_LIMITS.maxWholeSeconds / 60 })}</p>}
           <div className="grid gap-3 sm:grid-cols-2" data-primary={primary}>
             <button ref={captionsBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "captions" ? "btn-primary" : "btn-ghost order-last border-2 border-ink font-semibold")} disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
             <button ref={montageBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "montage" ? "btn-primary" : "btn-ghost border-2 border-ink font-semibold")} disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>

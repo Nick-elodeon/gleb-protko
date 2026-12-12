@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
 import { assertVideoEnabled } from "@/lib/video-editor/service";
-import { FROM_MATERIALS, fromMaterialsState, openFromMaterialsJob, startFromMaterials, storedSpeechMaterialIds } from "@/lib/video-editor/from-materials";
+import { FROM_MATERIALS, fromMaterialsState, openFromMaterialsJob, preflightMainOriginal, startFromMaterials, storedSpeechMaterialIds } from "@/lib/video-editor/from-materials";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]),
@@ -29,6 +29,8 @@ export const POST = route(async (req: Request) => {
   const b = await parseBody(req, Body);
   if (b.mainId && !b.materialIds.includes(b.mainId)) throw new HttpError(400, "Основное видео должно быть среди выбранных.");
   assertCan(s, "content.write", { business: b.business }, "Недостаточно прав для монтажа видео.");
+  // a lost main video (nothing left to fetch it from) is said at once, in words — never a job that dies on a raw ffprobe error
+  await preflightMainOriginal(s, b);
   return json({ jobId: startFromMaterials(s, b) });
 });
 

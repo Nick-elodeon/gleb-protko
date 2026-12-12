@@ -141,12 +141,14 @@ describe("permissions and business scope", () => {
   });
 });
 
-describe("limits on the server (owner 08.12: 300 MB, 180 s; SA had 100 MB, 60 s)", () => {
-  it("refuses a file over 300 MB, a clip over 180 s, a document over 180 s; the edge passes", async () => {
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024 + 1, durationSec: 10 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 1000, durationSec: 181 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", doc: doc(181) })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024, durationSec: 180 }, doc: doc(180) })).resolves.toBeTruthy();
+describe("limits on the server (owner 08.12: 300 MB; 12.12: an edited reel opens whole up to 10 min; SA had 100 MB, 60 s)", () => {
+  it("refuses a file over 300 MB, a clip over 10 min, a document over 10 min — in words with a whole-keeping way out; the edge passes", async () => {
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024 + 1, durationSec: 10 }, doc: doc() })).rejects.toMatchObject({ status: 413, message: expect.stringMatching(/не резать/u) });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 1000, durationSec: 601 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", doc: doc(601) })).rejects.toMatchObject({ status: 413 });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024, durationSec: 600 }, doc: doc(600) })).resolves.toBeTruthy();
+    // the owner's already-edited reel: 4:19
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "video.mp4", bytes: 120 * 1024 * 1024, durationSec: 259 }, doc: doc(259) })).resolves.toBeTruthy();
     await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 150 * 1024 * 1024, durationSec: 71 }, doc: doc(71) })).resolves.toBeTruthy();
   });
   it("a broken or oversized document is refused before it is stored", async () => {

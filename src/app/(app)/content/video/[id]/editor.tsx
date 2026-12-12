@@ -184,18 +184,20 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     // owner 10.12: a server-built reel (`?source=`, the project's pool video) loads from the server AT ONCE; the copy in this browser only
     // wins if it answers within ~2 s (lib/video-editor/client/source-load.ts) — a lookup hanging after a sleep never blocks the editor
     const ac = new AbortController();
+    // a pool original lost on the server (410): its human text («файл потерян на сервере — пришлите его в бота заново»), not a silent picker
+    let gone = "";
     void loadSource({
       local: () => getFile(sourceKey(project.id)),
-      server: sourceUrl ? (signal) => fetchInParts(sourceUrl, { signal, wake: browserWake }) : null,
+      server: sourceUrl ? (signal) => fetchInParts(sourceUrl, { signal, wake: browserWake, onGone: (m) => { gone = m; } }) : null,
       signal: ac.signal,
     }).then((got) => {
       if (ac.signal.aborted) return;
-      if (!got) { setFileState("missing"); return; }
+      if (!got) { setFileState("missing"); if (gone) say(gone, "bad"); return; }
       const f = got.blob instanceof File ? got.blob : new File([got.blob], "source.mp4", { type: got.blob.type || "video/mp4" });
       void attach(f, got.from === "server");
     });
     return () => ac.abort();
-  }, [project.id, attach, sourceUrl]);
+  }, [project.id, attach, sourceUrl, say]);
 
   useEffect(() => {
     if (!file) return;
@@ -351,7 +353,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       let wave: Float32Array | null = null;
       try { wave = await speechWave(file); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
       const regions = wave ? speechRegions(wave, 16_000) : undefined;
-      const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds ? encodeWav(wave) : null;
+      const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxServerSpeechSeconds ? encodeWav(wave) : null;
       let job = "";
       let serverVersion = 0;
       const out = await obtainSpeechWords({

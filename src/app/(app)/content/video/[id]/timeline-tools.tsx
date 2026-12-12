@@ -246,7 +246,7 @@ function CardInspector({ ed, cardId }: { ed: Ed; cardId: string }) {
   );
 }
 
-type Card = { id: string; kind: string; business: string | null; title: string | null; assetId: string | null; thumb: string | null; consent: { organic: string } };
+type Card = { id: string; kind: string; business: string | null; title: string | null; assetId: string | null; thumb: string | null; consent: { organic: string }; lost?: boolean };
 /** A material as the picker shows it (also a file just uploaded from this computer, opened straight in the piece picker). */
 export type PoolCard = Card;
 
@@ -263,7 +263,8 @@ export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded 
     let live = true;
     setItems(null); setError("");
     fetch(`/api/pool?biz=${ed.project.business}&kind=${kind}&limit=60`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { items: Card[] }) => { if (live) setItems(j.items.filter((m) => m.assetId && (!m.business || m.business === ed.project.business) && montageInsertAllowed(m.consent.organic as GateCode | "ok"))); })
+      // a material whose stored file is lost (owner 12.12) is not offered: it could not be cut or exported
+      .then((j: { items: Card[] }) => { if (live) setItems(j.items.filter((m) => m.assetId && !m.lost && (!m.business || m.business === ed.project.business) && montageInsertAllowed(m.consent.organic as GateCode | "ok"))); })
       .catch(() => { if (live) setError(tl("montage.ins.error")); });
     return () => { live = false; };
   }, [ed.project.business, kind]);

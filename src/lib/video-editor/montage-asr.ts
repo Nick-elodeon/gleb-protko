@@ -172,3 +172,51 @@ export async function transcribeSegments(input: Ctx & { wav: Buffer; seconds: nu
   if (!segs) throw new MontageAsrError("INVALID_RESPONSE");
   return segs;
 }
+
+/** One cloud recording at most this long (16 kHz mono WAV ≈ 5.4 MB: under the gateway's sound limit). */
+export const SEGMENTS_PIECE_SEC = 170;
+
+/**
+ * Where a long recording is split for the cloud (owner 12.12: an already-edited 4:19 reel): pieces of ≤ `max` s, each cut at the quietest
+ * 0.1 s of its last `look` s (between words, never inside one). Pure.
+ */
+export function splitForCloud(pcm: Float32Array, rate = 16_000, max = SEGMENTS_PIECE_SEC, look = 40): Array<{ start: number; end: number }> {
+  const total = pcm.length / rate;
+  const out: Array<{ start: number; end: number }> = [];
+  const win = Math.max(1, Math.round(rate / 10));
+  for (let start = 0; start < total - 1e-6;) {
+    if (total - start <= max) { out.push({ start, end: total }); break; }
+    let best = start + max, bestE = Infinity;
+    for (let t = start + max - look; t + 0.1 <= start + max; t += 0.1) {
+      const a = Math.floor(t * rate);
+      let e = 0;
+      for (let i = a; i < a + win && i < pcm.length; i++) e += pcm[i] * pcm[i];
+      if (e < bestE) { bestE = e; best = t + 0.05; }
+    }
+    out.push({ start, end: best });
+    start = best;
+  }
+  return out.map((p) => ({ start: +p.start.toFixed(3), end: +p.end.toFixed(3) }));
+}
+
+/**
+ * `transcribeSegments` for a recording of any length: ≤ `SEGMENTS_PIECE_SEC` in one request, longer in pieces (`splitForCloud`, at most 2
+ * at once), every piece's segment times moved back onto the whole recording. A piece that fails fails the whole call (the next engine fills).
+ */
+export async function transcribeSegmentsLong(input: Ctx & { pcm: Float32Array; language: CloudAsrLanguage; brand?: AsrBrandContext; rate?: number }, ask: Audio = geminiAudioText): Promise<TimedSegment[]> {
+  const rate = input.rate ?? 16_000;
+  const { encodeWav } = await import("./audio");
+  const pieces = splitForCloud(input.pcm, rate);
+  const out: TimedSegment[][] = new Array(pieces.length);
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < pieces.length; i = next++) {
+      const p = pieces[i];
+      const part = input.pcm.subarray(Math.floor(p.start * rate), Math.min(input.pcm.length, Math.ceil(p.end * rate)));
+      const segs = await transcribeSegments({ business: input.business, projectId: input.projectId, userId: input.userId, wav: Buffer.from(encodeWav(part, rate)), seconds: part.length / rate, language: input.language, ...(input.brand ? { brand: input.brand } : {}) }, ask);
+      out[i] = segs.map((s) => ({ ...s, start: +(s.start + p.start).toFixed(3), end: +Math.min(p.end, s.end + p.start).toFixed(3) }));
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  return out.flat();
+}

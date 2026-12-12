@@ -27,7 +27,7 @@ export function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<
   });
 }
 
-type FetchLike = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ status: number; headers: { get(name: string): string | null }; blob(): Promise<Blob> }>;
+type FetchLike = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ status: number; headers: { get(name: string): string | null }; blob(): Promise<Blob>; text?(): Promise<string> }>;
 
 /** Subscribes `cb` to «the page is back» (visible again after a sleep, the network is back); returns the unsubscribe. */
 export type WakeSource = (cb: () => void) => () => void;
@@ -46,7 +46,9 @@ export const browserWake: WakeSource = (cb) => {
  * The source file from the panel in 8 MB range requests (one long download of a big video was cut off now and then): each part has a time
  * limit and up to `attempts` tries with a short pause; a wake-up restarts a part that hangs. null = not available (no access, no range).
  */
-export async function fetchInParts(url: string, o: { signal?: AbortSignal; fetchImpl?: FetchLike; wake?: WakeSource; partBytes?: number; partTimeoutMs?: number; attempts?: number; pauseMs?: number } = {}): Promise<Blob | null> {
+export async function fetchInParts(url: string, o: { signal?: AbortSignal; fetchImpl?: FetchLike; wake?: WakeSource; partBytes?: number; partTimeoutMs?: number; attempts?: number; pauseMs?: number;
+  /** the server says the file is gone (410, owner 12.12: a lost pool original) — its human text, then null */
+  onGone?: (message: string) => void } = {}): Promise<Blob | null> {
   const doFetch = o.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   const part = o.partBytes ?? SOURCE_LOAD.partBytes;
   const parts: Blob[] = [];
@@ -67,6 +69,12 @@ export async function fetchInParts(url: string, o: { signal?: AbortSignal; fetch
         try {
           const r = await doFetch(url, { headers: { range: `bytes=${start}-${start + part - 1}` }, signal: ac.signal });
           if (r.status === 200) return await r.blob(); // the server ignored the range: the whole file came
+          if (r.status === 410) {
+            let msg = "";
+            try { msg = (JSON.parse((await r.text?.()) ?? "{}") as { error?: string }).error ?? ""; } catch { /* no body */ }
+            o.onGone?.(msg);
+            return null;
+          }
           if (r.status !== 206) return null;
           const total = Number(/\/(\d+)$/u.exec(r.headers.get("content-range") ?? "")?.[1]);
           if (Number.isFinite(total)) size = total;

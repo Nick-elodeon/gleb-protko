@@ -87,9 +87,12 @@ export async function findDuplicate(externalId: string, sha256?: string | null):
 export async function ingestMaterial(input: IngestMaterialInput): Promise<IngestMaterialResult> {
   const source = input.source ?? "telegram";
   const dupId = input.externalId ? await existingByExternal(input.externalId, input.sourceFileId) : null;
-  if (dupId) return { status: "duplicate", materialId: dupId, reason: "file_unique_id" };
+  // owner 12.12: «пришлите заново» must work — the same file sent again for a material whose original was lost is not thrown away as a
+  // duplicate: its bytes go back into that material's stored file (verified), the «lost» mark is cleared
+  const restore = async (materialId: string) => { await (await import("./originals")).restoreFromDuplicate(materialId, { path: input.filePath, sha256: input.sha256, size: input.size }).catch(() => false); };
+  if (dupId) { await restore(dupId); return { status: "duplicate", materialId: dupId, reason: "file_unique_id" }; }
   const shaDup = await existingBySha(input.sha256);
-  if (shaDup) return { status: "duplicate", materialId: shaDup, reason: "sha256" };
+  if (shaDup) { await restore(shaDup); return { status: "duplicate", materialId: shaDup, reason: "sha256" }; }
 
   const kind = kindFromMime(input.mime, input.name);
   // M1 review: the sender chose the MIME type and the name; the bytes decide before any decoder (sharp / heif / ffmpeg) runs.

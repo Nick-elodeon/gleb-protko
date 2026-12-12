@@ -85,7 +85,9 @@ export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser
     if (!row) {
       // Seen before: a finished one is a duplicate; a failed one gets one more try (a new file_id, the same file).
       const [ex] = await db().select().from(S).where(eq(S.externalId, externalId));
-      if (ex && (ex.state === "failed" || ex.state === "skipped")) {
+      // … and a finished one whose stored original was lost (owner 12.12, «пришлите заново») is fetched again: ingest puts the bytes back
+      const lost = !!ex?.materialId && (ex.state === "live" || ex.state === "duplicate") && await (await import("./originals")).needsRestore(ex.materialId).catch(() => false);
+      if (ex && (ex.state === "failed" || ex.state === "skipped" || lost)) {
         await db().update(S).set({ state: "queued", fileId: it.file.file_id, collectionId: coll.id, chatId, meta: meta as Record<string, unknown>, attempts: 0, skipReason: null }).where(eq(S.id, ex.id));
         ids.push({ id: ex.id, big: isBig(it.file.file_size) });
       } else dups++;

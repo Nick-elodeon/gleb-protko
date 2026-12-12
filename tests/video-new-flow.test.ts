@@ -35,7 +35,10 @@ describe("main video and b-roll", () => {
     expect(fileProblem({ name: "IMG_1.MOV", type: "", size: 1.5 * 1024 ** 3 })).toBeNull();
     expect(fileProblem({ name: "b.mp4", type: "video/mp4", size: 3 * 1024 ** 3 })?.code).toBe("too_big");
     expect(fitsEditor({ bytes: 200e6, duration: 170 })).toBe(true);
-    expect(fitsEditor({ bytes: 200e6, duration: 400 })).toBe(false);
+    // owner 12.12: an edited reel opens whole up to 10 min (4:19 was refused)
+    expect(fitsEditor({ bytes: 200e6, duration: 400 })).toBe(true);
+    expect(fitsEditor({ bytes: 200e6, duration: 601 })).toBe(false);
+    expect(fitsEditor({ bytes: 400e6, duration: 60 })).toBe(false);
   });
 });
 
@@ -95,7 +98,9 @@ describe("server build: the main video", () => {
   it("engines: Polar never gets the cloud (owner's flag off); HomeStory gets it only within the sound size the cloud takes", () => {
     expect(mainEngines({ business: "polar", seconds: 60, cloudProvider: "elevenlabs", gemini: true, whisper: true, cloudAllowed: false })).toEqual(["whisper"]);
     expect(mainEngines({ business: "homestory", seconds: 60, cloudProvider: null, gemini: true, whisper: true, cloudAllowed: true })).toEqual(["gemini", "whisper"]);
-    expect(mainEngines({ business: "homestory", seconds: 400, cloudProvider: null, gemini: true, whisper: true, cloudAllowed: true })).toEqual(["whisper"]);
+    // owner 12.12 (a whole 4:19 reel): Gemini takes a long recording in pieces; the one-shot cloud call only ≤ maxSpeechSeconds
+    expect(mainEngines({ business: "homestory", seconds: 400, cloudProvider: null, gemini: true, whisper: true, cloudAllowed: true })).toEqual(["gemini", "whisper"]);
+    expect(mainEngines({ business: "homestory", seconds: 400, cloudProvider: "elevenlabs", gemini: true, whisper: true, cloudAllowed: true })).toEqual(["gemini", "whisper"]);
   });
   it("stored words first (nothing runs); else the engines; nothing usable → [] and the build goes on by frames", async () => {
     const pcm = new Float32Array(16_000 * 4);

@@ -32,13 +32,13 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
   const id = uuidParam((await params).id);
-  // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ VIDEO_LIMITS.maxSpeechSeconds — never the video) → recognition by quality (cloud with word times
+  // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ VIDEO_LIMITS.maxServerSpeechSeconds — never the video) → recognition by quality (cloud with word times
   // where the brand allows it, whisper.cpp beam 5 on our server), each result guarded and checked for coverage; poll GET ?job=
   if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
     // `language` = the language SPOKEN in the video (recognition runs in it); optional `captionLanguage` = the captions' language (another
     // one: the server translates right after the recognition, same job); `fresh` = «Повторить» (the old words are not kept)
     const f = parseSpeechForm(await req.formData());
-    if (f.audio.size > 44 + VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
+    if (f.audio.size > 44 + VIDEO_LIMITS.maxServerSpeechSeconds * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
     return json(await startSpeechJob(s, id, Buffer.from(await f.audio.arrayBuffer()), f.language, { captionLanguage: f.captionLanguage, fresh: f.fresh, consent: f.consent }));
   }
   const b = await parseBody(req, Body);

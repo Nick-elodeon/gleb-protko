@@ -39,7 +39,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
     <div className="space-y-5">
       {businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages}
-          materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString(), speechWords: speech.get(m.assetId) }))}
+          materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString(), speechWords: speech.get(m.assetId), ...(m.lost ? { lost: true } : {}) }))}
           pre={{ assets: (sp.asset ?? "").split(",").filter(Boolean), biz: sp.biz, capLang: captionLangFromLink(sp), speechLang: speechLangFromLink(sp), brief: sp.brief, mode: sp.mode === "captions" || sp.mode === "montage" ? sp.mode : undefined }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>

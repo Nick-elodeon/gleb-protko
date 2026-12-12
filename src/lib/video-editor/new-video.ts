@@ -59,8 +59,8 @@ export function montageOrder(items: readonly NewItem[], main: string | null): Ne
   return m ? [m, ...items.filter((i) => i !== m)] : [...items];
 }
 
-/** Opens in the browser editor as is (the «Только титры» source and a single-file montage): within the editor's limits. */
-export const fitsEditor = (it: Pick<NewItem, "bytes" | "duration">) => it.bytes <= VIDEO_LIMITS.maxBytes && (it.duration ?? Infinity) <= VIDEO_LIMITS.maxTotalSeconds + 0.05;
+/** Opens in the browser editor as is (the «Только титры» source and a single-file montage): within the editor's limits (an edited reel up to 10 min). */
+export const fitsEditor = (it: Pick<NewItem, "bytes" | "duration">) => it.bytes <= VIDEO_LIMITS.maxBytes && (it.duration ?? Infinity) <= VIDEO_LIMITS.maxWholeSeconds + 0.05;
 
 /**
  * «Смонтировать» always runs on the server (lead 09.12, P0: nothing of the build may depend on an open, awake tab): device files go to

@@ -8,6 +8,7 @@
  *  3. the server job writes the words + captions into the project itself (a new version), so a closed tab still gets its captions;
  *     a running job is found by an editor opened later.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeWav } from "@/lib/montage/cloud-asr";
 import { montageSegmentsPrompt, parseSegments, transcribeSegments } from "@/lib/video-editor/montage-asr";
@@ -167,6 +168,8 @@ describe("the server job writes the captions into the project (DB)", () => {
   });
   async function project(business: "polar" | "homestory") {
     const { db, schema } = dbm;
+    // the stored file exists (a captions-only project checks it: a lost original is a 410, owner 12.12)
+    mkdirSync("/tmp/polar-test-storage/pool/x", { recursive: true }); writeFileSync("/tmp/polar-test-storage/pool/x/clip.mov", Buffer.alloc(1024, 1));
     const [a] = await db().insert(schema.assets).values({ kind: "video", storageKey: "pool/x/clip.mov", mime: "video/quicktime", originalName: "clip.mov", bytes: 20_000_000, durationSec: 20 } as never).returning();
     await db().insert(schema.materialItems).values({ kind: "video", assetId: a.id, business } as never);
     return (await svc.createCaptionsProjectFromAsset(owner, { business, assetId: a.id, language: "lv" })).id;

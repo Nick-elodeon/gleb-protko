@@ -35,6 +35,7 @@ import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
 import { brandFor, CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
+import { t } from "@/i18n";
 import { tightenByWords, remapTime, isBadWord, maskProfanity, bleepFilter, fitWordsToSound } from "./clean-speech";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { guardWords } from "@/lib/montage/asr-guard";
@@ -251,7 +252,45 @@ export type FromMaterialsResult = {
   /** b-roll inserts saved into the project (from the other videos) */
   inserts: number;
   keepWhole: boolean;
+  /** b-roll videos left out because their stored file is lost (one human line each; the summary carries them too) */
+  lost?: string[];
 };
+
+type PickedRow = { m: MaterialItem; a: typeof schema.assets.$inferSelect };
+
+/**
+ * Before any work (owner 12.12: a lost b-roll killed the whole build with «ffprobe exited 1: … No such file or directory»): every chosen
+ * video's file must be there — a ready montage proxy is enough (the build reads only it); a missing original is fetched again from
+ * Telegram (originals.ts) or marked lost. A lost MAIN video stops the build with a human 410; a lost b-roll is left out with a note.
+ * `recover`: false = no download (the route's quick answer: a recoverable file passes, the build fetches it).
+ */
+export async function checkPickedOriginals(picked: readonly PickedRow[], mainIndex: number | null, o: { recover: boolean; log?: (l: string) => void }): Promise<{ keep: PickedRow[]; lost: string[] }> {
+  const { checkOriginals, originalProblem } = await import("@/lib/pool/originals");
+  const lostIdx = new Set<number>();
+  for (const [i, r] of picked.entries()) {
+    if (await cachedProxy(r.a.id, r.a.bytes)) continue;
+    const state = o.recover ? (await checkOriginals([r.a], { log: o.log })).get(r.a.id) : await originalProblem(r.a);
+    if (state === "lost") lostIdx.add(i);
+  }
+  const nameOf = (r: PickedRow) => r.a.originalName ?? r.m.title ?? "video";
+  if (mainIndex !== null && lostIdx.has(mainIndex)) throw new HttpError(410, t("montage.lost.main", { name: nameOf(picked[mainIndex]) }));
+  const keep = picked.filter((_, i) => !lostIdx.has(i));
+  if (!keep.length) throw new HttpError(410, t("montage.lost.all"));
+  return { keep, lost: picked.filter((_, i) => lostIdx.has(i)).map((r) => t("montage.lost.broll", { name: nameOf(r) })) };
+}
+
+/** The route's answer before the job starts: a lost main video (nothing to fetch it from) is a 410 at once, never a job that dies. */
+export async function preflightMainOriginal(s: Session, input: Pick<FromMaterialsInput, "materialIds" | "mainId" | "keepWhole">): Promise<void> {
+  const ids = mainFirst([...new Set(input.materialIds)], input.mainId);
+  const hasMain = (input.mainId && ids[0] === input.mainId) || input.keepWhole === true;
+  const rows = await db().select({ m: schema.materialItems, a: schema.assets }).from(schema.materialItems)
+    .innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
+    .where(and(inArray(schema.materialItems.id, ids), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)));
+  const byId = new Map(rows.map((r) => [r.m.id, r]));
+  const picked = ids.map((id) => byId.get(id)).filter((r): r is PickedRow => !!r && (!r.m.business || s.businesses.includes(r.m.business)));
+  if (picked.length !== ids.length) return; // the build itself says which one is missing / not allowed
+  await checkPickedOriginals(picked, hasMain ? 0 : null, { recover: false });
+}
 
 /**
  * The speech of a rendered draft (16 kHz mono of `file`) through `recognise`; [] when the draft has no sound or no speech. Never throws:
@@ -688,12 +727,16 @@ export function wholeCut(main: number, durations: readonly number[], broll: read
   const segments: ClipSeg[] = [{ clip: main, start: 0, end: d }];
   for (const b of broll) if (b.clip === main) onDrop?.(b, "from the main video itself («не резать»: b-roll only from the other videos)");
   const candidates = broll.filter((b) => b.clip !== main);
-  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: placeCandidates(candidates, d, [], durations), candidates, faces: [] as Array<{ start: number; end: number }>, faceNotes: [] as string[] };
+  // the same protection as the cut (owner 12.12): an edited reel has a speaker too — its hook (first 2 s) and its call to action
+  // (last 2.5 s) stay clear of b-roll; the placement is the one placeBroll (openWindows) of the cut path, never a second logic
+  const prot = protectFaces([], d, { speaker: true, brollGiven: durations.length > 1 });
+  const faces = prot.ranges.map((r) => ({ start: r.start, end: r.end }));
+  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: placeCandidates(candidates, d, faces, durations), candidates, faces, faceNotes: prot.notes };
 }
 
 /** The line for the director on a «не резать» build. */
 export function keepWholeRule(clips: number): string {
-  return `ВИДЕО УЖЕ СМОНТИРОВАНО (клиент выбрал «не резать»): основное видео идёт целиком, как есть — segments верни одним куском от 0 до конца основного клипа, ничего не вырезай.${clips > 1 ? " Подсъёмы (broll) — только из других клипов, поверх речи, не в первые 2 с." : " Подсъёмы не нужны: broll верни пустым."} Нужны title, summary и genre.`;
+  return `ВИДЕО УЖЕ СМОНТИРОВАНО (клиент выбрал «не резать»): основное видео идёт целиком, как есть — segments верни одним куском от 0 до конца основного клипа, ничего не вырезай.${clips > 1 ? " Подсъёмы (broll) — только из других клипов, поверх речи, не в первые 2 с и не в последние 2,5 с (там лицо и призыв)." : " Подсъёмы не нужны: broll верни пустым."} Нужны title, summary и genre.`;
 }
 
 const SHEET = { cols: 4, rows: 2, w: 270, h: 480 } as const;
@@ -763,7 +806,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     .innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     .where(and(inArray(schema.materialItems.id, ids), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)));
   const byId = new Map(rows.map((r) => [r.m.id, r]));
-  const picked = ids.map((id) => byId.get(id));
+  let picked = ids.map((id) => byId.get(id));
   if (picked.some((r) => !r)) throw new HttpError(404, "Одно из видео не найдено или удалено.");
   // lead 09.12 («Romiešu žalūzijas montāža» under Polar): the reel belongs to the business of its videos, never to the screen's default;
   // only videos in «Общее» (no business) take the business the person picked
@@ -773,6 +816,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     assertCan(s, "content.write", { business: owner }, "Недостаточно прав для монтажа видео.");
     input = { ...input, business: owner };
   }
+  // «не резать»: the whole main video goes into the editor (owner 12.12: a 4:19 reel was refused and told to drop «не резать» — an edited
+  // video is never cut). Up to maxWholeSeconds (10 min); a longer one is told how to keep it whole, never to let the AI cut it.
+  if (keepWhole && (picked[0]?.a.durationSec ?? 0) > VIDEO_LIMITS.maxWholeSeconds + 0.05) throw new HttpError(413, t("montage.whole.tooLong", { name: picked[0]?.a.originalName ?? "video", min: VIDEO_LIMITS.maxWholeSeconds / 60 }));
   const describePeopleless = await describePeoplelessOn(input.business);
   // owner 10.12 (reverses the strict people gate of 09.12): the montage AI MAY see frames with people, of Polar and HomeStory alike — the
   // person who pressed «Смонтировать» stands in for «ai_allowed», as before 09.12. What is about the DATA never opens: health class,
@@ -794,8 +840,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     totalSec += sec; totalBytes += r.a.bytes ?? 0;
   }
   if (totalSec > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
-  // «не резать»: the whole main video goes into the editor — it must fit there (3 min)
-  if (keepWhole && (picked[0]?.a.durationSec ?? 0) > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `«${picked[0]?.a.originalName ?? "видео"}» длиннее ${VIDEO_LIMITS.maxTotalSeconds / 60} мин: целиком в редактор не войдёт. Снимите «не резать» — тогда ИИ выберет лучшие куски.`);
+  // every chosen file is there (or fetched again from Telegram) BEFORE anything is downloaded: a lost main video stops here with a human
+  // 410, a lost b-roll is left out with a note in the result (owner 12.12, never a raw «ffprobe … No such file»)
+  onStage("prepare");
+  const orig = await checkPickedOriginals(picked as PickedRow[], main, { recover: true, log });
+  const lostNotes = orig.lost;
+  if (lostNotes.length) { picked = orig.keep; log(`left out (file lost on the server): ${lostNotes.length}`); }
   await sweepStaleDirs().catch(() => undefined);
   // b-roll is downloaded one at a time and removed after use: the disk holds the main video + the largest b-roll + the output
   const biggest = Math.max(0, ...(picked as NonNullable<(typeof picked)[number]>[]).map((r) => r.a.bytes ?? 0));
@@ -1017,7 +1067,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // director / stray insert slid and shortened into a window (1.5–2.5 s), long windows split, free slots filled ≈ one per 4 s from the
     // b-roll videos (round-robin, never the same clip twice in a row). Nothing after this drops an insert.
     let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
-    const planSec = Math.min(cut.seconds, VIDEO_LIMITS.maxTotalSeconds);
+    const planSec = Math.min(cut.seconds, VIDEO_LIMITS.maxWholeSeconds);
     const durations = clips.map((c) => c.probe.duration);
     const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => x.clip !== main);
     const candClips = brollClips.length ? brollClips : [...new Set(cut.candidates.map((b) => b.clip))].map((i) => ({ clip: i, duration: durations[i], motion: clips[i]?.motion }));
@@ -1030,16 +1080,21 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     //    decoded (input seeking), one piece at a time
     const out = path.join(dir, "out.mp4");
     const renderT0 = Date.now();
-    onStage("render", `${segments.length} кусков`);
+    onStage("render", keepWhole ? t("montage.whole.renderNote", { done: 0, total: Math.round(tight) }) : `${segments.length} кусков`);
+    // the draft stays under maxBytes whatever its length (a whole 10-min reel at 10 Mbit/s would be 750 MB): its video bitrate is capped
+    const maxKbps = Math.max(1500, Math.min(10_000, Math.floor((VIDEO_LIMITS.maxBytes * 0.9 * 8) / Math.max(1, tight) / 1000) - 160));
+    // a whole video renders for minutes: the stage says how far it is (the percent on the start screen follows «n/m»)
+    let lastNote = 0;
+    const onTime = keepWhole ? (sec: number) => { if (Date.now() - lastNote > 2000) { lastNote = Date.now(); onStage("render", t("montage.whole.renderNote", { done: Math.min(Math.round(tight), Math.round(sec) + 1), total: Math.round(tight) })); } } : undefined;
     for (const crf of [23, 28]) {
       const src = clips[segments[0]?.clip ?? 0];
-      if (segments.every((sg) => sg.clip === segments[0].clip)) await renderCut(src.file, src.probe.hasAudio, segments, out, crf, src.big);
+      if (segments.every((sg) => sg.clip === segments[0].clip)) await renderCut(src.file, src.probe.hasAudio, segments, out, crf, src.big, { maxKbps, onTime });
       else {
         // several source clips (no main video): each piece from its own clip, joined without a second encode
         const parts: string[] = [];
         for (const [i, sg] of segments.entries()) {
           const part = path.join(dir, `p${i}.mp4`);
-          await renderCut(clips[sg.clip].file, clips[sg.clip].probe.hasAudio, [sg], part, crf, clips[sg.clip].big);
+          await renderCut(clips[sg.clip].file, clips[sg.clip].probe.hasAudio, [sg], part, crf, clips[sg.clip].big, { maxKbps });
           parts.push(part);
         }
         const list = path.join(dir, "list.txt");
@@ -1074,7 +1129,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     }
     const buf = await readFile(out);
-    if (buf.length > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Черновик вышел больше 300 МБ. Выберите меньше видео.");
+    if (buf.length > VIDEO_LIMITS.maxBytes) throw new HttpError(413, keepWhole ? t("montage.whole.tooBig", { mb: Math.round(VIDEO_LIMITS.maxBytes / 1024 ** 2) }) : "Черновик вышел больше 300 МБ. Выберите меньше видео.");
     const outProbe = await probe(out);
 
     // 5. the draft as a pool material of the business, the project with the words on the new timeline
@@ -1116,7 +1171,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
     const auto = defaults.defaultTrack ? null : await (await import("./openverse")).autoTrack(input.business, input.request, s.userId);
     const music = auto ? { music: { name: auto.name.slice(0, 200), trackId: auto.id, ...defaults.music } } : startMusic(defaults);
-    const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
+    const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxWholeSeconds).toFixed(3);
     const kept = words.filter((w) => w.end <= duration);
     // the speech language from the words themselves; the captions are put into the asked language right away
     const speechLanguage = detectLanguage(kept.map((w) => w.raw ?? w.text)) ?? input.language;
@@ -1144,6 +1199,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     let captionNote = speech === "failed" ? " Распознать речь не удалось — титров нет: откройте ролик и нажмите «Повторить» во вкладке «Титры»."
       : speech === "no_speech" ? " В ролике не нашлось речи — титры не из чего сделать." : "";
     captionNote += brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
+    for (const n of lostNotes) captionNote += ` ${n}`;
     // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
     if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
@@ -1154,6 +1210,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
       seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length, speech, inserts: savedInserts.length, keepWhole,
+      ...(lostNotes.length ? { lost: lostNotes } : {}),
     };
   } finally {
     if (needProxy.length) {
@@ -1229,6 +1286,8 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
   const rows = await db().select({
     id: schema.materialItems.id, business: schema.materialItems.business, title: schema.materialItems.title, createdAt: schema.materialItems.createdAt,
     assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass,
+    // the stored file is lost (owner 12.12): the picker shows it so and never adds it
+    lost: sql<boolean>`${schema.assets.originalMissingAt} is not null`,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     // montage results (drafts, b-roll cuts, remix renders, exports) are working files: never offered as original footage
     .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), libraryMaterial()))

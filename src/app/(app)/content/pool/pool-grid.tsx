@@ -66,7 +66,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
       router.push(captionsOnlyHref(j.url));
     } catch { setErr(t("content.poolGrid.titryFail")); setCapBusy(null); }
   }
-  const canCaption = (c: PoolCard) => canWrite && c.kind === "video" && !!c.assetId && !!c.business;
+  const canCaption = (c: PoolCard) => canWrite && c.kind === "video" && !!c.assetId && !!c.business && !c.lost;
 
   async function more() {
     if (!cursor) return;
@@ -118,6 +118,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
               </div>
               <div className="space-y-1 p-2">
                 <div className="text-micro text-muted">{KIND[c.kind as keyof typeof KIND]}{c.business ? ` · ${BIZ[c.business]}` : " · без бренда"}</div>
+                {c.lost && <div className="text-xs font-semibold text-bad-text" data-testid="pool-lost">{t("montage.lost.badge")}</div>}
                 {c.note && <div className="line-clamp-2 text-xs">{c.note}</div>}
               </div>
             </button>
@@ -141,7 +142,8 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
       {open && (
         <div role="dialog" aria-label="Материал" className="fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[380px] sm:rounded-2xl">
           <div className="mb-2 flex items-center justify-between"><div className="font-bold">{KIND[open.kind as keyof typeof KIND]}</div><button onClick={() => setOpen(null)} aria-label="Закрыть" className="px-2 text-lg">×</button></div>
-          {open.kind === "video" && open.assetId
+          {open.lost && <p className="mb-2 rounded-lg bg-bad/10 p-2 text-sm font-semibold text-bad-text" role="status" data-testid="pool-open-lost">{t("montage.lost.badge")}</p>}
+          {open.kind === "video" && open.assetId && !open.lost
             ? <video key={open.id} src={`/api/pool/${open.id}/original`} poster={open.thumb ? `/api/pool/${open.id}/thumb` : undefined} controls playsInline preload="metadata" className="mb-3 max-h-[60vh] w-full rounded-lg bg-ink" aria-label="Видео" />
             : open.thumb && <img src={`/api/pool/${open.id}/preview`} alt="" className="mb-3 max-h-64 w-full rounded-lg object-contain" />}
           <p className="mb-2 text-xs text-muted">{open.capturedAt ? `Снято ${fmtDate(open.capturedAt)} · ` : ""}Добавлено {fmtDate(open.createdAt)}</p>
@@ -157,10 +159,10 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                 <button aria-pressed={!open.business} onClick={() => { if (open.business) void patch(open.id, { business: null }); }} data-testid="pool-no-brand"
                   className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!open.business ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line"}`}>{t("montage.start.wp1.noBrand")}</button>
               </div>
-              {open.kind === "video" && open.assetId && (canCaption(open)
+              {open.kind === "video" && open.assetId && !open.lost && (canCaption(open)
                 ? <button type="button" className="btn-primary min-h-[48px] w-full text-base" disabled={!!capBusy} onClick={() => void captions(open)} data-testid="pool-open-captions">{capBusy === open.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titryBig")}</button>
                 : <p className="text-xs text-muted">{t("content.poolGrid.titryNoBrand")}</p>)}
-              {open.assetId && (open.kind === "photo" || open.kind === "video") && (
+              {open.assetId && !open.lost && (open.kind === "photo" || open.kind === "video") && (
                 <div className="grid grid-cols-2 gap-2">
                   {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}${open.business ? `&biz=${open.business}` : ""}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}
                 </div>

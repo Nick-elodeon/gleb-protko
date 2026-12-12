@@ -15,6 +15,7 @@ import type { MontageInsert, MusicSettings } from "../doc";
 import { insertAt } from "../timeline";
 import { insertUrl } from "./inserts";
 import { insertAlpha } from "../broll";
+import { VIDEO_LIMITS } from "../limits";
 
 export type ExportProgress = { progress: number; phase: "prepare" | "audio" | "video" | "finish"; etaSec?: number };
 export type ExportResult = {
@@ -62,7 +63,10 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
     const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target });
     const vcodec = await mb.getFirstEncodableVideoCodec(output.format.getSupportedVideoCodecs(), { width, height });
     if (!vcodec) throw new Error("NO_VIDEO_ENCODER");
-    const vsource = new mb.CanvasSource(canvas, { codec: vcodec, bitrate: mb.QUALITY_HIGH });
+    // a long reel (owner 12.12: an edited 4:19 video, up to 10 min) stays under the library's upload limit: the bitrate is capped by the
+    // length; a short one keeps the high quality as before
+    const cap = exportBitrateCap(expectedSeconds);
+    const vsource = new mb.CanvasSource(canvas, { codec: vcodec, bitrate: cap ?? mb.QUALITY_HIGH });
     output.addVideoTrack(vsource);
 
     let acodec: string | null = null;
@@ -141,6 +145,16 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
   } finally {
     input.dispose?.();
   }
+}
+
+/**
+ * The video bitrate of the export so the file stays under `maxExportBytes` (10 % spare, the sound's 192 kbit/s out): null = no cap
+ * needed (≤ ~3 min keep mediabunny's QUALITY_HIGH, ≈ 6 Mbit/s for 1080×1920). Pure.
+ */
+export function exportBitrateCap(seconds: number, maxBytes = VIDEO_LIMITS.maxExportBytes): number | null {
+  if (!(seconds > 0)) return null;
+  const bps = Math.floor((maxBytes * 0.9 * 8) / seconds) - 192_000;
+  return bps >= 6_000_000 ? null : Math.max(1_200_000, bps);
 }
 
 /** Export error → text for the person. */

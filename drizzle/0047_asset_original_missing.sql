@@ -1,0 +1,1 @@
+ALTER TABLE "assets" ADD COLUMN "original_missing_at" timestamp with time zone;

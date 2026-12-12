@@ -233,3 +233,23 @@ export async function verifyObject(key: string, expect: { bytes: number; sha256:
     return false;
   }
 }
+
+/**
+ * Is the object there (and not empty)? Local: a stat; S3: HEAD. A failure to ask (network, permissions) is `null` — «unknown», never
+ * «missing» (a file is marked lost only when the storage says so).
+ */
+export async function objectExists(key: string): Promise<boolean | null> {
+  const e = env();
+  try {
+    if (e.STORAGE_DRIVER === "local") {
+      const st = await stat(localPath(key));
+      return st.isFile() && st.size > 0;
+    }
+    const head = await client().send(new HeadObjectCommand({ Bucket: e.S3_BUCKET, Key: key }));
+    return (head.ContentLength ?? 0) > 0;
+  } catch (err) {
+    const code = (err as { code?: string; name?: string; $metadata?: { httpStatusCode?: number } });
+    if (code.code === "ENOENT" || code.name === "NotFound" || code.name === "NoSuchKey" || code.$metadata?.httpStatusCode === 404) return false;
+    return null;
+  }
+}

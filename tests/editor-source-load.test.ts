@@ -60,11 +60,15 @@ describe("исходник редактора: сервер сразу, лока
     wake();
     expect((await p)?.size).toBe(2);
   }, 20_000);
-  it("редактор: загрузка через loadSource, запоминание в браузере не ждётся, проба файла с таймаутом", () => {
+  it("редактор: локальная копия ≤2 с, сервер — потоком сразу, весь файл — в фоне; запоминание в браузере не ждётся", () => {
     const ed = readFileSync("src/app/(app)/content/video/[id]/editor.tsx", "utf8");
-    expect(ed).toMatch(/loadSource\(\{\s*local: \(\) => getFile\(sourceKey\(project\.id\)\),\s*server: sourceUrl \? \(signal\) => fetchInParts\(sourceUrl, \{ signal, wake: browserWake, onGone: \(m\) => \{ gone = m; \} \}\) : null/u);
+    expect(ed).toMatch(/withTimeout\(getFile\(sourceKey\(project\.id\)\)\.catch\(\(\) => null\), plan\.localWaitMs, null\)/u);
+    expect(ed).toMatch(/fetchInParts\(src, \{ signal: ac\.signal, wake: browserWake, persistent: true,/u);
+    // the player streams the server address as soon as its metadata is read
+    expect(ed).toMatch(/setStreamUrl\(src\); setFileState\("ready"\)/u);
+    expect(ed).toMatch(/const url = streamUrl \?\? fileUrl;/u);
     // a lost pool original (410) is said in words (owner 12.12), not a silent file picker
-    expect(ed).toMatch(/if \(!got\) \{ setFileState\("missing"\); if \(gone\) say\(gone, "bad"\); return; \}/u);
+    expect(ed).toMatch(/setFileState\("gone"\); setSourceError\(gone\); say\(gone, "bad"\)/u);
     expect(ed).not.toMatch(/await putFile\(sourceKey/u);
     expect(ed).toMatch(/void putFile\(sourceKey\(project\.id\), f\)/u);
     expect(ed).toMatch(/probeVideoFile\(f, AbortSignal\.timeout\(/u);

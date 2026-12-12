@@ -13,9 +13,9 @@ import { commit, commitSince, redo as histRedo, setLive, undo as histUndo, canRe
 import { bandFractions, clampMove, keepFonts, moveAnim } from "@/lib/video-editor/plaques";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { ACCEPTED_VIDEO_EXT, VIDEO_LIMITS } from "@/lib/video-editor/limits";
-import { decodeAudio, decodeVideoAudio, speechWave, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
+import { decodeAudio, decodeVideoAudio, speechWave, analyzeAudio, probeVideoFile, probeVideoUrl, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
-import { browserWake, fetchInParts, loadSource } from "@/lib/video-editor/client/source-load";
+import { browserWake, downloadPercent, fetchInParts, sourcePlan, sourceScreen, withTimeout, type DownloadProgress, type SourceFileState } from "@/lib/video-editor/client/source-load";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeWords, type AsrProgress } from "@/lib/video-editor/client/asr";
 import { cloudCaptionWords, refineCaptionWords, startEarlyTranscript, type CloudAsrConfig } from "@/lib/montage/cloud-asr";
@@ -118,8 +118,16 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   // ---- source file (stays in the browser)
   const [file, setFile] = useState<File | null>(null);
-  const [fileState, setFileState] = useState<"loading" | "missing" | "ready" | "mismatch">("loading");
-  const [url, setUrl] = useState<string | null>(null);
+  const [fileState, setFileState] = useState<SourceFileState>("loading");
+  /** the server copy streamed by the player (owner 12.12: it plays at once; the whole file comes in the background) */
+  const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
+  // once the player streams the server copy it stays on it: the background file never swaps the video under the person's hands
+  const url = streamUrl ?? fileUrl;
+  /** the background download of the server copy (null: none running) — «Загружаю видео с сервера · 45 %» */
+  const [download, setDownload] = useState<(DownloadProgress & { error?: string }) | null>(null);
+  const [sourceError, setSourceError] = useState("");
+  const [loadKey, setLoadKey] = useState(0);
   const [meta, setMeta] = useState<{ width: number; height: number } | null>(null);
   const [audio, setAudio] = useState<DecodedAudio | null>(null);
   const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
@@ -155,14 +163,36 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     });
   }, [canWrite, say]);
 
-  // ---- load the file from IndexedDB
+  // ---- load the file: the copy in this browser (a ≤2 s shortcut), else the server copy streamed at once + downloaded in the background
   const uploadedSrc = useRef(false);
+  const fileRef = useRef<File | null>(null);
+  fileRef.current = file;
+  /** the steps that need the whole file (sound, speech, frames, export) wait here while the server copy downloads */
+  const fileWaiters = useRef(new Set<(f: File | null) => void>());
+  const comingRef = useRef(false);
+  const settleWaiters = useCallback((f: File | null) => { const ws = [...fileWaiters.current]; fileWaiters.current.clear(); for (const w of ws) w(f); }, []);
+  const needFile = useCallback((signal?: AbortSignal): Promise<File | null> => {
+    if (fileRef.current) return Promise.resolve(fileRef.current);
+    if (!comingRef.current) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const w = (f: File | null) => { signal?.removeEventListener("abort", onAbort); resolve(f); };
+      const onAbort = () => { fileWaiters.current.delete(w); resolve(null); };
+      fileWaiters.current.add(w);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }, []);
+  useEffect(() => { if (file) settleWaiters(file); }, [file, settleWaiters]);
+  useEffect(() => () => settleWaiters(null), [settleWaiters]);
+  const bgLoad = useRef<AbortController | null>(null);
   const attach = useCallback(async (f: File, remember: boolean) => {
     try {
       // a probe that never answers (a tab woken from sleep) must not keep «Ищу видеофайл…» forever
       const m = await probeVideoFile(f, AbortSignal.timeout(20_000));
       if (Math.abs(m.duration - doc.duration) > Math.max(0.5, doc.duration * 0.02)) { setFileState("mismatch"); say(`Длительность файла ${m.duration.toFixed(1)} с, а в проекте ${doc.duration.toFixed(1)} с. Это другой ролик.`, "bad"); return; }
       if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 300 МБ.", "bad"); return; }
+      // a file the person picked replaces the server copy on this page: the stream and its background download stop
+      bgLoad.current?.abort(); bgLoad.current = null; comingRef.current = false;
+      setStreamUrl(null); setDownload(null); setSourceError("");
       // the copy in this browser is a shortcut for next time: never waited for (IndexedDB can hang after a sleep)
       if (remember) void putFile(sourceKey(project.id), f);
       setFile(f); setMeta({ width: m.width, height: m.height }); setFileState("ready");
@@ -178,33 +208,86 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           })
           .catch(() => say("Исходник не удалось сохранить на сервере: на других устройствах файл придётся выбрать заново.", "bad"));
       }
-    } catch (e) { setFileState("missing"); say(errorMessage(e), "bad"); }
+    } catch (e) { setFileState(sourceUrl ? "failed" : "missing"); if (sourceUrl) setSourceError(errorMessage(e)); say(errorMessage(e), "bad"); }
   }, [doc.duration, project.id, project.business, sourceUrl, canWrite, say]);
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
   useEffect(() => {
-    // owner 10.12: a server-built reel (`?source=`, the project's pool video) loads from the server AT ONCE; the copy in this browser only
-    // wins if it answers within ~2 s (lib/video-editor/client/source-load.ts) — a lookup hanging after a sleep never blocks the editor
+    // owner 12.12: a server-built reel (`?source=`, the project's pool video) PLAYS AT ONCE from the server address (range requests, the
+    // browser buffers as it goes) — never «Ищу видеофайл на этом компьютере…», never «Подключить файл». The copy in this browser wins only
+    // if it answers within ~2 s (lib/video-editor/client/source-load.ts). The whole file downloads in the background, resuming after a
+    // sleep or a network loss; the steps that need it wait for it (needFile) with «Загружаю видео с сервера · N %».
     const ac = new AbortController();
-    // a pool original lost on the server (410): its human text («файл потерян на сервере — пришлите его в бота заново»), not a silent picker
-    let gone = "";
-    void loadSource({
-      local: () => getFile(sourceKey(project.id)),
-      server: sourceUrl ? (signal) => fetchInParts(sourceUrl, { signal, wake: browserWake, onGone: (m) => { gone = m; } }) : null,
-      signal: ac.signal,
-    }).then((got) => {
+    const plan = sourcePlan(sourceUrl);
+    setSourceError("");
+    void (async () => {
+      const local = await withTimeout(getFile(sourceKey(project.id)).catch(() => null), plan.localWaitMs, null);
       if (ac.signal.aborted) return;
-      if (!got) { setFileState("missing"); if (gone) say(gone, "bad"); return; }
-      const f = got.blob instanceof File ? got.blob : new File([got.blob], "source.mp4", { type: got.blob.type || "video/mp4" });
-      void attach(f, got.from === "server");
-    });
-    return () => ac.abort();
-  }, [project.id, attach, sourceUrl, say]);
+      if (local) { void attachRef.current(local, false); return; }
+      if (!plan.stream) { setFileState("missing"); return; }
+      const src = plan.stream;
+      bgLoad.current = ac;
+      comingRef.current = true;
+      setDownload({ loaded: 0, total: null, retrying: false });
+      let gone = "", failed = 0, streamed = false;
+      // the player: the server address as soon as its metadata is read; a failed read is tried again (the download below may say 410)
+      void (async () => {
+        for (let round = 0; !ac.signal.aborted && !fileRef.current; round++) {
+          try {
+            // 30 s per read (AbortSignal.any is too new for Safari 16)
+            const one = new AbortController();
+            const stop = () => one.abort();
+            ac.signal.addEventListener("abort", stop, { once: true });
+            const t = setTimeout(stop, 30_000);
+            const m = await probeVideoUrl(src, one.signal).finally(() => { clearTimeout(t); ac.signal.removeEventListener("abort", stop); });
+            if (ac.signal.aborted || fileRef.current) return;
+            streamed = true;
+            setMeta({ width: m.width, height: m.height }); setStreamUrl(src); setFileState("ready");
+            return;
+          } catch {
+            if (ac.signal.aborted) return;
+            await new Promise((r) => setTimeout(r, Math.min(30_000, 2000 * 2 ** Math.min(round, 4))));
+          }
+        }
+      })();
+      const blob = await fetchInParts(src, { signal: ac.signal, wake: browserWake, persistent: true, onGone: (m) => { gone = m || tl("montage.ed.sourceGone"); }, onFail: (st) => { failed = st; }, onProgress: (p) => setDownload(p) });
+      if (ac.signal.aborted) return;
+      comingRef.current = false;
+      if (bgLoad.current === ac) bgLoad.current = null;
+      // a pool original lost on the server (410): its human text («файл потерян на сервере — пришлите его в бота заново»), not a picker
+      if (gone) { ac.abort(); setDownload(null); setStreamUrl(null); setFileState("gone"); setSourceError(gone); say(gone, "bad"); settleWaiters(null); return; }
+      if (!blob) {
+        const why = tl("montage.ed.sourceFailed", { status: failed || "?" });
+        setDownload((d) => ({ loaded: d?.loaded ?? 0, total: d?.total ?? null, retrying: false, error: why }));
+        setFileState((s) => (s === "ready" ? s : "failed")); setSourceError(why); settleWaiters(null);
+        return;
+      }
+      const f = new File([blob], project.sourceName || "source.mp4", { type: blob.type || "video/mp4" });
+      // the copy in this browser is the shortcut for next time (never waited for)
+      void putFile(sourceKey(project.id), f);
+      setFile(f); setDownload(null);
+      // the stream never opened (an old browser, the metadata read kept failing): the downloaded file opens the player
+      if (!streamed) void probeVideoFile(f, AbortSignal.timeout(20_000)).then((m) => { if (!ac.signal.aborted) { setMeta({ width: m.width, height: m.height }); setFileState("ready"); } }, (e) => { if (!ac.signal.aborted) { setFileState("failed"); setSourceError(errorMessage(e)); } });
+    })();
+    return () => { ac.abort(); comingRef.current = false; };
+  }, [project.id, project.sourceName, sourceUrl, say, settleWaiters, loadKey]);
 
+  /** the streamed player failed (network): the whole file, once downloaded, replaces the server address */
+  const streamBroken = useRef(false);
+  useEffect(() => { if (file && streamBroken.current) { streamBroken.current = false; setStreamUrl(null); } }, [file]);
   useEffect(() => {
     if (!file) return;
     const u = URL.createObjectURL(file);
-    setUrl(u);
-    return () => { URL.revokeObjectURL(u); setUrl(null); };
+    setFileUrl(u);
+    return () => { URL.revokeObjectURL(u); setFileUrl(null); };
   }, [file]);
+
+  /** what the frame shows without a player; «Подключить файл» only for a project with no server copy */
+  const screen = sourceScreen({ server: !!sourceUrl, state: fileState });
+  const dlPct = downloadPercent(download);
+  const sourceLine = !download ? "" : download.error ? download.error
+    : download.retrying ? tl("montage.ed.sourceRetrying", { pct: dlPct ?? 0 })
+    : dlPct === null ? tl("montage.ed.sourceOpening") : tl("montage.ed.sourceLoading", { pct: dlPct });
 
   // ---- audio: decode + analyse in the background (the player does not wait for it)
   useEffect(() => {
@@ -269,8 +352,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   /** The browser step (SA recognize): Whisper on this computer, the cloud text where the cloud gate allows it. Never throws. */
   const [speechLog, setSpeechLog] = useState<string[]>([]);
   const [speechHoles, setSpeechHoles] = useState<GuardSpan[]>([]);
-  const recogniseOnDevice = useCallback(async (lang: "lv" | "ru" | "en", ctl: AbortController, log?: (line: string) => void): Promise<DeviceResult> => {
-    if (!file) return { error: new Error("NO_FILE") };
+  const recogniseOnDevice = useCallback(async (file: File, lang: "lv" | "ru" | "en", ctl: AbortController, log?: (line: string) => void): Promise<DeviceResult> => {
     const config: CloudAsrConfig = { projectId: project.id, consent: false };
     const terms = Object.values(loadGlossary(project.business).terms ?? {}).map(String);
     const dur = doc.duration;
@@ -301,7 +383,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     } catch (e) {
       return { error: e, aborted: ctl.signal.aborted };
     }
-  }, [file, cloudOn, project.id, project.business, doc.duration, say]);
+  }, [cloudOn, project.id, project.business, doc.duration, say]);
   // the pool video behind this project (on our server): its stored words are used first, and the server recognises it when this browser cannot
   const serverAsset = serverSourceAsset(sourceUrl, proj.sourceAssetId);
   // lead 09.12: a project the server build made (or one whose server speech job runs) gets its words from our server only on the
@@ -336,9 +418,18 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
    * the server translates the captions right after the recognition (same job, the tab may be closed); the outcome says whether it did.
    */
   const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode; serverOnly?: boolean } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string }; built?: MontageDoc }> => {
-    if (!file || asrRun.current) return { kind: "stopped" };
+    if (asrRun.current) return { kind: "stopped" };
     const ctl = new AbortController();
     asrRun.current = ctl;
+    // the server copy may still be downloading (owner 12.12): the words wait for the whole file — «Жду видео с сервера…» with its percent
+    let file = fileRef.current;
+    if (!file) {
+      if (!comingRef.current) { asrRun.current = null; return { kind: "stopped" }; }
+      setAsr({ busy: true, progress: null, error: "", since: Date.now(), source: true });
+      file = await needFile(ctl.signal);
+      if (!file) { asrRun.current = null; setAsr({ busy: false, progress: null, error: "" }); return { kind: "stopped" }; }
+    }
+    const src: File = file;
     const captions = opts.captions && opts.captions !== lang ? opts.captions : undefined;
     let translation: { done: boolean; error?: string } | undefined;
     let built: MontageDoc | undefined;
@@ -351,7 +442,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     try {
       // the clip's sound, 16 kHz mono: the VAD here (the coverage check) and the WAV for our server (never the video)
       let wave: Float32Array | null = null;
-      try { wave = await speechWave(file); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
+      try { wave = await speechWave(src); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
       const regions = wave ? speechRegions(wave, 16_000) : undefined;
       const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxServerSpeechSeconds ? encodeWav(wave) : null;
       let job = "";
@@ -383,7 +474,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           }, signal: ctl.signal,
         }) : undefined,
         // server only: never this browser (its Whisper hung a background tab at 93 %)
-        device: opts.serverOnly ? undefined : () => recogniseOnDevice(lang, ctl, log),
+        device: opts.serverOnly ? undefined : () => recogniseOnDevice(src, lang, ctl, log),
         loopError: tl("montage.speech.loop"),
         deviceError: (e) => asrErrorMessage(e),
         serverError: (e) => tl("montage.speech.serverFailed", { why: errorMessage(e) }),
@@ -410,7 +501,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       else setAsr({ busy: false, progress: null, error: "" });
       return out.kind === "words" ? { ...out, ...(translation ? { translation } : {}), ...(built ? { built } : {}) } : out;
     } finally { asrRun.current = null; }
-  }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
+  }, [needFile, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
   /**
    * The automatic paths of a server-made project (serverOnly): «Жду распознавание на сервере…». A server job this editor already follows
@@ -970,7 +1061,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, buildSpeech: proj.buildSpeech, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, sourceLoading: download && !download.error ? sourceLine : "", needFile, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, buildSpeech: proj.buildSpeech, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
@@ -1101,7 +1192,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         </header>
 
         {(capOnly || wantDownload || langGate) && <CaptionsBar state={langGate ? "gate" : capOnly} asr={asr} translateFailed={!!translateError} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
-          ready={fileState === "ready"} onDownload={downloadCaptioned} onOpen={() => openTab("captions")}
+          ready={fileState === "ready"} source={download ? sourceLine : ""} onDownload={downloadCaptioned} onOpen={() => openTab("captions")}
           gate={{ pair: langPair, setPair: setLangPair, make: langGate ? confirmMontageLangs : () => void startCaptionsOnly(), fileLoading: fileState === "loading", montage: langGate }} />}
         {msg && <div className="ed-msg" data-tone={msg.tone} role={msg.tone === "bad" ? "alert" : "status"}>
           <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label={tl("montage.ed.close")} onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
@@ -1112,7 +1203,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             {fileState === "ready" ? (
               <>
                 <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
-                  onError={() => say(tl("montage.ed.cantPlay"), "bad")} />
+                  onError={() => {
+                    // the stream from the server broke (network): the downloaded file takes over as soon as it is here
+                    if (streamUrl) { streamBroken.current = true; if (fileRef.current) { setStreamUrl(null); return; } if (download) return; }
+                    say(tl("montage.ed.cantPlay"), "bad");
+                  }} />
                 <canvas ref={canvasRef} width={size.w} height={size.h} data-testid="video-canvas" role="img" aria-label={tl("montage.ed.canvasAria")}
                   style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} onDoubleClick={onCanvasDouble} />
                 {/* Claude animations: the sandbox exactly over the frame (same format) */}
@@ -1137,11 +1232,17 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 </div>
               </>
             ) : (
-              <div className="ed-nofile">
-                {fileState === "loading" ? <p className="text-sm" role="status">{tl("montage.ed.findingFile")}</p> : (
+              <div className="ed-nofile" data-testid="ed-nofile" data-screen={screen}>
+                {screen === "finding" ? <p className="text-sm" role="status">{tl("montage.ed.findingFile")}</p>
+                  // a server project: the server copy opens (never the local lookup text, never the file picker — owner 12.12)
+                  : screen === "opening" ? <p className="text-sm" role="status" data-testid="source-opening">{sourceLine || tl("montage.ed.sourceOpening")}</p>
+                  : screen === "gone" ? <><Icon name="reel" className="h-8 w-8 opacity-70" /><p className="max-w-[300px] text-sm" role="alert" data-testid="source-gone">{sourceError || tl("montage.ed.sourceGone")}</p></>
+                  : screen === "failed" ? <><Icon name="reel" className="h-8 w-8 opacity-70" /><p className="max-w-[300px] text-sm" role="alert">{sourceError || tl("montage.ed.sourceFailed", { status: "?" })}</p>
+                    <button type="button" className="btn-primary min-h-[44px]" onClick={() => { setFileState("loading"); setDownload(null); setLoadKey((k) => k + 1); }} data-testid="source-retry">{tl("montage.ed.sourceRetry")}</button></>
+                  : (
                   <>
                     <Icon name="reel" className="h-8 w-8 opacity-70" />
-                    <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? tl("montage.ed.wrongFile") : tl("montage.ed.noFile")} {project.sourceName && tl("montage.ed.pickSame", { name: project.sourceName })}</p>
+                    <p className="max-w-[260px] text-sm">{screen === "mismatch" ? tl("montage.ed.wrongFile") : tl("montage.ed.noFile")} {project.sourceName && tl("montage.ed.pickSame", { name: project.sourceName })}</p>
                     <label className="btn-primary min-h-[44px] cursor-pointer">{tl("montage.ed.attach")}
                       <input type="file" accept="video/*" hidden data-testid="reattach-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
                     </label>
@@ -1157,7 +1258,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
               onChange={(e) => seekOutput(Number(e.target.value))} aria-label={tl("montage.ed.position")} />
             <button type="button" className="btn-ghost" aria-pressed={tab === "text" && !paneSel} onClick={() => openTab("text")} data-testid="ed-transcript">{tl("montage.ed.transcript")}</button>
           </div>
-          {(audioState !== "idle" || asr.busy || asr.error || dropUp) && <div className="ed-notes">
+          {(audioState !== "idle" || asr.busy || asr.error || dropUp || (download && fileState === "ready")) && <div className="ed-notes">
+            {download && fileState === "ready" && <p role={download.error ? "alert" : "status"} className={download.error ? "bad" : undefined} data-testid="source-download">{sourceLine}
+              {download.error && <> <button type="button" className="btn-quiet !min-h-[28px] !px-2" onClick={() => { setDownload(null); setLoadKey((k) => k + 1); }} data-testid="source-download-retry">{tl("montage.ed.sourceRetry")}</button></>}</p>}
             {dropUp && <p role="status" data-testid="drop-progress">{dropUp.phase === "upload" ? tl("montage.editor.wp2.drop.uploading", { name: dropUp.name, pct: dropUp.pct }) : tl("montage.editor.wp2.drop.checking", { name: dropUp.name })}</p>}
             {audioState === "working" && <p>{tl("montage.ed.audioWorking")}</p>}{asr.busy && <p data-testid="asr-progress">{asrLabel(asr, mp.duration)}</p>}{asr.error && <p className="bad">{asr.error}</p>}{audioState === "none" && <p>{tl("montage.ed.noAudio")}</p>}
           </div>}
@@ -1257,6 +1360,8 @@ export type AsrState = {
   speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "fix" | "translate";
   /** the words come from our server only (a server-made project): «Жду распознавание на сервере…» */
   wait?: boolean;
+  /** the whole video is still downloading from the server (owner 12.12): «Жду видео с сервера…» */
+  source?: boolean;
 };
 
 const RECOGNISE: Record<CapLangCode, (pct: number) => string> = {
@@ -1268,7 +1373,8 @@ const TRANSLATE: Record<CapLangCode, () => string> = { ru: () => tl("montage.lan
  * «Распознаю русскую речь… N%» → «Выравниваю тайминги…» → «Перевожу титры на латышский…» (one percent across the model download, its loading and the recognition;
  * the server's run by its time). Without a known language: «Распознаю речь… N%».
  */
-export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase" | "wait">, durationSec: number): string {
+export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase" | "wait" | "source">, durationSec: number): string {
+  if (a.source) return tl("montage.ed.waitSource");
   if (a.phase === "translate" && a.captions) return TRANSLATE[a.captions]();
   if (a.phase === "align") return tl("montage.speech.align");
   if (a.phase === "fix") return tl("montage.speech.fix");
@@ -1348,9 +1454,11 @@ function saveBlobUrl(url: string, name: string) {
  * Captions mode (`?captions=1`, owner 08.12 «закинуть файл и нажать кнопку про титры»): one clear bar under the top bar —
  * «Делаю титры… N%» → «Титры готовы» + a big «Скачать видео с титрами» (one click: the reel renders here and downloads when ready).
  */
-export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen, translateFailed, gate }: {
-  state: "" | "gate" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase" | "wait">; duration: number; cards: number;
+export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, source, onDownload, onOpen, translateFailed, gate }: {
+  state: "" | "gate" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase" | "wait" | "source">; duration: number; cards: number;
   exportState: ExportState | null; want: boolean; ready: boolean; onDownload: () => void; onOpen: () => void;
+  /** the server copy still downloading: its line («Загружаю видео с сервера · 45 %») instead of «читаю видео» */
+  source?: string;
   /** the captions are recognised but not translated into «Язык титров»: never «Титры готовы» — the failure and where to retry */
   translateFailed?: boolean;
   /** «Только титры» opened without the two languages: the pair and one button, before anything runs */
@@ -1372,7 +1480,7 @@ export function CaptionsBar({ state, asr, duration, cards, exportState, want, re
   const rendering = !!exportState?.running || (want && !exportState?.url && !exportState?.error);
   if (state === "running" || asr.busy) return (
     <div className="ed-capbar" role="status" data-testid="captions-bar" data-state="running">
-      <span className="ed-capbar-spin animate-spin motion-reduce:animate-none" aria-hidden="true" /><b>{tl("montage.capBar.working")}</b><span>{asr.busy ? asrLabel(asr, duration) : tl("montage.capBar.waitFile")}</span>
+      <span className="ed-capbar-spin animate-spin motion-reduce:animate-none" aria-hidden="true" /><b>{tl("montage.capBar.working")}</b><span>{source && (!asr.busy || asr.source) ? source : asr.busy ? asrLabel(asr, duration) : tl("montage.capBar.waitFile")}</span>
     </div>
   );
   if (translateFailed && cards) return (

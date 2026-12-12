@@ -7,12 +7,21 @@ export type VideoMeta = { duration: number; width: number; height: number };
 
 /** Reads duration and size from the file's metadata. Rejects (readable text) for files the browser cannot play. */
 export function probeVideoFile(file: File, signal?: AbortSignal): Promise<VideoMeta> {
+  const url = URL.createObjectURL(file);
+  return probeVideoUrl(url, signal).finally(() => URL.revokeObjectURL(url));
+}
+
+/**
+ * Duration and frame size of a video at `url` — a blob URL or the server copy of a project (`/api/pool/<id>/original`, owner 12.12: the
+ * editor streams it at once instead of waiting for the whole file). Only the metadata is read (a few range requests).
+ */
+export function probeVideoUrl(url: string, signal?: AbortSignal): Promise<VideoMeta> {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
     const v = document.createElement("video");
     v.preload = "metadata"; v.muted = true; v.playsInline = true;
-    const done = () => { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); signal?.removeEventListener("abort", onAbort); };
+    const done = () => { v.removeAttribute("src"); v.load(); signal?.removeEventListener("abort", onAbort); };
     const onAbort = () => { done(); reject(new DOMException("Aborted", "AbortError")); };
+    if (signal?.aborted) { reject(new DOMException("Aborted", "AbortError")); return; }
     signal?.addEventListener("abort", onAbort, { once: true });
     v.onloadedmetadata = () => {
       const m = { duration: v.duration, width: v.videoWidth, height: v.videoHeight };

@@ -42,53 +42,127 @@ export const browserWake: WakeSource = (cb) => {
   return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", cb); window.removeEventListener("focus", cb); };
 };
 
+/** How far the background download of the server copy is: bytes so far, the size once known, and whether it waits for the network. */
+export type DownloadProgress = { loaded: number; total: number | null; retrying: boolean };
+
+/** Percent of the download (null while the size is unknown), never 100 before the last byte. */
+export function downloadPercent(p: Pick<DownloadProgress, "loaded" | "total"> | null | undefined): number | null {
+  if (!p || !p.total || p.total <= 0) return null;
+  return p.loaded >= p.total ? 100 : Math.min(99, Math.floor((p.loaded / p.total) * 100));
+}
+
+/** Status codes worth asking again (a server restart, a proxy hiccup, rate limits); anything else is an answer. */
+const retryable = (status: number) => status >= 500 || status === 408 || status === 429;
+
 /**
  * The source file from the panel in 8 MB range requests (one long download of a big video was cut off now and then): each part has a time
  * limit and up to `attempts` tries with a short pause; a wake-up restarts a part that hangs. null = not available (no access, no range).
+ * `persistent` (owner 12.12, the background download of a server project): the network failing is never the end — after `attempts`
+ * failed tries the download waits (a growing pause up to `maxWaitMs`, or the page waking up / the network coming back) and resumes at
+ * the same byte; the parts already here are kept. Only an answer of the server (410 gone, 403/404…) or `signal` stops it.
  */
 export async function fetchInParts(url: string, o: { signal?: AbortSignal; fetchImpl?: FetchLike; wake?: WakeSource; partBytes?: number; partTimeoutMs?: number; attempts?: number; pauseMs?: number;
   /** the server says the file is gone (410, owner 12.12: a lost pool original) — its human text, then null */
-  onGone?: (message: string) => void } = {}): Promise<Blob | null> {
+  onGone?: (message: string) => void;
+  /** after every part (and while waiting for the network: `retrying: true`) */
+  onProgress?: (p: DownloadProgress) => void;
+  /** the server answered with something that is not the file (403, 404, 416…): its status, then null */
+  onFail?: (status: number) => void;
+  persistent?: boolean;
+  /** the longest pause between rounds of a persistent download */
+  maxWaitMs?: number } = {}): Promise<Blob | null> {
   const doFetch = o.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   const part = o.partBytes ?? SOURCE_LOAD.partBytes;
   const parts: Blob[] = [];
-  let type = "video/mp4", size = Infinity;
+  let type = "video/mp4", size = Infinity, loaded = 0;
   let current: { ac: AbortController; since: number } | null = null;
-  const off = o.wake?.(() => { if (current && Date.now() - current.since >= SOURCE_LOAD.nudgeAfterMs) current.ac.abort(new Error("WAKE")); }) ?? (() => undefined);
+  let resting: (() => void) | null = null;
+  const off = o.wake?.(() => {
+    if (current && Date.now() - current.since >= SOURCE_LOAD.nudgeAfterMs) current.ac.abort(new Error("WAKE"));
+    resting?.();
+  }) ?? (() => undefined);
+  const progress = (retrying: boolean) => o.onProgress?.({ loaded, total: Number.isFinite(size) ? size : null, retrying });
+  /** a pause that ends early on a wake-up or the outer abort */
+  const rest = (ms: number) => new Promise<void>((done) => {
+    const finish = () => { clearTimeout(t); resting = null; o.signal?.removeEventListener("abort", finish); done(); };
+    const t = setTimeout(finish, ms);
+    resting = finish;
+    o.signal?.addEventListener("abort", finish, { once: true });
+  });
   try {
     for (let start = 0; start < size; start += part) {
       let ok = false;
-      for (let attempt = 0; attempt < (o.attempts ?? SOURCE_LOAD.attempts) && !ok; attempt++) {
+      for (let round = 0; !ok; round++) {
+        if (round) {
+          // persistent: the network is down / the laptop sleeps — wait, then the same part again (the parts so far are kept)
+          if (!o.persistent) return null;
+          progress(true);
+          await rest(Math.min(o.maxWaitMs ?? 30_000, (o.pauseMs ?? 500) * 4 * 2 ** Math.min(round, 6)));
+        }
+        for (let attempt = 0; attempt < (o.attempts ?? SOURCE_LOAD.attempts) && !ok; attempt++) {
+          if (o.signal?.aborted) return null;
+          if (attempt) await new Promise((r) => setTimeout(r, Math.min(4000, (o.pauseMs ?? 500) * attempt)));
+          const ac = new AbortController();
+          const onOuter = () => ac.abort(new Error("ABORTED"));
+          o.signal?.addEventListener("abort", onOuter, { once: true });
+          const timer = setTimeout(() => ac.abort(new Error("TIMEOUT")), o.partTimeoutMs ?? SOURCE_LOAD.partTimeoutMs);
+          current = { ac, since: Date.now() };
+          try {
+            const r = await doFetch(url, { headers: { range: `bytes=${start}-${start + part - 1}` }, signal: ac.signal });
+            if (r.status === 200) { // the server ignored the range: the whole file came
+              const whole = await r.blob();
+              loaded = whole.size; size = whole.size; progress(false);
+              return whole;
+            }
+            if (r.status === 410) {
+              let msg = "";
+              try { msg = (JSON.parse((await r.text?.()) ?? "{}") as { error?: string }).error ?? ""; } catch { /* no body */ }
+              o.onGone?.(msg);
+              return null;
+            }
+            if (retryable(r.status)) throw new Error(`HTTP ${r.status}`);
+            if (r.status !== 206) { o.onFail?.(r.status); return null; }
+            const total = Number(/\/(\d+)$/u.exec(r.headers.get("content-range") ?? "")?.[1]);
+            if (Number.isFinite(total)) size = total;
+            type = r.headers.get("content-type") ?? type;
+            const b = await r.blob();
+            parts.push(b); loaded += b.size;
+            ok = true;
+            progress(false);
+          } catch { /* timed out, woke up, network, a 5xx: this part again */ }
+          finally { clearTimeout(timer); o.signal?.removeEventListener("abort", onOuter); current = null; }
+        }
         if (o.signal?.aborted) return null;
-        if (attempt) await new Promise((r) => setTimeout(r, Math.min(4000, (o.pauseMs ?? 500) * attempt)));
-        const ac = new AbortController();
-        const onOuter = () => ac.abort(new Error("ABORTED"));
-        o.signal?.addEventListener("abort", onOuter, { once: true });
-        const timer = setTimeout(() => ac.abort(new Error("TIMEOUT")), o.partTimeoutMs ?? SOURCE_LOAD.partTimeoutMs);
-        current = { ac, since: Date.now() };
-        try {
-          const r = await doFetch(url, { headers: { range: `bytes=${start}-${start + part - 1}` }, signal: ac.signal });
-          if (r.status === 200) return await r.blob(); // the server ignored the range: the whole file came
-          if (r.status === 410) {
-            let msg = "";
-            try { msg = (JSON.parse((await r.text?.()) ?? "{}") as { error?: string }).error ?? ""; } catch { /* no body */ }
-            o.onGone?.(msg);
-            return null;
-          }
-          if (r.status !== 206) return null;
-          const total = Number(/\/(\d+)$/u.exec(r.headers.get("content-range") ?? "")?.[1]);
-          if (Number.isFinite(total)) size = total;
-          type = r.headers.get("content-type") ?? type;
-          parts.push(await r.blob());
-          ok = true;
-        } catch { /* timed out, woke up, network: this part again */ }
-        finally { clearTimeout(timer); o.signal?.removeEventListener("abort", onOuter); current = null; }
       }
-      if (!ok) return null;
       if (size === Infinity) break;
     }
     return new Blob(parts, { type });
   } finally { off(); }
+}
+
+/**
+ * How the editor gets the video of a project (owner 12.12: a server-built reel ended on «Подключить файл» after a slow 197 MB download).
+ * With a server copy (`?source=`, the project's pool video): the player streams the server address at once (range requests, the browser
+ * buffers as it plays), the whole file downloads in the background for the steps that need it (sound, speech, frames, export), and the
+ * copy in this browser is only a ≤2 s shortcut. «Подключить файл» exists only for a project with no server copy.
+ */
+export type SourcePlan = { stream: string | null; localWaitMs: number; mayPickFile: boolean };
+export function sourcePlan(sourceUrl: string | null | undefined): SourcePlan {
+  const stream = sourceUrl || null;
+  return { stream, localWaitMs: stream ? SOURCE_LOAD.localTimeoutMs : SOURCE_LOAD.localOnlyTimeoutMs, mayPickFile: !stream };
+}
+
+/** The editor's source states: `gone` = the server says the file is lost (410), `failed` = the server copy cannot be opened right now. */
+export type SourceFileState = "loading" | "missing" | "ready" | "mismatch" | "gone" | "failed";
+/** What the frame shows instead of the player. A server project never lands on the file picker (`pick`). */
+export type SourceScreen = "player" | "finding" | "opening" | "pick" | "mismatch" | "gone" | "failed";
+export function sourceScreen(s: { server: boolean; state: SourceFileState }): SourceScreen {
+  if (s.state === "ready") return "player";
+  if (s.state === "gone") return "gone";
+  if (s.server) return s.state === "failed" ? "failed" : s.state === "mismatch" ? "mismatch" : "opening";
+  if (s.state === "loading") return "finding";
+  if (s.state === "mismatch") return "mismatch";
+  return "pick";
 }
 
 /**

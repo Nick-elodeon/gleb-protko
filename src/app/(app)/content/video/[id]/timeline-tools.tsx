@@ -165,7 +165,7 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
   const redo = ed.canWrite && proj.words.length > 0 && <div className="ed-list-tools flex-col !items-start gap-2" data-testid="caption-langs">{langs}
     <p className={speechChanged ? "text-xs font-semibold text-warn-text" : "text-xs text-muted"} role={speechChanged ? "status" : undefined} data-testid="caption-langs-hint">
       {speechChanged ? tl("montage.editor.wp2.langs.speechChanged", { lang: ed.langPair.speech.toUpperCase() }) : tl("montage.editor.wp2.langs.switchHint")}</p>
-    <button type="button" className={speechChanged ? "btn-primary" : "btn-quiet"} disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>;
+    <button type="button" className={speechChanged ? "btn-primary" : "btn-quiet"} disabled={ed.asr.busy || (!ed.file && !ed.sourceLoading)} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>;
   if (!proj.cards.length) {
     return (
       <div className="ed-empty" data-testid="empty-captions">
@@ -174,7 +174,7 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
         {ed.canWrite && !proj.words.length && gateUp && <p data-testid="captions-gate-pointer">{tl("montage.editor.wp2.gate.pointer")}</p>}
         {ed.canWrite && !proj.words.length && !gateUp && langs}
         {ed.canWrite && !proj.words.length && !gateUp && <div className="ed-empty-actions">
-          <button type="button" className="btn-primary" disabled={ed.asr.busy || !ed.file} onClick={onMake} data-testid="make-captions">{tl("montage.list.make")}</button>
+          <button type="button" className="btn-primary" disabled={ed.asr.busy || (!ed.file && !ed.sourceLoading)} onClick={onMake} data-testid="make-captions">{tl("montage.list.make")}</button>
           <button type="button" className="btn-ghost" onClick={onAuto} data-testid="make-automontage">{tl("montage.ed.tab.ai")}</button>
         </div>}
       </div>

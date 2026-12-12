@@ -24,11 +24,15 @@ export type Ed = {
   brand: EditorProps["brand"];
   brandStyle: EditorProps["brandStyle"];
   file: File | null;
+  /** the whole server copy is still downloading (owner 12.12: the player streams it meanwhile): its line, «Загружаю видео с сервера · 45 %» */
+  sourceLoading: string;
+  /** the whole file once it is here — waits for the background download of the server copy; null = there is none (or it stopped) */
+  needFile: (signal?: AbortSignal) => Promise<File | null>;
   audio: DecodedAudio | null;
   analysis: AudioAnalysis | null;
   audioState: "idle" | "working" | "none";
   /** speech recognition in the browser (Whisper): state and start */
-  asr: { busy: boolean; progress: { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number } | null; error: string; step?: "stored" | "device" | "server"; since?: number; speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "fix" | "translate" };
+  asr: { busy: boolean; progress: { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number } | null; error: string; step?: "stored" | "device" | "server"; since?: number; speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "fix" | "translate"; source?: boolean };
   recognise: (lang: "lv" | "ru" | "en") => Promise<boolean>;
   /** «Сделать титры» in one click: the words come (stored on the server → this browser → our server) and become the brand captions */
   makeCaptions: () => void;

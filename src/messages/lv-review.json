@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5722,
-    "lvDraft": 5722,
+    "ru": 5731,
+    "lvDraft": 5731,
     "lvMissing": 0
   },
   "draft": {
@@ -3872,6 +3872,14 @@
     "montage.ed.savedOnLeave": "draft",
     "montage.ed.saving": "draft",
     "montage.ed.sections": "draft",
+    "montage.ed.sourceExportFailed": "draft",
+    "montage.ed.sourceFailed": "draft",
+    "montage.ed.sourceGone": "draft",
+    "montage.ed.sourceLoading": "draft",
+    "montage.ed.sourceOpening": "draft",
+    "montage.ed.sourceRetry": "draft",
+    "montage.ed.sourceRetrying": "draft",
+    "montage.ed.sourceWaitCancel": "draft",
     "montage.ed.startOver": "draft",
     "montage.ed.startOverTip": "draft",
     "montage.ed.tab.ai": "draft",
@@ -3891,6 +3899,7 @@
     "montage.ed.undoTip": "draft",
     "montage.ed.unsaved": "draft",
     "montage.ed.versions": "draft",
+    "montage.ed.waitSource": "draft",
     "montage.ed.wrongFile": "draft",
     "montage.editor.wp2.backLibrary": "draft",
     "montage.editor.wp2.backPool": "draft",

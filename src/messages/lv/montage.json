@@ -425,5 +425,14 @@
   "montage.lost.main": "«{name}»: galvenā video fails serverī ir pazaudēts — atsūtiet to botam vēlreiz un palaidiet montāžu no jauna. Nekas netika sākts.",
   "montage.lost.broll": "{name}: fails serverī ir pazaudēts — atsūtiet to botam vēlreiz. Papildkadrs izlaists.",
   "montage.lost.all": "Izvēlēto video faili serverī ir pazaudēti — atsūtiet tos botam vēlreiz.",
-  "montage.lost.badge": "Fails pazaudēts — atsūtiet vēlreiz"
+  "montage.lost.badge": "Fails pazaudēts — atsūtiet vēlreiz",
+  "montage.ed.sourceOpening": "Atveru video no servera…",
+  "montage.ed.sourceLoading": "Lejupielādēju video no servera · {pct} %",
+  "montage.ed.sourceRetrying": "Nav savienojuma ar serveri — video lejupielāde turpināsies pati ({pct} %)",
+  "montage.ed.sourceFailed": "Serveris neatdeva video (kods {status}). Mēģiniet vēlreiz.",
+  "montage.ed.sourceGone": "Video fails serverī ir pazudis — atsūtiet to botam vēlreiz.",
+  "montage.ed.sourceRetry": "Ielādēt vēlreiz",
+  "montage.ed.waitSource": "Gaidu video no servera…",
+  "montage.ed.sourceExportFailed": "Video no servera neielādējās, bet eksports notiek no tā. Nospiediet «Ielādēt vēlreiz» zem atskaņotāja.",
+  "montage.ed.sourceWaitCancel": "Atcelt"
 }

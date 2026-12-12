@@ -85,10 +85,24 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
     try { await api(`/api/posts/${postId}`, { method: "PATCH", body: { action: "unschedule" } }); setAsk(null); void run(true); }
     catch (e) { setErr(errorMessage(e)); } finally { setUnscheduling(false); }
   }
-  useEffect(() => { if (cancelSignal > 0) abort.current?.abort(); }, [cancelSignal]);
+  useEffect(() => { if (cancelSignal > 0) { abort.current?.abort(); setWaitFile(null); } }, [cancelSignal]);
+  /**
+   * The export asked while the server copy still downloads (owner 12.12: the player streams it, the render needs the whole file): it waits
+   * with «Загружаю видео с сервера · N %» and starts by itself once the file and its sound are here. A download that stopped says so.
+   */
+  const [waitFile, setWaitFile] = useState<{ toPost?: boolean } | null>(null);
+  const runLatest = useRef<(toPost?: boolean) => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    if (!waitFile) return;
+    if (ed.file && ed.audioState !== "working") { const w = waitFile; setWaitFile(null); void runLatest.current(w.toPost); }
+    else if (!ed.file && !ed.sourceLoading) { setWaitFile(null); setErr(t("montage.ed.sourceExportFailed")); }
+  }, [waitFile, ed.file, ed.audioState, ed.sourceLoading]);
   /** `toPost`: true = «Заменить в посте», false = only the project, undefined = the server decides (never a ready/approved/scheduled post) */
   async function run(toPost?: boolean) {
-    if (!ed.file) { setErr("Подключите видеофайл: экспорт идёт из него."); return; }
+    if (!ed.file) {
+      if (ed.sourceLoading) { setAsk(null); setErr(""); setWaitFile({ toPost }); return; }
+      setErr("Подключите видеофайл: экспорт идёт из него."); return;
+    }
     setAsk(null); setPostResult(null);
     // the render needs the GPU: a speech model kept loaded for the session is freed first (it waits for a recognition still running)
     void import("@/lib/video-editor/client/asr").then((m) => m.releaseAsrModel()).catch(() => undefined);
@@ -166,11 +180,12 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
     try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say(okText, "ok"); return true; } catch (e) { setLinkErr(errorMessage(e)); return false; } finally { setLinking(false); }
   }
 
-  runRef.current = () => (progress ? Promise.resolve() : run());
+  runRef.current = () => (progress || waitFile ? Promise.resolve() : run());
+  runLatest.current = run;
   const savedNow = serverExport.has && !!exp && serverExport.version === exp.version;
   useEffect(() => {
-    onStateRef.current?.({ running: !!progress, progress: progress?.progress ?? 0, url: exp?.url ?? null, seconds: exp?.seconds ?? null, bytes: exp?.blob.size ?? null, error: err, uploading, saved: savedNow });
-  }, [progress, exp, err, uploading, savedNow]);
+    onStateRef.current?.({ running: !!progress || !!waitFile, progress: progress?.progress ?? 0, url: exp?.url ?? null, seconds: exp?.seconds ?? null, bytes: exp?.blob.size ?? null, error: err, uploading, saved: savedNow });
+  }, [progress, waitFile, exp, err, uploading, savedNow]);
   const stale = serverExport.has && serverExport.version !== ed.savedVersion;
   return (
     <div className="space-y-4" data-testid="publish-panel">
@@ -179,7 +194,9 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
           {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? t("content.videoPublish.rolikUstarel") : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
         
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void request()} disabled={!!progress || !ed.file || !!ask} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : t("content.videoPublish.sobratVideo")}</button>
+          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void request()} disabled={!!progress || !!waitFile || (!ed.file && !ed.sourceLoading) || !!ask} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : t("content.videoPublish.sobratVideo")}</button>
+          {waitFile && <span className="text-sm text-muted" role="status" data-testid="export-wait-source">{ed.sourceLoading}</span>}
+          {waitFile && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setWaitFile(null)} data-testid="export-wait-cancel">{t("montage.ed.sourceWaitCancel")}</button>}
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
           {progress && <div className="min-w-[160px] flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)} aria-label="Ход экспорта">
             <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
@@ -199,7 +216,7 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
           </div>
         )}
         {err && <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-bad-text" data-testid="publish-error">{err}</p>
-          {!progress && ed.file && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void request()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
+          {!progress && !waitFile && (ed.file || ed.sourceLoading) && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void request()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
         {!exp && pack?.video && (
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="saved-export">
             <div className="text-sm"><b>Сохранённый ролик</b>{serverExport.version ? ` · версия v${serverExport.version}` : ""}{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</div>

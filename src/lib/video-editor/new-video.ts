@@ -96,11 +96,13 @@ export function fileProblem(f: { name: string; type?: string; size: number }): N
  * measured share of time: reading the files and frames, the speech of the main video, the AI choosing, cutting, saving.
  */
 const STAGE_RANGE: Record<string, [number, number]> = { prepare: [0, 15], speech: [15, 35], choose: [35, 65], render: [65, 92], save: [92, 99] };
-export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0): number {
+export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0, progress?: number | null): number {
   const [a, b] = STAGE_RANGE[stage] ?? [0, 99];
   const m = /(\d+)\s*\/\s*(\d+)/u.exec(note ?? "");
-  // «n/m» = the n-th of m is running now: (n-1)/m done; without it the time in the step slowly fills half of its range
-  const share = m && +m[2] > 0 ? Math.min(1, Math.max(0, (+m[1] - 1) / +m[2])) : Math.min(0.5, elapsedInStageSec / 120);
+  // the step's own progress (the main speech: whisper.cpp's percent, 12.12 — the bar sat at 25 % for 12 min) wins; «n/m» = the n-th of m
+  // is running now: (n-1)/m done; without either the time in the step slowly fills half of its range
+  const share = typeof progress === "number" && Number.isFinite(progress) ? Math.min(1, Math.max(0, progress))
+    : m && +m[2] > 0 ? Math.min(1, Math.max(0, (+m[1] - 1) / +m[2])) : Math.min(0.5, elapsedInStageSec / 120);
   return Math.round(a + (b - a) * share);
 }
 

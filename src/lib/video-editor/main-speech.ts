@@ -26,8 +26,17 @@ export type MainSpeechDeps = {
   whisper: () => Promise<boolean>;
   cloudProvider: () => Promise<string | null>;
   gemini: () => Promise<boolean>;
-  run: (e: SpeechEngine, i: { pcm: Float32Array; wav: Buffer; language: Lang; business: Business; materialId: string; userId: string | null; holes: readonly { start: number; end: number }[] | null; log: (l: string) => void }) => Promise<{ words: GWord[]; name: string }>;
+  run: (e: SpeechEngine, i: { pcm: Float32Array; wav: Buffer; language: Lang; business: Business; materialId: string; userId: string | null; holes: readonly { start: number; end: number }[] | null; log: (l: string) => void;
+    /** the pool asset: words the background queue stored meanwhile are taken instead of a run (checked again inside the whisper slot) */
+    assetId?: string | null;
+    /** 0..1 of this engine's run (whisper.cpp's own `-pp` progress) */
+    onProgress?: (p: number) => void;
+    /** aborted at the engine's time limit or when the build is stopped: whisper.cpp is killed, the slot freed */
+    signal?: AbortSignal }) => Promise<{ words: GWord[]; name: string }>;
 };
+
+/** Why the main speech came back empty: no engine, a time limit, or an engine error (the build says it in words, never retries a timeout). */
+export type MainSpeechFailure = "timeout" | "error" | "stopped";
 
 /** Which engines the server uses for the main video: the editor's plan; the cloud only within the sound size it takes. Pure. */
 export function mainEngines(i: { business: Business; seconds: number; cloudProvider: string | null; gemini: boolean; whisper: boolean; cloudAllowed?: boolean }): SpeechEngine[] {
@@ -40,7 +49,11 @@ export function mainEngines(i: { business: Business; seconds: number; cloudProvi
  * Words of the main clip (its 16 kHz mono sound). `language`: the «Язык видео» the person picked (never guessed from the post).
  * Returns [] when nothing could recognise it (the director then picks by frames, and says so) — never throws.
  */
-export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: string | null; materialId: string }, o: { business: Business; language: Lang | undefined; userId: string | null; onNote?: (n: string) => void; log?: (l: string) => void }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string }> {
+export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: string | null; materialId: string }, o: { business: Business; language: Lang | undefined; userId: string | null; onNote?: (n: string) => void; log?: (l: string) => void;
+  /** 0..1 of the whole recognition (the build's job status and the start screen's percent follow it) */
+  onProgress?: (p: number) => void;
+  /** the build was stopped (its hard ceiling): the running engine is killed */
+  signal?: AbortSignal }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string; failed?: MainSpeechFailure }> {
   const log = o.log ?? (() => undefined);
   const toWords = (ws: readonly GWord[]) => fitWordsToSound(ws.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
   if (c.assetId) {
@@ -54,26 +67,51 @@ export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: str
   const usable = lang ? engines : engines.filter((e) => e === "whisper");
   if (!usable.length) { log("main: no server engine"); return { words: [], via: "none" }; }
   const wav = Buffer.from(encodeWav(c.pcm, RATE));
+  let timedOut = false;
   try {
     o.onNote?.("основное видео");
+    const share = 1 / usable.length;
     const r = await recogniseByQuality({
       engines: usable, regions: speechRegions(c.pcm, RATE, 0, duration), duration, log,
-      run: (e, holes) => withTimeout(engineTimeoutMs(e, duration), deps.run(e, { pcm: c.pcm, wav, language: (lang ?? "auto") as Lang, business: o.business, materialId: c.materialId, userId: o.userId, holes, log })),
+      run: async (e, holes) => {
+        // the engine's own limit (scaled to the sound) or the build's stop: the run is KILLED, never left holding the one whisper slot
+        // (12.12: the timed-out run kept decoding while the build went on to a second, identical pass that waited behind it)
+        const ms = engineTimeoutMs(e, holes ? holes.reduce((n, h) => n + h.end - h.start, 0) + 2 : duration);
+        const k = usable.indexOf(e);
+        try {
+          return await withDeadline(ms, o.signal, (signal) => deps.run(e, { pcm: c.pcm, wav, language: (lang ?? "auto") as Lang, business: o.business, materialId: c.materialId, userId: o.userId, holes, log, assetId: c.assetId, signal,
+            onProgress: (p) => o.onProgress?.(Math.min(0.99, (Math.max(0, k) + Math.min(1, Math.max(0, p))) * share)) }));
+        } catch (err) {
+          if ((err as Error).message === "ENGINE_TIMEOUT") { timedOut = true; log(`${e}: stopped at its limit ${Math.round(ms / 1000)} s for ${duration.toFixed(0)} s of sound`); }
+          throw err;
+        }
+      },
     });
+    o.onProgress?.(1);
     if (r.silent || !r.words.length) return { words: [], via: "none" };
     // stored only what the background queue itself would store (whisper.cpp words): the queue skips it next time
-    if (c.assetId && lang && /^whisper/u.test(r.engine)) await deps.save(c.assetId, lang, r.words).catch(() => undefined);
-    return { words: toWords(r.words), via: "server", engine: r.engine };
+    if (c.assetId && lang && /^whisper/u.test(r.engine) && r.engine !== STORED_MEANWHILE) await deps.save(c.assetId, lang, r.words).catch(() => undefined);
+    return { words: toWords(r.words), via: r.engine === STORED_MEANWHILE ? "stored" : "server", engine: r.engine };
   } catch (e) {
     log(`main: server recognition failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`);
-    return { words: [], via: "none" };
+    return { words: [], via: "none", failed: o.signal?.aborted ? "stopped" : timedOut ? "timeout" : "error" };
   }
 }
 
-function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
+/** The engine name when the background queue stored this asset's words while the build waited for the whisper slot (no run at all). */
+export const STORED_MEANWHILE = "whisper.cpp (stored by the background queue)";
+
+/** Runs `fn` with a signal aborted after `ms` or when `outer` aborts; rejects with ENGINE_TIMEOUT / the outer reason at once. */
+export function withDeadline<T>(ms: number, outer: AbortSignal | undefined, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ac = new AbortController();
   return new Promise<T>((ok, fail) => {
-    const t = setTimeout(() => fail(new Error("ENGINE_TIMEOUT")), ms);
-    p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); fail(e); });
+    const stop = (why: Error) => { if (!ac.signal.aborted) ac.abort(why); fail(why); };
+    const t = setTimeout(() => stop(new Error("ENGINE_TIMEOUT")), ms);
+    const onOuter = () => stop(new Error("BUILD_STOPPED"));
+    if (outer?.aborted) { clearTimeout(t); fail(new Error("BUILD_STOPPED")); return; }
+    outer?.addEventListener("abort", onOuter, { once: true });
+    fn(ac.signal).then((v) => { clearTimeout(t); outer?.removeEventListener("abort", onOuter); ok(v); },
+      (e) => { clearTimeout(t); outer?.removeEventListener("abort", onOuter); fail((e as Error)?.message === "WHISPER_TIMEOUT" ? new Error("ENGINE_TIMEOUT") : e); });
   });
 }
 
@@ -114,15 +152,23 @@ export const serverSpeechDeps: MainSpeechDeps = {
     const t0 = Date.now();
     if (i.holes) {
       const words: GWord[] = [];
-      for (const w of holeWindows(i.holes, seconds)) {
+      const wins = holeWindows(i.holes, seconds);
+      for (const [n, w] of wins.entries()) {
         const part = i.pcm.subarray(Math.floor(w.start * RATE), Math.ceil(w.end * RATE));
-        const r = await withWhisperSlot("montage", (signal) => whisperWordsRaw(part, RATE, i.language, { timeoutMs: engineTimeoutMs(e, w.end - w.start), signal, log: i.log }), { onWait });
+        const r = await withWhisperSlot("montage", (signal) => whisperWordsRaw(part, RATE, i.language, { timeoutMs: engineTimeoutMs(e, w.end - w.start), signal, log: i.log, onProgress: (p) => i.onProgress?.((n + p) / wins.length) }), { onWait, signal: i.signal });
         words.push(...r.words.map((x) => ({ ...x, start: x.start + w.start, end: x.end + w.start })));
       }
       i.log(`whisper (holes): ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
       return { words, name: "whisper.cpp (holes)" };
     }
-    const r = await withWhisperSlot("montage", (signal) => whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds), signal, log: i.log }), { onWait });
+    // the background queue may have finished this very file while the build waited for the slot: its words, no second run
+    const stored = i.assetId && (i.language as string) !== "auto" ? serverSpeechDeps.stored : null;
+    const r = await withWhisperSlot("montage", async (signal) => {
+      const have = stored ? await stored(i.assetId!, i.language).catch(() => null) : null;
+      if (have?.length) return { words: have, meanwhile: true };
+      return { ...(await whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds), signal, log: i.log, onProgress: i.onProgress })), meanwhile: false };
+    }, { onWait, signal: i.signal });
+    if (r.meanwhile) { i.log(`whisper: words stored by the background queue meanwhile (${r.words.length}) — no run`); return { words: r.words, name: STORED_MEANWHILE }; }
     i.log(`whisper: ${seconds.toFixed(1)} s of sound → ${r.words.length} words, ${((Date.now() - t0) / 1000).toFixed(1)} s in all (slot wait included)`);
     return { words: r.words, name: "whisper.cpp" };
   },

@@ -5,7 +5,9 @@
  *   - words past the end of the audio are dropped, times are clamped inside it;
  *   - the same 1–4-word phrase said more than 3 times in a row is a loop: the first time stays, the rest is dropped;
  *   - 4+ words stacked on one moment (same start) or with zero length are dropped;
- *   - a compression ratio of the text that is too high (zlib-style, the production Whisper threshold 2.4) marks the whole result bad.
+ *   - a compression ratio that is too high (zlib-style, the production Whisper threshold 2.4) marks that stretch bad. It is measured per
+ *     30 s of speech, as Whisper measures it per decoding window (12.12: over a whole 4:19 reel the ratio of plain varied speech grows past
+ *     2.4 only because the text is long — the whole reel was flagged and decoded again with beam 5, the build sat at «speech» 12+ min).
  * Every dropped stretch is returned as a span «не распознано»; `significant` says the result should be recognised again (server,
  * beam search) before it is used. Also the transcription windows for the browser (speech stretches only — the VAD). Pure.
  */
@@ -17,7 +19,7 @@ export type GuardResult<W extends GWord> = {
   spans: GuardSpan[];
   dropped: number;
   total: number;
-  /** compression ratio of the text as heard (before the guard) */
+  /** compression ratio of the text as heard (before the guard): the highest of its 30 s windows */
   compression: number;
   /** a loop / stack / too-repetitive text took a real part of the result: recognise again before using it */
   significant: boolean;
@@ -25,6 +27,8 @@ export type GuardResult<W extends GWord> = {
 
 /** Whisper's production thresholds (openai/whisper transcribe.py): compression_ratio_threshold 2.4. */
 export const COMPRESSION_LIMIT = 2.4;
+/** Whisper's decoding window: the compression ratio is measured per window of this many seconds, never over a long text as a whole. */
+export const COMPRESSION_WINDOW_SEC = 30;
 const LOOP_MIN_REPEATS = 4; // «repeated more than 3 times in a row»
 const STACK_MIN = 4;
 
@@ -77,9 +81,27 @@ const mergeSpans = (spans: GuardSpan[]): GuardSpan[] => {
   return out.map((s) => ({ start: +s.start.toFixed(2), end: +s.end.toFixed(2) }));
 };
 
+/**
+ * The compression ratio per Whisper window (words grouped by their start into 30 s windows): the ratio of natural text grows with its
+ * length (varied prose: 1.5 at 60 words, 2.43 at 1000), so a long recording must never be judged as one text. The windows above the limit
+ * are returned as spans (first to last word). Pure.
+ */
+export function windowCompression(words: readonly GWord[], windowSec = COMPRESSION_WINDOW_SEC): { max: number; over: GuardSpan[] } {
+  const groups = new Map<number, GWord[]>();
+  for (const w of words) { const k = Math.max(0, Math.floor(w.start / windowSec)); const g = groups.get(k); if (g) g.push(w); else groups.set(k, [w]); }
+  let max = words.length ? 1 : 0;
+  const over: GuardSpan[] = [];
+  for (const g of groups.values()) {
+    const r = compressionRatio(g.map((w) => w.text).join(" "));
+    max = Math.max(max, r);
+    if (r > COMPRESSION_LIMIT) over.push({ start: g[0].start, end: Math.max(g[g.length - 1].end, g[g.length - 1].start + 0.1) });
+  }
+  return { max, over };
+}
+
 export function guardWords<W extends GWord>(input: readonly W[], opts: { duration?: number } = {}): GuardResult<W> {
   const total = input.length;
-  const compression = compressionRatio(input.map((w) => w.text).join(" "));
+  const compression = windowCompression(input).max;
   const dur = opts.duration && opts.duration > 0 ? opts.duration : Infinity;
   const spans: GuardSpan[] = [];
   const keep = new Array<boolean>(total).fill(true);
@@ -112,9 +134,14 @@ export function guardWords<W extends GWord>(input: readonly W[], opts: { duratio
   }
   const out = words.filter((_, i) => keep[i]) as W[];
   const dropped = total - out.length;
+  // what is left too repetitive after the loops and stacks are out (a loop the rules above did not catch): measured per window on the kept
+  // words, so a caught loop never flags the whole window around it; its words stay (nothing proves which are wrong), the window is the
+  // span to recognise again
+  const cw = windowCompression(out);
+  for (const o of cw.over) spans.push({ start: Math.max(0, Math.min(o.start, dur)), end: Math.max(0, Math.min(o.end, dur)) });
   const merged = mergeSpans(spans);
   const spanSec = merged.reduce((s, x) => s + (x.end - x.start), 0);
-  const significant = total > 0 && (dropped / total >= 0.2 || (Number.isFinite(dur) && spanSec >= 0.15 * dur) || compression > COMPRESSION_LIMIT);
+  const significant = total > 0 && (dropped / total >= 0.2 || (Number.isFinite(dur) && spanSec >= 0.15 * dur) || cw.over.length > 0);
   return { words: out, spans: merged, dropped, total, compression, significant };
 }
 

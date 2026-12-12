@@ -102,7 +102,7 @@ describe("engine order, speed and timeouts", () => {
     expect(whisperProgress("whisper_print_progress_callback: progress =  45%\n")).toBe(0.45);
     expect(whisperProgress("a progress = 5%\nb progress = 93%")).toBe(0.93);
     expect(whisperProgress("whisper_full: done")).toBeNull();
-    expect(engineTimeoutMs("whisper", 71)).toBe(355_000);
+    expect(engineTimeoutMs("whisper", 71)).toBe(237_500);
     expect(engineTimeoutMs("whisper", 10)).toBe(180_000);
     expect(engineTimeoutMs("gemini", 71)).toBeLessThanOrEqual(180_000);
   });

@@ -68,6 +68,15 @@ export const FROM_MATERIALS = {
   minSegment: 0.8,
 } as const;
 
+/**
+ * The hard ceiling of one build (owner 12.12: a 4:19 keep-whole build sat at «speech» 12+ min with nothing said): 20 min + 4× the sound
+ * whose speech is recognised (the main video; every clip without one), at most 90 min. Past it the job ends with a human error and the
+ * build stops at its next step (the running whisper.cpp is killed). Pure.
+ */
+export function buildCeilingMs(speechSec: number): number {
+  return Math.min(90 * 60_000, 20 * 60_000 + Math.max(0, speechSec) * 4_000);
+}
+
 export type Lang = "lv" | "ru" | "en";
 export type ClipSeg = { clip: number; start: number; end: number; why?: string;
   /** the speaker on screen matters here (the hook said to camera, the call to action, an interview): its first 1.2 s and last 0.8 s stay
@@ -789,11 +798,22 @@ ${ownerRulesBlock(MONTAGE_OWNER_RULES)}
 
 ${memoryCraft()}`;
 
-export async function buildFromMaterials(s: Session, input: FromMaterialsInput, onStageOuter: (st: Stage, note?: string) => void, journal = buildLogger()): Promise<FromMaterialsResult> {
+/** The build's control from its job: the stop signal (the ceiling) and the ceiling itself once the lengths are known. */
+export type BuildControl = { signal?: AbortSignal; ceiling?: (ms: number) => void };
+
+export async function buildFromMaterials(s: Session, input: FromMaterialsInput, onStageOuter: (st: Stage, note?: string, progress?: number) => void, journal = buildLogger(), ctl: BuildControl = {}): Promise<FromMaterialsResult> {
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   // the build's journal goes into the project (doc.buildLog) and the server log: the next failure is explainable (owner 10.12)
   const log = (line: string) => { journal.add(line); console.error(`[from-materials] ${line}`); };
-  const onStage = (st: Stage, note?: string) => { journal.add(`${st}${note ? ` · ${note}` : ""}`); onStageOuter(st, note); };
+  let stageNow: Stage | null = null;
+  const onStage = (st: Stage, note?: string, progress?: number) => {
+    // the job's ceiling passed: the build stops at its next step (never a new step started for a job the person was told has ended)
+    if (st !== stageNow && ctl.signal?.aborted) throw new HttpError(504, t("montage.build.stopped"));
+    // a progress tick is not a journal line (the journal keeps the steps)
+    if (progress === undefined || st !== stageNow) journal.add(`${st}${note ? ` · ${note}` : ""}`);
+    stageNow = st;
+    onStageOuter(st, note, progress);
+  };
   // the main video goes first (clip 0): the director and the code below know it by its index
   const ids = mainFirst([...new Set(input.materialIds)], input.mainId);
   const keepWhole = input.keepWhole === true;
@@ -840,6 +860,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     totalSec += sec; totalBytes += r.a.bytes ?? 0;
   }
   if (totalSec > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
+  ctl.ceiling?.(buildCeilingMs(main !== null ? (picked[0]?.a.durationSec ?? totalSec) : totalSec));
   // every chosen file is there (or fetched again from Telegram) BEFORE anything is downloaded: a lost main video stops here with a human
   // 410, a lost b-roll is left out with a note in the result (owner 12.12, never a raw «ffprobe … No such file»)
   onStage("prepare");
@@ -871,9 +892,18 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const perClip = Math.max(6, Math.min(FROM_MATERIALS.framesPerClip, Math.floor(FROM_MATERIALS.maxFrames / picked.length)));
     let speechRun: Promise<void> | null = null;
     let speechMissed = false;
+    /** why the main speech came back empty: a timeout / a stopped build is never tried again on the draft (the same sound) */
+    let speechFailed: string | undefined;
+    // the main speech's own progress (whisper.cpp's percent): the job status and the start screen follow it — never a frozen bar
+    let speechP = 0, speechTickAt = 0;
+    const speechNote = () => t("montage.build.speechNote", { pct: Math.round(speechP * 100) });
+    const onSpeechProgress = (p: number) => {
+      speechP = Math.max(speechP, Math.min(1, p));
+      if (stageNow === "speech" && Date.now() - speechTickAt >= 1000) { speechTickAt = Date.now(); onStage("speech", speechNote(), speechP); }
+    };
     const recogniseDraft = async (pcm16: Float32Array) => {
       const { recogniseMainOnServer } = await import("./main-speech");
-      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l) })).words;
+      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l), signal: ctl.signal })).words;
     };
     /** «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none */
     const mainSpeech = async (mc: Clip) => {
@@ -883,8 +913,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const audible = !!mc.pcm && speechLevel(mc.pcm).p95Db > SILENT_DB;
       if (!mc.words.length && mc.pcm && (mc.spans.length || audible)) {
         const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`) });
+        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`), onProgress: onSpeechProgress, signal: ctl.signal });
         mc.words = r.words;
+        speechFailed = r.failed;
         log(`main speech: ${r.words.length} words via ${r.via}${r.engine ? ` (${r.engine})` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         // never silent: the main video has speech but nothing recognised it
         if (!r.words.length && mc.voiced) speechMissed = true;
@@ -970,7 +1001,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
 
     // 2. speech: the main video's (already running, see above); without a main video every clip's, on the server's whisper.cpp
     if (speechRun) {
-      onStage("speech", "основное видео");
+      onStage("speech", speechNote(), speechP);
       await speechRun;
       if (speechMissed) onStage("speech", "речь не распозналась");
     } else if (main === null) await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`), (l) => log(`speech: ${l}`));
@@ -1108,7 +1139,10 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // the words of the draft: the main speech on the output timeline. Lead 09.12 (Polar, main + 5 b-roll): the main video's speech was not
     // recognised inside the build, the project was saved without words, and the editor then recognised the draft in the BROWSER (hung at
     // 93 % in a background tab). The build is finished only with its words: the draft's own sound (≤ 3 min) is recognised here, on the server.
-    if (!outWords.length && speechMissed) {
+    // «не резать»: the draft IS the main video — its sound was just recognised; a second identical pass only doubles the wait (12.12).
+    // A timed-out / stopped recognition is not run again on the same sound either.
+    if (!outWords.length && speechMissed && (keepWhole || speechFailed === "timeout" || speechFailed === "stopped")) log(`draft speech: not tried again (${keepWhole ? "keep-whole: the draft is the main video's sound" : `main speech ${speechFailed}`})`);
+    else if (!outWords.length && speechMissed) {
       onStage("speech", "титры ролика");
       const draft = await draftSpeech(out, (pcm16) => recogniseDraft(pcm16));
       log(`draft speech (second try on the rendered draft): ${draft.length} words`);
@@ -1224,7 +1258,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
 // ------------------------------------------------------------------ background job (one at a time on the server)
 
 export type FromMaterialsJob =
-  | { status: "running"; stage: Stage; note?: string; startedAt: number }
+  | { status: "running"; stage: Stage; note?: string; startedAt: number;
+    /** 0..1 inside the stage when the step reports it (the main speech: whisper.cpp's own percent) */ progress?: number }
   | { status: "done"; startedAt: number; result: FromMaterialsResult }
   | { status: "error"; startedAt: number; message: string };
 type Job = FromMaterialsJob & { userId: string; finishedAt?: number; sig?: string };
@@ -1247,12 +1282,29 @@ export function startFromMaterials(s: Session, input: FromMaterialsInput): strin
   const startedAt = Date.now();
   const sig = jobSig(input);
   jobs().set(id, { status: "running", stage: "prepare", startedAt, userId: s.userId, sig });
-  const onStage = (stage: Stage, note?: string) => { const j = jobs().get(id); if (j?.status === "running") jobs().set(id, { ...j, stage, note }); };
+  const onStage = (stage: Stage, note?: string, progress?: number) => {
+    const j = jobs().get(id);
+    if (j?.status === "running") jobs().set(id, { ...j, stage, note, progress: progress === undefined ? undefined : +Math.min(1, Math.max(0, progress)).toFixed(3) });
+  };
   const journal = buildLogger();
+  // the hard ceiling (owner 12.12: a build at «speech» for 12+ min, nothing said): the job ends with a human error, the build is told to stop
+  const ac = new AbortController();
+  let ceilingMs = buildCeilingMs(FROM_MATERIALS.maxClipSec);
+  const stop = () => {
+    if (jobs().get(id)?.status !== "running") return;
+    ac.abort(new Error("BUILD_CEILING"));
+    journal.add(`stopped: the build passed its ceiling ${Math.round(ceilingMs / 60_000)} min`);
+    console.error(`[from-materials] ${id}: stopped at the ceiling ${Math.round(ceilingMs / 60_000)} min`);
+    jobs().set(id, { status: "error", startedAt, message: t("montage.build.ceiling", { min: Math.round(ceilingMs / 60_000) }), userId: s.userId, finishedAt: Date.now(), sig });
+  };
+  let ceilingTimer = setTimeout(stop, ceilingMs);
+  const ceiling = (ms: number) => { ceilingMs = ms; clearTimeout(ceilingTimer); ceilingTimer = setTimeout(stop, Math.max(0, startedAt + ms - Date.now())); };
   // a person waits for the whole build: the background pool transcription stays out of the way (and off the 2 cores) until it ends
-  void whileInteractive(() => buildFromMaterials(s, input, onStage, journal)).then(
+  void whileInteractive(() => buildFromMaterials(s, input, onStage, journal, { signal: ac.signal, ceiling })).finally(() => clearTimeout(ceilingTimer)).then(
     (result) => { jobs().set(id, { status: "done", startedAt, result, userId: s.userId, finishedAt: Date.now(), sig }); },
     (e: unknown) => {
+      // stopped at the ceiling: the person already has the ceiling's message
+      if (ac.signal.aborted) { console.error(`[from-materials] journal of the stopped build:\n${journal.lines.join("\n")}`); return; }
       // the reason stays visible (one line): a bare «не получилось» hid an empty AI account for 20 minutes
       const message = e instanceof HttpError ? e.message
         : e instanceof AiUnavailable ? e.message

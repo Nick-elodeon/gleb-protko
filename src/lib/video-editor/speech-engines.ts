@@ -18,6 +18,7 @@ import { assertCan } from "@/lib/auth/can";
 import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { coverageHole, fillSpans, guardWords, speechCoverage, type GWord, type GuardSpan } from "@/lib/montage/asr-guard";
 import { estimateWordTimings, speechRegions } from "@/lib/montage/vad-timings";
+import { whisperTimeoutMs } from "./whisper-timeout";
 import { getProject } from "./service";
 import { z } from "zod";
 
@@ -231,8 +232,12 @@ export function wordsFromSegments(pcm: Float32Array, segments: readonly { start:
  */
 export const needsAlignment = (e: SpeechEngine): boolean => e === "gemini";
 
-/** A hard limit per engine (08.12: a job sat at «93%» for 6+ minutes): whisper.cpp greedy runs ~1× real time on 2 cores. */
-export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000)
+/**
+ * A hard limit per engine (08.12: a job sat at «93%» for 6+ minutes). whisper.cpp greedy runs ~1× real time on 2 cores (71 s in about a
+ * minute, model load included) and the beam retry of flagged stretches is capped at a fifth of the clip (whisper-local RETRY): a minute
+ * for the model and 2.5× the sound is plenty. 12.12: the old 5× gave a 4:19 reel 21.5 min before anyone said anything.
+ */
+export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? whisperTimeoutMs(seconds)
   // a long recording goes to Gemini in pieces of ≤ 170 s, two at a time
   : e === "gemini" ? 170_000 * Math.max(1, Math.ceil(seconds / 340)) : 170_000);
 
@@ -296,13 +301,17 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
     engines, regions, duration, log,
     // Gemini's own holes: asked again on just the hole audio first; the whole hole fill is capped (then «не распознано», never minutes)
     holeRetry: (e) => e === "gemini", holeBudgetMs: holeBudgetMs(duration),
-    run: async (e, holes, signal) => {
+    run: async (e, holes, outerSignal) => {
+      // the engine's limit KILLS its run (12.12: a timed-out whisper.cpp kept the one slot while the job had already said «timeout»)
+      const stopper = new AbortController();
+      outerSignal?.addEventListener("abort", () => stopper.abort(outerSignal.reason), { once: true });
+      const signal = stopper.signal;
       const k = engines.indexOf(e), share = 1 / engines.length;
       const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share) * span); };
       // engines that report no progress: their share fills by time towards 95 %
       const t0 = Date.now(), tick = e === "whisper" ? null : setInterval(() => at(Math.min(0.95, (Date.now() - t0) / (duration * 400 + 15_000))), 1000);
       try {
-        const heard = await withTimeout(engineTimeoutMs(e, duration), (async () => {
+        const heard = await withTimeout(engineTimeoutMs(e, duration), stopper, (async () => {
           if (e === "cloud") {
             const r = await transcribeTimedWords(wav, language, { business: project.business, userId: s.userId, seconds: duration });
             if (!r) throw new Error("cloud not allowed");
@@ -425,10 +434,10 @@ export async function fixPolarWords(words: readonly GWord[], o: { business: "pol
   }
 }
 
-/** Rejects with ENGINE_TIMEOUT after `ms` (the engine's own process is stopped by its timeout). */
-function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
+/** Rejects with ENGINE_TIMEOUT after `ms` and aborts `stop` (the run's whisper.cpp is killed, the slot freed). */
+function withTimeout<T>(ms: number, stop: AbortController, p: Promise<T>): Promise<T> {
   return new Promise<T>((ok, fail) => {
-    const t = setTimeout(() => fail(new Error("ENGINE_TIMEOUT")), ms);
+    const t = setTimeout(() => { stop.abort(new Error("ENGINE_TIMEOUT")); fail(new Error("ENGINE_TIMEOUT")); }, ms);
     p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); fail((e as Error).message === "WHISPER_TIMEOUT" ? new Error("ENGINE_TIMEOUT") : e); });
   });
 }

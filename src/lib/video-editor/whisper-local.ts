@@ -75,6 +75,8 @@ export function wordsFromWhisperJson(j: WhisperJson): { words: LocalWord[]; lang
   return { words, language: j.result?.language ?? null };
 }
 
+export { WHISPER_TIMEOUT, whisperTimeoutMs } from "./whisper-timeout";
+
 export type WhisperPriority = "montage" | "background";
 
 /** In this process: at most one whisper run at a time; montage requests are served before the background ones. */
@@ -253,7 +255,7 @@ export async function whisperWordsRaw(samples: Float32Array, rate: number, langu
     if (r.language === "lv" || r.language === "ru" || r.language === "en") lang = r.language; // the retry keeps the detected language
     const off = from / rate;
     return { ...r, words: r.words.map((w) => ({ ...w, start: +(w.start + off).toFixed(3), end: +(w.end + off).toFixed(3) })) };
-  }, samples.length / rate, Boolean(opts.beam));
+  }, samples.length / rate, Boolean(opts.beam), opts.log);
   // a stopped run is never a result (the loop guard's retries swallow their own errors)
   if (opts.signal?.aborted) throw opts.signal.reason instanceof WhisperAborted ? opts.signal.reason : new WhisperAborted("ABORTED");
   return r;
@@ -267,28 +269,49 @@ export const whisperTimesRaw = (samples: Float32Array, rate: number, language: "
   whisperDecode(samples, rate, language, false, opts.onProgress, opts.timeoutMs, model, opts.signal);
 
 /**
- * Decode (greedy) → loop guard → only the flagged stretches (±0.5 s) decoded again with beam search, their words put in place →
- * guarded again. A whole-clip flag (compression ratio, no spans) re-decodes the clip. Pure apart from `decode`.
+ * How much audio the beam-5 retry of flagged stretches may decode again (beam ≈ 3–5× slower than greedy on 2 cores): at most a fifth of the
+ * clip and never under 20 s, at most `RETRY_MAX_SPANS` stretches (each is one more model load). 12.12: a 4:19 reel re-decoded WHOLE with
+ * beam 5 after greedy — 4 min became 20+, the build sat at «speech». A clip is re-decoded whole only when it is short. Pure numbers.
  */
-export async function guardedDecode(decode: (beam: boolean, span?: GuardSpan) => Promise<{ words: LocalWord[]; language: string | null }>, duration: number, beam = false): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[]; retried?: GuardSpan[] }> {
+export const RETRY = { shareOfClip: 0.2, minSec: 20, maxSpans: 4, wholeClipMaxSec: 60 } as const;
+export const retryBudgetSec = (duration: number) => Math.max(RETRY.minSec, duration * RETRY.shareOfClip);
+
+/**
+ * Decode (greedy) → loop guard → only the flagged stretches (±0.5 s) decoded again with beam search, their words put in place →
+ * guarded again. A whole-clip flag (no spans) re-decodes a SHORT clip only (≤ RETRY.wholeClipMaxSec). The retries are bounded
+ * (`retryBudgetSec`, `RETRY.maxSpans`): the worst stretches first, the rest keep the greedy words (logged). Never a second full pass of
+ * a long clip. Pure apart from `decode`.
+ */
+export async function guardedDecode(decode: (beam: boolean, span?: GuardSpan) => Promise<{ words: LocalWord[]; language: string | null }>, duration: number, beam = false, log?: (line: string) => void): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[]; retried?: GuardSpan[] }> {
   const first = await decode(beam);
   const g = guardWords(first.words, { duration });
   if (!g.significant || beam) return { words: g.words, language: first.language, ...(g.spans.length ? { unrecognised: g.spans } : {}) };
   if (!g.spans.length) {
+    if (duration > RETRY.wholeClipMaxSec) { log?.(`loop guard: whole ${duration.toFixed(0)} s flagged — not decoded again (too long for beam 5), greedy words kept`); return { words: g.words, language: first.language }; }
     const again = await decode(true).catch(() => null);
     const g2 = again ? guardWords(again.words, { duration }) : null;
     const use = again && g2 && (!g2.significant || g2.dropped < g.dropped) ? g2 : g;
     return { words: use.words, language: first.language, retried: [{ start: 0, end: duration }], ...(use.spans.length ? { unrecognised: use.spans } : {}) };
   }
-  const spans = g.spans.map((s) => ({ start: Math.max(0, s.start - 0.5), end: Math.min(duration, s.end + 0.5) }));
+  const all = g.spans.map((s) => ({ start: Math.max(0, s.start - 0.5), end: Math.min(duration, s.end + 0.5) }));
+  // the longest stretches first (the most words at stake), within the budget; the rest keep the greedy words
+  let budget = retryBudgetSec(duration);
+  const spans: GuardSpan[] = [], skipped: GuardSpan[] = [];
+  for (const sp of [...all].sort((a, b) => (b.end - b.start) - (a.end - a.start))) {
+    const len = sp.end - sp.start;
+    if (spans.length < RETRY.maxSpans && len <= budget) { spans.push(sp); budget -= len; } else skipped.push(sp);
+  }
+  spans.sort((a, b) => a.start - b.start);
+  if (skipped.length) log?.(`loop guard: ${skipped.length} flagged stretch(es) (${skipped.reduce((n, s) => n + s.end - s.start, 0).toFixed(0)} s) over the beam budget ${retryBudgetSec(duration).toFixed(0)} s — greedy words kept there`);
   let words = g.words;
-  const left: GuardSpan[] = [];
+  const left: GuardSpan[] = [...skipped];
   for (const sp of spans) {
     const again = await decode(true, sp).catch(() => null);
     const g2 = again ? guardWords(again.words, { duration }) : null;
     if (g2 && g2.words.length && !g2.significant) words = fillSpans(words, [sp], g2.words);
     else left.push(sp);
   }
+  left.sort((a, b) => a.start - b.start);
   return { words, language: first.language, retried: spans, ...(left.length ? { unrecognised: left } : {}) };
 }
 

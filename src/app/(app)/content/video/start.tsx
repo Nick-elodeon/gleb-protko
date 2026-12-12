@@ -51,7 +51,7 @@ type Props = {
   /** files already read (a render test) */
   initial?: { files: File[]; metas: Array<{ duration: number }> };
 };
-type Job = { status: "running"; stage: string; note?: string; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number; speech?: "ok" | "no_speech" | "failed"; inserts?: number } } | { status: "error"; elapsedSec: number; message: string };
+type Job = { status: "running"; stage: string; note?: string; progress?: number; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number; speech?: "ok" | "no_speech" | "failed"; inserts?: number } } | { status: "error"; elapsedSec: number; message: string };
 /** a finished build that has something to say before the editor opens (no captions): the person reads it and opens the reel */
 type Done = { url: string; title: string; speech: "no_speech" | "failed"; inserts: number };
 /** what the screen shows while something runs: the step, its %, whether the tab may be closed */
@@ -291,7 +291,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           const inStage = (Date.now() - stageAt.current.at) / 1000;
           // a long step says how long it already runs (the speech of a 10-min main video on the server takes minutes)
           const mins = Math.floor(inStage / 60);
-          setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
+          setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage, st.progress), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
           return;
         }
         if (st.status === "done") {

@@ -33,10 +33,12 @@ vi.mock("@/lib/ai", async (orig) => ({
     return { text: JSON.stringify(ai.picks), costCents: 1, stopReason: "end_turn", aiRunId: "00000000-0000-4000-8000-00000000a001" };
   }),
 }));
-const speech = { words: [] as Array<{ id: number; text: string; start: number; end: number }>, levels: [] as number[], calls: 0 };
+const speech = { words: [] as Array<{ id: number; text: string; start: number; end: number }>, levels: [] as number[], calls: 0,
+  /** whisper.cpp's percent reported by the recogniser: [value, ms to wait before it] */ progress: [] as Array<[number, number]> };
 vi.mock("@/lib/video-editor/main-speech", () => ({
-  recogniseMainOnServer: vi.fn(async (c: { pcm: Float32Array }) => {
+  recogniseMainOnServer: vi.fn(async (c: { pcm: Float32Array }, o?: { onProgress?: (p: number) => void }) => {
     speech.calls++;
+    for (const [p, wait] of speech.progress) { await new Promise((ok) => setTimeout(ok, wait)); o?.onProgress?.(p); }
     // what the recogniser got: the level of the sound handed to whisper
     const size = 320; let best = -120;
     const dbs: number[] = [];
@@ -607,8 +609,25 @@ describe("сборка «не резать» и пустые титры (A)", ()
     const v = await docOf(r.projectId);
     expect((v.doc as { buildSpeech?: string }).buildSpeech).toBe("failed");
     expect(v.note).toMatch(/речь не распозналась/u);
-    // the main speech + the second try on the rendered draft
-    expect(speech.calls).toBe(2);
+    // «не резать»: the draft IS the main video's sound — no second identical pass on it (12.12: it doubled a 4:19 reel's wait)
+    expect(speech.calls).toBe(1);
+  }, 180_000);
+
+  it("12.12: the main speech's own percent reaches the job (stage «speech», progress and «N%» in the note) — never a frozen bar", async () => {
+    const m = await material(MAIN, "polar_reel.mp4");
+    speech.words = words(30);
+    // one value while the files are still prepared, then two more during the speech step (1 s apart: the job is updated at most once a second)
+    speech.progress = [[0.3, 0], [0.55, 1200], [0.8, 1200]];
+    ai.picks = picks([{ clip: 0, start: 0, end: 20, why: "", keepFace: false, fragment: false }], []);
+    const seen: Array<{ st: string; note?: string; p?: number }> = [];
+    try {
+      await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "tikai titri", aiConsent: true, keepWhole: true }, (st, note, p) => { seen.push({ st, note, p }); });
+    } finally { speech.progress = []; }
+    const sp = seen.filter((x) => x.st === "speech" && typeof x.p === "number");
+    expect(sp.length).toBeGreaterThanOrEqual(2);
+    expect(sp.map((x) => x.p)).toEqual([...sp.map((x) => x.p)].sort((a, b) => a! - b!));
+    expect(sp[sp.length - 1].p).toBe(0.8);
+    expect(sp[sp.length - 1].note).toMatch(/80%/u);
   }, 180_000);
 
   it("в видео тишина → «no_speech», распознавание не гоняется зря", async () => {

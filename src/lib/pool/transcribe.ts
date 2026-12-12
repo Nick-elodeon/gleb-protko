@@ -19,6 +19,7 @@ import { enqueue, Q } from "@/lib/queue";
 import { materialAudioMayGoToCloud, type AudioBusiness } from "@/lib/polar-audio";
 import { materialOfAsset } from "./gate";
 import { WhisperAborted, whisperAvailable, whisperWordsRaw, withWhisperSlot } from "@/lib/video-editor/whisper-local";
+import { whisperTimeoutMs } from "@/lib/video-editor/whisper-timeout";
 import { hasSpeech, saveSpeech, storedSpeech, type SpeechLang } from "@/lib/video-editor/speech-store";
 
 export type TranscribeOutcome = "skip" | "blocked" | "done" | "transcribed" | "none" | "silent";
@@ -69,7 +70,11 @@ export async function transcribeMaterialAudio(assetId: string): Promise<Transcri
       if (signal.aborted) throw signal.reason;
       const sound = await speechPcmFromFile(file, a.kind === "audio");
       if (!sound) return { kind: "silent" }; // no sound track (or nothing but a click)
-      return { kind: "words", words: (await whisperWordsRaw(sound, 16_000, language, { signal })).words };
+      // a long video (up to 10 min, an edited reel) gets a limit scaled to its length; the pass log goes to the worker log
+      const seconds = sound.length / 16_000, t0 = Date.now();
+      const r = await whisperWordsRaw(sound, 16_000, language, { signal, timeoutMs: whisperTimeoutMs(seconds), log: (l) => console.log(`[transcribe] ${a.id}: ${l}`) });
+      console.log(`[transcribe] ${a.id}: ${seconds.toFixed(0)} s of sound → ${r.words.length} words in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+      return { kind: "words", words: r.words };
     } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
   }, { preemptible });
   let r: R | null = null;

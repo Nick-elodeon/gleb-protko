@@ -18,7 +18,10 @@ export type OriginalState = "ok" | "recovered" | "lost" | "unknown";
 export type RecoverResult = { ok: true; via: string } | { ok: false; reason: string };
 
 type FetchFile = (fileId: string) => Promise<{ path: string; sha256: string; size: number; cleanup: () => Promise<void>; release: () => Promise<boolean> }>;
-export type OriginalsDeps = { fetchFile?: FetchFile; log?: (line: string) => void };
+export type OriginalsDeps = { fetchFile?: FetchFile; log?: (line: string) => void;
+  /** background callers only (the once-per-install check at worker start): waits while a person's build / captions job runs, before each
+   *  Telegram re-download (12.12: a 1.1 GB original fetched and hashed right after a deploy took the 2 cores from a waiting build) */
+  yieldTo?: () => Promise<void> };
 
 const A = () => schema.assets;
 
@@ -81,6 +84,7 @@ export async function checkOriginals(assets: readonly OriginalAsset[], o: { reco
     if (there === true) { if (a.originalMissingAt) await setMissing(a.id, false); out.set(a.id, "ok"); continue; }
     if (there === null) { out.set(a.id, "unknown"); continue; }
     if (o.recover !== false) {
+      await o.yieldTo?.().catch(() => undefined);
       const r = await recoverOriginal(a, o);
       if (r.ok) { out.set(a.id, "recovered"); continue; }
     }
@@ -132,9 +136,24 @@ export async function checkPoolOriginalsOnce(log: (line: string) => void = (l) =
   const t = schema.settings;
   const done = await db().insert(t).values({ key: ONCE_KEY, business: null, value: { at: new Date().toISOString() } }).onConflictDoNothing().returning({ id: t.id });
   if (!done.length) return 0;
-  const r = await checkPoolOriginals({ log });
+  const r = await checkPoolOriginals({ log, yieldTo: async () => { await yieldToInteractive({ log }); } });
   log(`checked ${r.checked}: ok ${r.ok}, recovered ${r.recovered}, lost ${r.lost.length}${r.lost.length ? ` (${r.lost.map((x) => x.name ?? x.id).join(", ")})` : ""}, unknown ${r.unknown}`);
   return r.lost.length;
+}
+
+/**
+ * Background work waits here while a person waits for the server (a montage build / captions job holds the whisper PRIORITY key, any
+ * process), polling every `pollMs`, at most `maxMs` in a row (never starved for ever). `busy` is injectable for the tests.
+ */
+export async function yieldToInteractive(o: { busy?: () => Promise<boolean>; pollMs?: number; maxMs?: number; log?: (line: string) => void } = {}): Promise<number> {
+  const busy = o.busy ?? (async () => (await import("@/lib/video-editor/proxy-prewarm")).interactiveBusy());
+  const t0 = Date.now(), max = o.maxMs ?? 10 * 60_000;
+  let said = false;
+  while (Date.now() - t0 < max && (await busy().catch(() => false))) {
+    if (!said) { said = true; o.log?.("a person's build is running — background recovery waits"); }
+    await new Promise((ok) => setTimeout(ok, o.pollMs ?? 3000));
+  }
+  return Date.now() - t0;
 }
 
 /** Does this material's stored file need its bytes again (marked lost, or not in the storage)? The intake then downloads a duplicate. */

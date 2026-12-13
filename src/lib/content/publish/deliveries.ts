@@ -530,7 +530,7 @@ export async function settlePostStatus(postId: string): Promise<Post["status"] |
     if (post.telegramChatId) {
       const tg = await import("@/lib/telegram");
       const link = patch.igPermalink ?? post.igPermalink;
-      await tg.sendText(post.telegramChatId, `✅ ${({ story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" })[post.format]} опубликован${link ? `: ${link}` : ""}`).catch(() => undefined);
+      await tg.sendText(post.telegramChatId, `✅ ${({ story: "Сторис", post: "Фото", carousel: "Карусель", reel: "Reels" })[post.format]} — вышло${link ? `: ${link}` : ""}`).catch(() => undefined);
     }
   }
   return status;

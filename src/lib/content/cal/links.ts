@@ -35,7 +35,8 @@ export function entryHref(entry: LinkEntry, options: EntryLinkOptions): string {
   return '/content/plan';
 }
 
-export const MAKE_AS = ['carousel', 'story', 'post', 'reel', 'threads'] as const;
+/** Round 3: the glossary order everywhere — «Reels · Карусель · Фото · Сторис» (then Threads). */
+export const MAKE_AS = ['reel', 'carousel', 'post', 'story', 'threads'] as const;
 export type MakeAs = (typeof MAKE_AS)[number];
 
 /** True when «Сделать как» applies: an ordinary plan idea that the person may create from (a Threads text and a post already are what they are). */

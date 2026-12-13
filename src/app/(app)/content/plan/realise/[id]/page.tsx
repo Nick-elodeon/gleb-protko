@@ -7,6 +7,7 @@ import { ideaBusinessChoices, chooseIdeaBusiness } from "@/lib/content/d/idea-bu
 import { BIZ_LABEL } from "@/components/ads/google/labels";
 import { ChooseBusiness } from "./choose-business";
 import { realiseView } from "./view";
+import { safeReturnTo } from "@/lib/ui/return-to";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
  * (fixed: never mixed), its language; only the videos / photos are left to pick, then one button. The state (in work / draft ready /
  * published) is the server's: a reload, another device or a closed tab never lose it.
  */
-export default async function RealisePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string }> }) {
+export default async function RealisePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ format?: string; returnTo?: string | string[]; from?: string | string[] }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const s = await requireSession("viewer");
@@ -31,5 +32,6 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
     if (choices.length === 1) idea = await chooseIdeaBusiness(s, idea.id, choices[0]!);
     else return <ChooseBusiness ideaId={idea.id} title={idea.title} choices={choices.map((b) => ({ id: b, name: BIZ_LABEL[b] }))} />;
   }
-  return realiseView(s, idea, sp.format, flags);
+  // round 3: «←» goes back where the person came from (the calendar with its week, or the plan) — `returnTo` (alias `from`)
+  return realiseView(s, idea, sp.format, flags, false, safeReturnTo(sp.returnTo ?? sp.from));
 }

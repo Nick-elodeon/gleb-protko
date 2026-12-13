@@ -32,6 +32,7 @@ import { QuickAdd } from './quick-add';
 import { ReadyToast } from './ready-toast';
 import { periodCounts } from './summary-line';
 import { freeSlotsOf } from '@/lib/content/cal/free-slots';
+import { withReturnTo } from '@/lib/ui/return-to';
 /** The posting slots of a brand are wall-clock times of the business (Riga), whatever zone the calendar shows. */
 const BUSINESS_ZONE = 'Europe/Riga';
 import { useCalendar } from './use-calendar';
@@ -171,8 +172,10 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const { hide: hidePreview } = preview;
   useEffect(() => { if (mover.dragging) hidePreview(); }, [mover.dragging, hidePreview]);
 
-  const hrefFor = useCallback((entry: CalendarEntry) => entryHref(entry, { canCreate: writable.has(entry.brand) }), [writable]);
-  const makeHref = useCallback((entry: CalendarEntry, format: MakeAs) => makeAsHref(entry, format, { canCreate: writable.has(entry.brand) }), [writable]);
+  // round 3: «Новый пост» and a post page opened from here come back to THIS calendar view (week, view, filters) — `returnTo`
+  const here = () => (typeof window === 'undefined' ? null : `${window.location.pathname}${window.location.search}`);
+  const hrefFor = useCallback((entry: CalendarEntry) => withReturnTo(entryHref(entry, { canCreate: writable.has(entry.brand) }), here()), [writable]);
+  const makeHref = useCallback((entry: CalendarEntry, format: MakeAs) => withReturnTo(makeAsHref(entry, format, { canCreate: writable.has(entry.brand) }), here()), [writable]);
   const canMake = useCallback((entry: CalendarEntry) => writable.has(entry.brand), [writable]);
   const planHref = useCallback((entry: CalendarEntry) => planLink(entry), []);
   const openDayView = useCallback((day: string) => { setPanel(null); setFocusState(day); calendar.setQuery({ view: 'day', date: day }); }, [calendar]);

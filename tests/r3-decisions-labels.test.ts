@@ -122,3 +122,21 @@ describe("one idea «⋯» for the plan window and the calendar", () => {
     expect(readFileSync("src/app/api/content/calendar/copy/route.ts", "utf8")).not.toMatch(/deleteIdea\(/);
   });
 });
+
+describe("«Новый пост» and the format names", () => {
+  it("Reels · Карусель · Фото · Сторис everywhere; the screen is titled «Новый пост»; «←» goes back where the person came from", async () => {
+    const { FORMAT_LABEL } = await import("@/lib/content/d/pure");
+    expect([FORMAT_LABEL.reel, FORMAT_LABEL.carousel, FORMAT_LABEL.post, FORMAT_LABEL.story]).toEqual(["Reels", "Карусель", "Фото", "Сторис"]);
+    const { calText } = await import("@/lib/content/cal/text");
+    expect(calText("ru", "cal.format.video" as never)).toBe("Reels");
+    const { MAKE_AS } = await import("@/lib/content/cal/links");
+    expect(MAKE_AS.slice(0, 4)).toEqual(["reel", "carousel", "post", "story"]);
+    expect(t("content.realise.format.post")).toBe("Фото");
+    expect(t("content.realise.pageTitle")).toBe("Новый пост");
+    const { withReturnTo, safeReturnTo } = await import("@/lib/ui/return-to");
+    expect(withReturnTo("/content/plan/realise/i-1?format=reel", "/content/calendar?view=week&date=2026-12-14")).toBe("/content/plan/realise/i-1?format=reel&returnTo=%2Fcontent%2Fcalendar%3Fview%3Dweek%26date%3D2026-12-14");
+    expect(safeReturnTo("/content/calendar?view=week")).toBe("/content/calendar?view=week");
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/app/(app)/content/plan/realise/[id]/page.tsx", "utf8")).toMatch(/safeReturnTo\(sp\.returnTo \?\? sp\.from\)/);
+  });
+});

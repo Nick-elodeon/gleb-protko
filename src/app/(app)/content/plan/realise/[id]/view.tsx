@@ -10,13 +10,14 @@ import { ideaLanguageOf } from "@/lib/content/d/plan-language";
 import { getBrand } from "@/lib/posts";
 import { businessPhotoRows, toMaterialPhoto } from "@/lib/pool/business-photos";
 import { QUICK_CAROUSEL_SOURCE } from "@/lib/content/carousel/quick-start";
+import { returnLabel } from "@/lib/ui/return-to";
 import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-screen";
 
 /**
  * The screen of one idea, loaded for the person (the idea's business is known). Shared with `/content/carousel/new`, which shows it for a
  * quick carousel that has no idea yet (`virtual`: nothing is read or written for the idea until «Сделать», redesign 13.12).
  */
-export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>, idea: Idea, wantFormat: string | undefined, flags: Record<string, boolean>, virtual = false) {
+export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>, idea: Idea, wantFormat: string | undefined, flags: Record<string, boolean>, virtual = false, returnTo: string | null = null) {
   const sp = { format: wantFormat };
   const business = idea.business as Business;
   const canWrite = can(s, "content.write", { business });
@@ -69,6 +70,7 @@ export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>,
       idea={ideaView(idea)} initialState={await realiseState(idea)} canWrite={canWrite} aiReady={await aiReady().catch(() => false)}
       format={format} ideaFormat={idea.format as RealiseFormat} language={own} requests={requests}
       speechLanguage={speechLanguage} quick={quick != null} quickNew={virtual ? { business, brief: quick ?? "" } : undefined}
+      back={returnTo ? { href: returnTo, label: returnLabel(returnTo) } : undefined}
       photos={photos} videos={videos} suggested={{ photos: quick != null ? [] : suggestedPhotos, videos: suggestedVideos }} videoOn={flags["content.video"] === true}
     />
   );

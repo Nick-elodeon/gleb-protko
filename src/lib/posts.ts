@@ -58,7 +58,7 @@ async function update(id: string, patch: Partial<Post>) {
   return p;
 }
 
-export const FORMAT_LABEL: Record<Post["format"], string> = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" };
+export const FORMAT_LABEL: Record<Post["format"], string> = { story: "Сторис", post: "Фото", carousel: "Карусель", reel: "Reels" };
 export const STATUS_LABEL: Record<Post["status"], string> = {
   draft: "Черновик", generating: "Готовлю пост", ready: "Готов", pending_approval: "Ждёт одобрения", approved: "Одобрен",
   scheduled: "Запланирован", publishing: "Публикуется", published: "Опубликован", failed: "Ошибка", rejected: "Отклонён",

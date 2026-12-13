@@ -40,6 +40,8 @@ type Props = {
   quick?: boolean;
   /** a quick carousel with no idea yet (`/content/carousel/new`): «Сделать» makes the idea (redesign 13.12) */
   quickNew?: { business: string; brief: string };
+  /** round 3: where «←» goes (the calendar or the plan the person came from); absent = the plan window of the idea */
+  back?: { href: string; label: string };
 };
 
 const FORMATS: RealiseFormat[] = ["reel", "carousel", "post", "story"];
@@ -56,7 +58,7 @@ const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t(
 /** every server stage has its own words (realise-pure: «plaques» said «Читаю видео…» at 78 %) */
 const stageText = (st: RealiseState): string => t(realiseStageKey(st));
 
-export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn, quick = false, quickNew }: Props) {
+export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn, quick = false, quickNew, back }: Props) {
   const router = useRouter();
   // the idea the screen works on: a quick carousel gets its id from «Сделать» (until then nothing exists on the server)
   const [ideaId, setIdeaId] = useState(idea.id);
@@ -182,12 +184,14 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
 
   return (
     <div className="space-y-4 pb-28" data-testid="realise">
-      <Link href={quick ? "/content/library" : `/content/plan?idea=${idea.id}`} className="inline-block text-sm font-bold text-primary" data-testid="realise-back">← {quick ? t("content.carBrief.back") : t("content.realise.back")}</Link>
+      <Link href={back?.href ?? (quick ? "/content/library" : `/content/plan?idea=${idea.id}`)} className="inline-block text-sm font-bold text-primary" data-testid="realise-back">← {back?.label ?? (quick ? t("content.carBrief.back") : t("content.realise.back"))}</Link>
+      {/* round 3: the screen says what it is — «Новый пост»; the idea is its subject below */}
+      {!quick && <h1 className="h1" data-testid="realise-page-title">{t("content.realise.pageTitle")}</h1>}
       <header className="card space-y-1.5 border-primary/40 bg-primary/5 p-4">
         <p className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-primary">
           <span>{quick ? t("content.carBrief.newCarousel") : t("content.realise.fromPlan")}</span><span>· {BIZ[idea.business ?? ""] ?? ""}</span>{!quick && <span>· {when}</span>}
         </p>
-        {!quick && <h1 className="h1 break-words" data-testid="realise-title">{idea.title}</h1>}
+        {!quick && <p className="break-words text-lg font-bold text-ink" data-testid="realise-title">{idea.title}</p>}
         {idea.hook && <p className="text-sm text-muted">{idea.hook}</p>}
       </header>
 

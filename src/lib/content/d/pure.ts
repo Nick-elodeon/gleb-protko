@@ -16,7 +16,7 @@ export const PILLARS: PillarKey[] = ["experience", "education", "community", "of
 export const PILLAR_LABEL: Record<PillarKey, string> = {
   experience: "Опыт", education: "Обучение", community: "Сообщество", offer: "Предложение", results: "Результаты", home_tubs: "Домашние купели",
 };
-export const FORMAT_LABEL: Record<Fmt, string> = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" };
+export const FORMAT_LABEL: Record<Fmt, string> = { story: "Сторис", post: "Фото", carousel: "Карусель", reel: "Reels" };
 export const IDEA_STATUS_LABEL: Record<string, string> = { new: "Идея", planned: "В плане", in_work: "В работе", done: "Готово", dropped: "Убрана" };
 export const IDEA_STATUSES = ["new", "planned", "in_work", "done", "dropped"] as const;
 

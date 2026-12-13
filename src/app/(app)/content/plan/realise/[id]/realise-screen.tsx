@@ -17,11 +17,12 @@ import { StatusPill } from "@/components/ui/status-pill";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { labelYmd } from "@/lib/content/d/pure";
 import { pickProblem, readRealiseDraft, realiseDraftKey, realiseStageKey, mayStart, type RealiseDraft, type RealiseFormat, type RealiseLang, type RealiseState } from "@/lib/content/d/realise-pure";
-import { flipRole, itemRole, pickMain, serverPercent, type ItemRole, type MaterialItem } from "@/lib/video-editor/new-video";
+import { clipRoles, mainOfRoles, serverPercent, tapClip } from "@/lib/video-editor/new-video";
+import { roughClipPick } from "@/lib/video-editor/intent";
 import type { ClipRole } from "@/lib/video-editor/listen";
 import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
 import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
-import { RoleChip, useListening } from "../../../video/clip-roles";
+import { ClipHint, ClipToggle, understoodText, useListening } from "../../../video/clip-roles";
 
 export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
 export type RealiseVideo = VideoMaterial;
@@ -48,7 +49,6 @@ function formatHint(f: RealiseFormat): string {
 const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t("content.realise.err.needVideo") : t("content.realise.err.needPhoto"));
 /** every server stage has its own words (realise-pure: «plaques» said «Читаю видео…» at 78 %) */
 const stageText = (st: RealiseState): string => t(realiseStageKey(st));
-const asItem = (v: RealiseVideo): MaterialItem => ({ key: v.id, kind: "material", materialId: v.id, assetId: v.assetId, name: v.name, bytes: v.bytes, duration: v.durationSec, business: v.business, ...(v.speechWords ? { speechWords: v.speechWords } : {}) });
 
 export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn }: Props) {
   const router = useRouter();
@@ -100,13 +100,15 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   //      over. The main video (first in the build) is derived, the same rule as «Новый ролик».
   const pickedItems = useMemo(() => picked.map((id) => videos.find((v) => v.id === id)).filter((v): v is RealiseVideo => !!v), [picked, videos]);
   const listening = useListening(idea.business ?? "", format === "reel" ? picked : [], speech, format === "reel" && picked.length > 1);
-  const roleOf = (id: string): ItemRole => itemRole(listening.heard[id] ?? null, mineRoles[id]);
-  const main = pickMain(pickedItems.map(asItem), (i) => roleOf(i.key));
-  const flip = (id: string) => {
-    const next = flipRole(roleOf(id));
-    const auto = itemRole(listening.heard[id] ?? null, null).role;
-    setMineRoles((m) => { const n = { ...m }; if (next === auto) delete n[id]; else n[id] = next; return n; });
-  };
+  // owner 13.12: one plain toggle per clip; the plan's first video is «Основное» at once, the text («за основу IMG_2454») sets them, a tap wins
+  const ids = pickedItems.map((v) => v.id);
+  const textPick = roughClipPick(request, pickedItems.map((v) => v.name));
+  const roles = clipRoles(ids, {
+    taps: mineRoles, named: { main: textPick.main.map((k) => ids[k]), broll: textPick.broll.map((k) => ids[k]) },
+    heard: (id) => { const h = listening.heard[id]; return h?.state === "speaking" ? "speaking" : h?.state === "broll" ? "broll" : null; },
+  });
+  const main = format === "reel" && ids.length ? mainOfRoles(ids, roles) : null;
+  const flip = (id: string) => setMineRoles(tapClip(roles, id));
   const toggleVideo = (m: VideoMaterial) => setPicked((xs) => (xs.includes(m.id) ? xs.filter((x) => x !== m.id) : xs.length >= 6 || m.lost ? xs : [...xs, m.id]));
   const togglePhoto = (id: string) => setPhotoPick((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : xs.length >= 10 ? xs : [...xs, id]));
 
@@ -138,7 +140,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
       const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
       const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
         id: idea.id, format, request, language,
-        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, roles: Object.fromEntries(Object.entries(mineRoles).filter(([k]) => picked.includes(k))) } : { assetIds: photoPick }),
+        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, roles: Object.fromEntries(ids.map((id) => [id, roles[id] ?? "broll"])) } : { assetIds: photoPick }),
       } });
       // the pair is remembered for this business, as «Новый ролик» does (its «Язык видео» opens with it next time)
       if (format === "reel" && idea.business) saveLangPair(idea.business, { speech, captions: language });
@@ -235,20 +237,20 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               {pickedItems.length > 0 ? (
                 <>
                 {pickedItems.length > 1 && <p className="text-xs text-muted" data-testid="realise-roles-hint">{t("montage.roles.hint")}</p>}
-                {listening.busy && <p className="text-xs font-semibold" role="status" data-testid="realise-listening">{t("montage.roles.listeningAll", { n: Math.min(listening.total, listening.done + 1), of: listening.total })}</p>}
                 <ul className="divide-y divide-line rounded-xl border border-line" aria-label={t("montage.roles.aria")}>
-                  {[...pickedItems].sort((a, b) => Number(b.id === main) - Number(a.id === main)).map((v) => (
-                    <li key={v.id} className="flex items-center gap-2 px-3 py-2" data-testid={v.id === main ? "realise-main" : roleOf(v.id).role === "speaking" ? "realise-talks" : "realise-broll"}>
+                  {pickedItems.map((v) => (
+                    <li key={v.id} className="flex items-center gap-2 px-3 py-2" data-testid={v.id === main ? "realise-main" : roles[v.id] === "speaking" ? "realise-talks" : "realise-broll"} data-role={roles[v.id]}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/api/pool/${v.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
-                      <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium" translate="no">{v.name}</span><span className="block text-xs text-muted">{durText(v.durationSec)}</span></span>
+                      <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium" translate="no">{v.name}</span><span className="block text-xs text-muted">{durText(v.durationSec)}</span>{pickedItems.length > 1 && <ClipHint heard={listening.heard[v.id] ?? null} role={roles[v.id] ?? "broll"} onMakeMain={() => flip(v.id)} />}</span>
                       {pickedItems.length > 1
-                        ? <RoleChip name={v.name} role={roleOf(v.id)} heard={listening.heard[v.id] ?? null} onFlip={() => flip(v.id)} testId={v.id === main ? "realise-main-role" : "realise-role"} />
+                        ? <ClipToggle name={v.name} role={roles[v.id] ?? "broll"} onlyMain={roles[v.id] === "speaking" && ids.filter((id) => roles[id] === "speaking").length === 1} onTap={() => flip(v.id)} testId={v.id === main ? "realise-main-role" : "realise-role"} />
                         : <span className="chip shrink-0 bg-ink text-white">{t("montage.start.wp1.main")}</span>}
                       <button type="button" className="btn-quiet min-h-[36px] shrink-0 !px-2" onClick={() => toggleVideo(v)} aria-label={t("montage.start.wp1.removeOne", { name: v.name })}><Icon name="x" className="h-4 w-4" /></button>
                     </li>
                   ))}
                 </ul>
+                {pickedItems.length > 1 && <p className="text-sm" role="status" data-testid="realise-understood">{understoodText(pickedItems.map((v) => ({ name: v.name, role: roles[v.id] ?? "broll" })), textPick.moments)}</p>}
                 </>
               ) : <p className="text-sm text-muted">{t("content.realise.pickVideos")}</p>}
               {suggested.videos.length > 0 && picked.length > 0 && picked.every((x) => suggested.videos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}

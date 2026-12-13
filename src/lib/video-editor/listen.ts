@@ -253,3 +253,13 @@ export async function listenMaterials(s: import("@/lib/auth").Session, business:
     && can(s, "pool.read", { type: "material", business: r.business, dataClass: r.dataClass } as never));
   return listenForScreen({ business, userId: s.userId, language, videos: videos.map((v) => ({ materialId: v.id, assetId: v.assetId, storageKey: v.storageKey, bytes: v.bytes, durationSec: v.durationSec })) });
 }
+
+/**
+ * Owner 13.12: «за основу возьми IMG_2454, выбери интересные моменты из 2450» must be executed — the director gets the person's file names
+ * next to its clip numbers and the binding roles (the person's toggles / the brief), with what was heard. Names and quotes are the person's
+ * data: the caller puts this inside an untrusted block. Pure.
+ */
+export function clipTable(rows: ReadonlyArray<{ name: string; role: ClipRole; quote?: string | null }>): string {
+  return rows.map((r, k) => `${r.name.replace(/\s+/gu, " ").slice(0, 80)} | clip=${k} (клип ${k + 1}) | ${r.role === "speaking" ? "ОСНОВА: речь" : "ПОДСЪЁМ: только картинка"}${r.quote ? ` | слышно: «${r.quote.slice(0, 60)}»` : ""}`).join("\n");
+}
+export const CLIP_TABLE_RULE = "Файлы владельца (имя файла | клип | роль | что слышно). Роли обязательны: речь и segments только из клипов «ОСНОВА», клипы «ПОДСЪЁМ» — только картинка в broll. Когда задача называет файл («за основу IMG_2454», «моменты из 2450»), это клип из этой таблицы.";

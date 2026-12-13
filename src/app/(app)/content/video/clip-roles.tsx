@@ -1,8 +1,8 @@
 "use client";
 /**
- * Owner 13.12: «это всё должно быть автоматизировано и само пониматься» — every picked video is listened to on the server and its label says
- * what it is: «говорят: «Kā tu?…»» (spoken pieces and captions come from it) or «без речи → подсъём» (only the picture). One tap turns it over
- * (говорят ↔ только картинка); no «Сделать основным». Used by «Новый ролик» (start.tsx) and «Реализовать» (realise-screen.tsx).
+ * Owner 13.12 (second pass): «вот это основное видео (речь), остальное — картинка» — each clip has ONE plain toggle «Основное · речь» /
+ * «Подсъём», decided at once (first clip / the preselected main = «Основное») and set by the brief («за основу IMG_2454»). Listening is only a
+ * quiet hint under the name. Used by «Новый ролик» (start.tsx) and «Реализовать» (realise-screen.tsx).
  */
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
@@ -10,7 +10,7 @@ import { t } from "@/i18n";
 import { api } from "@/lib/api-client";
 import { listenOnce } from "./listen-poll";
 import type { ScreenHearing } from "@/lib/video-editor/listen";
-import type { ItemRole } from "@/lib/video-editor/new-video";
+import type { ClipRole } from "@/lib/video-editor/listen";
 
 type Lang = "lv" | "ru" | "en";
 export type Listening = { heard: Record<string, ScreenHearing>; done: number; total: number; busy: boolean };
@@ -47,34 +47,54 @@ export function useListening(business: string, materialIds: readonly string[], l
   }, [fresh, state, materialIds.length]);
 }
 
-/** The label of one clip (what the system decided, or the person's own pick). */
-export function roleText(r: ItemRole, heard: ScreenHearing | null | undefined, o: { device?: boolean } = {}): string {
-  // the same label in every mode (owner 13.12): whole or cut only changes whether pieces are cut, never where the speech comes from
-  if (r.mine) return r.role === "speaking" ? t("montage.roles.mineTalks") : t("montage.roles.mineBroll");
-  if (!heard) return o.device ? t("montage.roles.later") : t("montage.roles.listening");
-  if (heard.state === "listening") return t("montage.roles.listening");
-  if (heard.state === "later") return t("montage.roles.later");
-  if (heard.state === "speaking") return heard.quote ? t("montage.roles.talks", { quote: heard.quote }) : t("montage.roles.talksPlain");
-  switch (heard.reason) {
-    case "few_words": return t("montage.roles.brollFew");
-    case "noise": return t("montage.roles.brollNoise");
-    case "short": return t("montage.roles.brollShort");
-    case "no_audio": return t("montage.roles.brollNoSound");
-    default: return t("montage.roles.broll");
-  }
+/** The quiet hint under a clip's name: what was heard, or nothing (never «слушаю…»: nothing waits on listening). */
+export function hearingHint(heard: ScreenHearing | null | undefined): string {
+  if (!heard || heard.state === "listening" || heard.state === "later") return "";
+  if (heard.state === "speaking") return heard.quote ? t("montage.roles.heardSpeech", { quote: heard.quote }) : t("montage.roles.heardSpeechPlain");
+  return t("montage.roles.heardNone");
 }
 
-/** The tappable label (every mode): dark = talks, light = only the picture, dashed = not heard yet. */
-export function RoleChip({ name, role, heard, device, disabled, onFlip, testId }: {
-  name: string; role: ItemRole; heard?: ScreenHearing | null; device?: boolean; disabled?: boolean; onFlip: () => void; testId?: string;
+/**
+ * Owner 13.12: ONE plain toggle per clip — «Основное · речь» (filled) or «Подсъём» (outline); a tap turns it over, and that is what the
+ * build uses. The last «Основное» cannot be turned off (one clip always gives the speech).
+ */
+export function ClipToggle({ name, role, onlyMain, disabled, onTap, testId }: {
+  name: string; role: ClipRole; onlyMain?: boolean; disabled?: boolean; onTap: () => void; testId?: string;
 }) {
-  const text = roleText(role, heard, { device });
+  const main = role === "speaking";
+  const text = main ? t("montage.roles.main") : t("montage.roles.broll");
   return (
-    <button type="button" disabled={disabled} onClick={onFlip} aria-pressed={role.role === "speaking"} aria-label={t("montage.roles.tapAria", { name, what: text })}
-      data-testid={testId ?? "clip-role"} data-role={role.role ?? "unknown"} data-mine={role.mine ? "" : undefined}
-      className={clsx("chip min-h-[36px] max-w-[46%] shrink-0 truncate border px-2.5 text-xs font-semibold sm:max-w-[60%]",
-        role.role === "speaking" ? "border-ink bg-ink text-white" : role.role === "broll" ? "border-line bg-white text-muted" : "border-dashed border-line bg-white text-muted")}>
-      <span className="truncate">{text}</span>
+    <button type="button" disabled={disabled || (main && onlyMain)} onClick={onTap} aria-pressed={main} aria-label={t("montage.roles.tapAria", { name, what: text })}
+      data-testid={testId ?? "clip-role"} data-role={role}
+      className={clsx("chip min-h-[36px] shrink-0 border px-2.5 text-xs font-semibold disabled:opacity-100",
+        main ? "border-ink bg-ink text-white" : "border-line bg-white text-ink")}>
+      {text}
     </button>
   );
+}
+
+/** The hint line under a clip's name; a clip left as «Подсъём» that clearly talks offers «сделать основным?» (never switched by itself). */
+export function ClipHint({ heard, role, disabled, onMakeMain }: { heard?: ScreenHearing | null; role: ClipRole; disabled?: boolean; onMakeMain: () => void }) {
+  const hint = hearingHint(heard);
+  if (!hint) return null;
+  return (
+    <span className="block truncate text-xs text-muted" data-testid="clip-heard">
+      {hint}
+      {role === "broll" && heard?.state === "speaking" && (
+        <> · <button type="button" className="underline" disabled={disabled} onClick={onMakeMain} data-testid="clip-make-main">{t("montage.roles.makeMain")}</button></>
+      )}
+    </span>
+  );
+}
+
+/** «Понял так: основа — IMG_2454; картинка — IMG_2450, IMG_2460; моменты: …» — the plain result of the text and the toggles. Pure. */
+export function understoodText(clips: ReadonlyArray<{ name: string; role: ClipRole }>, moments?: string | null): string {
+  const base = (n: string) => n.replace(/\.[^.]+$/u, "");
+  const main = clips.filter((c) => c.role === "speaking").map((c) => base(c.name));
+  const pic = clips.filter((c) => c.role !== "speaking").map((c) => base(c.name));
+  return t("montage.roles.understood", {
+    main: main.join(", "),
+    broll: pic.length ? pic.join(", ") : t("montage.roles.understoodNone"),
+    moments: moments?.trim() ? t("montage.roles.understoodMoments", { moments: moments.trim() }) : "",
+  });
 }

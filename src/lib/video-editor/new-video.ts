@@ -84,6 +84,48 @@ export function rolesForBuild(items: readonly NewItem[], mine: Readonly<Record<s
   return out;
 }
 
+/**
+ * Owner 13.12: «вот это основное видео (речь), остальное — картинка» — ONE plain mark per clip, decided without waiting for listening.
+ * `taps`: the person's toggles (a full snapshot once anything was touched; the brief's mapping is written there «as if tapped»). Until a
+ * touch: the clips the text names (`named`), else the preselected main (`preferMain`) / the first clip = «Основное», the others «Подсъём»;
+ * listening may only flip these defaults (a clip heard talking becomes «Основное»), never after a touch. At least one clip is «Основное».
+ * Returns key → role for every key. Pure.
+ */
+export function clipRoles(keys: readonly string[], o: { taps?: Readonly<Record<string, ClipRole>> | null; named?: { main: readonly string[]; broll: readonly string[] } | null; heard?: ((key: string) => ClipRole | null) | null; preferMain?: string | null } = {}): Record<string, ClipRole> {
+  const out: Record<string, ClipRole> = {};
+  const taps = o.taps ?? {};
+  const touched = keys.some((k) => taps[k]);
+  const namedMain = (o.named?.main ?? []).filter((k) => keys.includes(k));
+  const namedBroll = (o.named?.broll ?? []).filter((k) => keys.includes(k));
+  if (touched) for (const k of keys) out[k] = taps[k] ?? "broll";
+  else if (namedMain.length || namedBroll.length) for (const k of keys) out[k] = namedMain.includes(k) ? "speaking" : namedBroll.includes(k) ? "broll" : namedMain.length ? "broll" : "speaking";
+  else {
+    const dm = o.preferMain && keys.includes(o.preferMain) ? o.preferMain : keys[0];
+    for (const k of keys) out[k] = k === dm ? "speaking" : "broll";
+    const talking = keys.filter((k) => o.heard?.(k) === "speaking");
+    if (talking.length) for (const k of keys) out[k] = talking.includes(k) || (k === dm && o.heard?.(k) == null) ? "speaking" : "broll";
+  }
+  if (keys.length && !keys.some((k) => out[k] === "speaking")) out[keys.includes(o.preferMain ?? "") ? o.preferMain! : keys[0]] = "speaking";
+  return out;
+}
+
+/** One tap on a clip's toggle: the whole current picture becomes the person's (later listening changes nothing); the last «Основное» stays. Pure. */
+export function tapClip(current: Readonly<Record<string, ClipRole>>, key: string): Record<string, ClipRole> {
+  const next: Record<string, ClipRole> = { ...current, [key]: current[key] === "speaking" ? "broll" : "speaking" };
+  return Object.values(next).includes("speaking") ? next : { ...current };
+}
+
+/** The main video (first in the build): the preselected one when it is «Основное», else the first «Основное» in screen order. Pure. */
+export const mainOfRoles = (keys: readonly string[], roles: Readonly<Record<string, ClipRole>>, preferMain?: string | null): string | null =>
+  (preferMain && roles[preferMain] === "speaking" ? preferMain : keys.find((k) => roles[k] === "speaking") ?? keys[0] ?? null);
+
+/** Every clip's role for the build (material id → role), exactly as on the screen; device files get their material id after the upload. Pure. */
+export function allRolesForBuild(items: readonly NewItem[], roles: Readonly<Record<string, ClipRole>>): Record<string, ClipRole> {
+  const out: Record<string, ClipRole> = {};
+  for (const it of items) if (it.kind === "material" && roles[it.key]) out[it.materialId] = roles[it.key];
+  return out;
+}
+
 /** Which button is the primary (dark) one: the link's mode wins; without it b-roll → «Смонтировать», a single video → «Только титры». */
 export const primaryAction = (mode: "montage" | "captions" | undefined, brollCount: number): "montage" | "captions" =>
   mode ?? (brollCount > 0 ? "montage" : "captions");

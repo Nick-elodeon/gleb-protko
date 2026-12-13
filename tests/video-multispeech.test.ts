@@ -294,6 +294,18 @@ describe("сборка: два говорящих клипа, один немо�
     expect(r.segments.some((x) => x.clip === 0)).toBe(true);
   }, 300_000);
 
+  it("owner 13.12: every clip's toggle goes to the build and is honoured exactly (Основное без речи — источник речи; Подсъём с речью — нет); the director gets the file table", async () => {
+    const { lobby, silent, stones, noise } = await four();
+    ai.picks = picks([{ clip: 0, start: 0.6, end: 6.5, why: "", keepFace: true, interview: false, fragment: false }, { clip: 1, start: 0.5, end: 6.5, why: "", keepFace: true, interview: false, fragment: false }]);
+    const roles = { [lobby.materialId]: "speaking", [silent.materialId]: "speaking", [stones.materialId]: "broll", [noise.materialId]: "broll" } as const;
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId, noise.materialId], lobby.materialId, { roles, request: "за основу возьми IMG_2454, из остальных интересные моменты" }), () => undefined);
+    expect(r.roles?.map((x) => x.role)).toEqual(["speaking", "speaking", "broll", "broll"]);
+    expect(r.roles?.every((x) => x.overridden)).toBe(true);
+    expect(ai.prompts[0]).toMatch(/IMG_2454\.MOV \| clip=0 \(клип 1\) \| ОСНОВА: речь/u);
+    expect(ai.prompts[0]).toMatch(/IMG_2446\.MOV \| clip=2 \(клип 3\) \| ПОДСЪЁМ: только картинка/u);
+    expect(ai.prompts[0]).toContain("за основу возьми IMG_2454, из остальных интересные моменты");
+  }, 300_000);
+
   it("«не режь» с 3 клипами (2 говорят): оба говорящих целиком по порядку, титры обоих, ничего не вырезано; немой — подсъём", async () => {
     const { lobby, silent, stones } = await four();
     // the director tries to cut — «не резать» ignores its segments

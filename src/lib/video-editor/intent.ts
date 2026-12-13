@@ -183,3 +183,56 @@ export function intentParts(r: ResolvedIntent, brollCount: number): IntentPart[]
     ...(brollCount > 0 ? [{ id: "broll" as const, on: r.broll, n: brollCount }] : []),
   ];
 }
+
+/**
+ * Owner 13.12: «выбрал видео разные и пишу ниже: из этого смонтируй то и то, за основу можешь брать такой-то ролик». Which picked clips the
+ * text names as the base (speech) and which as only the picture — by file name (case-insensitive, with or without the extension) or by order
+ * («первое видео», «второе», «последнее»). `main`/`broll`: indices into `names`; empty = the text says nothing. The AI reading refines it
+ * (intent-ai.ts); this is the phrase reading, used at once and when the AI is off. Pure.
+ */
+export type ClipPick = { main: number[]; broll: number[]; moments: string };
+export const NO_PICK: ClipPick = { main: [], broll: [], moments: "" };
+
+const MAIN_WORDS = /основ|реч[ьи]|говор|главн|базов|galven|run[aā]|pamat|main|speech|base|talk/u;
+const BROLL_WORDS = /картинк|подс[ъь]?[её]м|b-?roll|перебивк|attēl|papildkadr|picture|cutaway/u;
+const ORDINALS: Array<[RegExp, (n: number) => number]> = [
+  [/перв|pirm|first|1-?е|1-?ое/u, () => 0], [/втор|otr|second|2-?е|2-?ое/u, () => 1], [/трет|treš|third|3-?е|3-?ье/u, () => 2],
+  [/четв[её]рт|ceturt|fourth/u, () => 3], [/пят|piekt|fifth/u, () => 4], [/последн|pēdēj|last/u, (n) => n - 1],
+];
+const ORD_NOUN = /(видео|ролик|клип|video|klip|clip)/u;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/** The clips one sentence names: by file name, or «второе видео» / «otrais video» / «last clip». */
+function clipsIn(sentence: string, names: readonly string[]): number[] {
+  const out = new Set<number>();
+  names.forEach((n, i) => {
+    const base = norm(n).replace(/\.[a-z0-9]{2,4}$/u, "");
+    if (base.length < 3) return;
+    if (new RegExp(`(?<![\\p{L}\\p{N}])${esc(base)}(?:\\.[a-z0-9]{2,4})?(?![\\p{L}\\p{N}])`, "u").test(sentence)) out.add(i);
+  });
+  if (ORD_NOUN.test(sentence)) {
+    for (const w of sentence.split(/\s+/u)) for (const [re, at] of ORDINALS) if (re.test(w)) { const k = at(names.length); if (k >= 0 && k < names.length) out.add(k); }
+  }
+  return [...out];
+}
+
+export function roughClipPick(text: string | null | undefined, names: readonly string[]): ClipPick {
+  const t = norm(text);
+  if (!t || names.length < 2) return { ...NO_PICK };
+  const main = new Set<number>(), broll = new Set<number>();
+  let restBroll = false;
+  // sentences (a dot inside «IMG_2454.MOV» is not an end)
+  for (const s of t.split(/[;\n!?]|\.(?=\s|$)|,\s*(?=(?:а|и|из|no|un|and|from)\s)/u)) {
+    const named = clipsIn(s, names);
+    const isMain = MAIN_WORDS.test(s), isBroll = BROLL_WORDS.test(s);
+    if (/остальн|pārēj|the rest|others/u.test(s) && !named.length) restBroll = true;
+    if (!named.length) continue;
+    if (isMain && !isBroll) named.forEach((k) => main.add(k));
+    else if (isBroll && !isMain) named.forEach((k) => broll.add(k));
+  }
+  if (!main.size && !broll.size) return { ...NO_PICK };
+  // a base named → every clip not named as the base is the picture («за основу IMG_2454, из остальных моменты»)
+  if (main.size) names.forEach((_, k) => { if (!main.has(k)) broll.add(k); });
+  else if (restBroll) names.forEach((_, k) => { if (!broll.has(k)) main.add(k); });
+  return { main: [...main].sort((a, b) => a - b), broll: [...broll].filter((k) => !main.has(k)).sort((a, b) => a - b), moments: "" };
+}

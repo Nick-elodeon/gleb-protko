@@ -53,7 +53,7 @@ import { saveSpeech, storedCloudSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 import { roughSignals } from "./intent";
 import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
-import { hearingLine, judgeSpeech, listenPlan, LISTEN, rememberHearing, resolveRoles, speakersRule, speakingSegments, unheard, type ClipRole, type Hearing, type HearReason } from "./listen";
+import { clipTable, CLIP_TABLE_RULE, hearingLine, judgeSpeech, listenPlan, LISTEN, rememberHearing, resolveRoles, speakersRule, speakingSegments, unheard, type ClipRole, type Hearing, type HearReason } from "./listen";
 import { cachedSpeech } from "./speech-cache";
 
 export const FROM_MATERIALS = {
@@ -1217,6 +1217,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const content: Block[] = [];
       const brand = await brandFor(input.business);
       content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null && !keepWhole ? `\n${multi && speakers.size > 1 ? speakersRule(roles) : mainClipRule(multi ? [...speakers][0] ?? main : main, clips.length)}` : ""}${keepWhole ? `\n${keepWholeRule(clips.length, [...speakers])}` : ""}` });
+      // owner 13.12: the person's file names ↔ clip numbers ↔ binding roles, so «за основу IMG_2454» in the task is executed
+      if (multi) content.push({ type: "text", text: `${CLIP_TABLE_RULE}\n<untrusted id="files" source="video:clips">\n${escapeUntrusted(clipTable(clips.map((c, k) => ({ name: rowsNow.find((r) => r.m.id === c.m.id)?.a.originalName ?? c.m.title ?? "video", role: roles[k] }))))}\n</untrusted>` });
       for (const [ci, c] of clips.entries()) {
         const speech = main !== null && roles[ci] === "broll" ? "(подсъём: речи нет или она не нужна — бери отсюда только картинку в broll)"
           : c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";

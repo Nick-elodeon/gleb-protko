@@ -5,7 +5,10 @@ import { intentChipClass } from "@/app/(app)/content/video/intent-chip";
 import { readFileSync } from "node:fs";
 import { intentParts, resolveIntent, roughSignals, wholeTapHolds } from "@/lib/video-editor/intent";
 import { INTENT_SCHEMA } from "@/lib/video-editor/intent-ai";
-import { roleText } from "@/app/(app)/content/video/clip-roles";
+import { hearingHint, understoodText } from "@/app/(app)/content/video/clip-roles";
+import { clipRoles, tapClip, mainOfRoles, allRolesForBuild } from "@/lib/video-editor/new-video";
+import { roughClipPick } from "@/lib/video-editor/intent";
+import { parseClipPick, readIntent, clipListText } from "@/lib/video-editor/intent-ai";
 import { readNewVideo, saveNewVideo, NEW_VIDEO_LAST_KEY, type SavedNewVideo } from "@/lib/video-editor/new-video";
 
 describe("listening poll", () => {
@@ -102,22 +105,72 @@ describe("speech roles in every mode; whole only for one video or explicit words
     saveNewVideo(st, { business: "polar", items: [], main: null, brief: "", intent: { whole: true, wholeAt: 7 } });
     expect(readNewVideo(st, "polar")!.intent).toEqual({ whole: true, wholeAt: 7 });
   });
-  it("the label is what was heard / the person's tap, whatever the mode; «целиком» is a separate mark", () => {
-    const heard = { state: "speaking", reason: "speech", quote: "Kā tu?", words: 2, language: "lv" } as const;
-    expect(roleText({ role: "speaking", words: 2, mine: false }, heard)).toBe("говорят: «Kā tu?»");
-    expect(roleText({ role: "broll", words: 0, mine: true }, heard)).toBe("только картинка (вы выбрали)");
-    expect(roleText({ role: "broll", words: 0, mine: false }, { state: "broll", reason: "silent", quote: "", words: 0, language: null })).toBe("без речи → подсъём");
+  it("the toggle is the role, whatever the mode; «целиком» is a separate mark", () => {
     const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
     const roles = readFileSync("src/app/(app)/content/video/clip-roles.tsx", "utf8");
-    // every clip's chip is its role (no forced «broll» in whole mode), tappable; the whole mark beside it
-    expect(start).toMatch(/<RoleChip name=\{it\.name\} role=\{role\} heard=\{heardOf\(it\)\}/u);
-    expect(start).not.toMatch(/wholeBroll|whole=\{wholeMain\}/u);
+    expect(start).toMatch(/<ClipToggle name=\{it\.name\} role=\{role\}/u);
+    expect(start).not.toMatch(/wholeBroll|whole=\{wholeMain\}|RoleChip|listeningAll/u);
     expect(start).toMatch(/data-testid="start-item-whole"[^>]*>\{t\("montage\.roles\.wholeMark"\)\}/u);
-    expect(roles).not.toMatch(/montage\.roles\.(whole|brollWhole)"/u);
+    expect(roles).not.toMatch(/montage\.roles\.(whole|brollWhole|listening|mineBroll|brollFew)"/u);
     const ru = JSON.parse(readFileSync("src/messages/ru/montage.json", "utf8")) as Record<string, string>;
     expect(ru["montage.roles.whole"]).toBeUndefined();
     expect(ru["montage.roles.brollWhole"]).toBeUndefined();
     expect(ru["montage.roles.wholeMark"]).toBe("целиком");
     expect(ru["montage.intent.why.several"]).toMatch(/несколько видео/u);
+  });
+});
+
+/** Owner 13.12 (second pass): one plain toggle per clip, deterministic; the text is the main control; listening is only a hint. */
+describe("clip toggles: Основное · речь / Подсъём", () => {
+  const keys = ["a", "b", "c"];
+  it("default before any touch: the first clip (or the preselected main) is «Основное», the others «Подсъём» — no waiting on listening", () => {
+    expect(clipRoles(keys)).toEqual({ a: "speaking", b: "broll", c: "broll" });
+    expect(clipRoles(keys, { preferMain: "c" })).toEqual({ a: "broll", b: "broll", c: "speaking" });
+    expect(mainOfRoles(keys, clipRoles(keys))).toBe("a");
+  });
+  it("taps are honoured exactly and go to the build for every clip; the last «Основное» cannot be turned off", () => {
+    let r = clipRoles(keys);
+    r = tapClip(r, "c");
+    expect(r).toEqual({ a: "speaking", b: "broll", c: "speaking" });
+    r = tapClip(r, "a");
+    expect(r).toEqual({ a: "broll", b: "broll", c: "speaking" });
+    expect(tapClip(r, "c")).toEqual(r);
+    const items = keys.map((k) => ({ key: k, kind: "material" as const, materialId: `m-${k}`, assetId: k, name: k, bytes: 1, duration: 5, business: "polar" }));
+    expect(allRolesForBuild(items, clipRoles(keys, { taps: r }))).toEqual({ "m-a": "broll", "m-b": "broll", "m-c": "speaking" });
+  });
+  it("listening may flip defaults only before a touch; never overrides a tap", () => {
+    const heard = (k: string) => (k === "b" ? "speaking" : k === "a" ? "broll" : null);
+    expect(clipRoles(keys, { heard })).toEqual({ a: "broll", b: "speaking", c: "broll" });
+    const tapped = tapClip(clipRoles(keys), "c");
+    expect(clipRoles(keys, { taps: tapped, heard })).toEqual({ a: "speaking", b: "broll", c: "speaking" });
+    // the hint says what was heard; nothing while listening («слушаю…» is gone)
+    expect(hearingHint({ state: "speaking", reason: "speech", quote: "Es, Mārtiņš", words: 2, language: "lv" })).toBe("слышна речь: «Es, Mārtiņš»");
+    expect(hearingHint({ state: "broll", reason: "silent", quote: "", words: 0, language: null })).toBe("речи нет");
+    expect(hearingHint({ state: "listening", reason: "pending", quote: "", words: 0, language: null } as never)).toBe("");
+  });
+  it("the brief names files / order → roles as if tapped", () => {
+    const names = ["IMG_2450.MOV", "IMG_2454.MOV", "IMG_2460.mov"];
+    expect(roughClipPick("за основу возьми IMG_2454, из остальных интересные моменты", names)).toMatchObject({ main: [1], broll: [0, 2] });
+    expect(roughClipPick("речь из img_2454.mov и IMG_2450", names)).toMatchObject({ main: [0, 1], broll: [2] });
+    expect(roughClipPick("основное — второе видео", names)).toMatchObject({ main: [1], broll: [0, 2] });
+    expect(roughClipPick("основное — последнее видео", names)).toMatchObject({ main: [2] });
+    expect(roughClipPick("сделай красиво", names)).toMatchObject({ main: [], broll: [] });
+    const k = ["x", "y", "z"];
+    const p = roughClipPick("основное — IMG_2454", names);
+    expect(clipRoles(k, { named: { main: p.main.map((i) => k[i]), broll: p.broll.map((i) => k[i]) } })).toEqual({ x: "broll", y: "speaking", z: "broll" });
+    expect(understoodText([{ name: "IMG_2454.MOV", role: "speaking" }, { name: "IMG_2450.MOV", role: "broll" }], "смех")).toBe("Понял так: основа — IMG_2454; картинка — IMG_2450; моменты: смех");
+  });
+  it("the AI maps descriptions to clips (1-based numbers); a failure falls back to the phrases", async () => {
+    expect(parseClipPick({ mainClips: [2], brollClips: [], moments: "абонемент" }, 3)).toEqual({ main: [1], broll: [0, 2], moments: "абонемент" });
+    expect(parseClipPick({ mainClips: [9, "x"], brollClips: [1] }, 3)).toEqual({ main: [], broll: [0], moments: "" });
+    expect(clipListText([{ name: "IMG_1.MOV", sec: 12.4, quote: "Kā tu?" }])).toBe("1. IMG_1.MOV, 12 s, heard: «Kā tu?»");
+    const clips = [{ name: "IMG_2450.MOV" }, { name: "IMG_2454.MOV" }];
+    let sent = "";
+    const ask = (async (a: { messages: Array<{ content: Array<{ text: string }> }> }) => { sent = a.messages[0].content[0].text; return { text: JSON.stringify({ keepWhole: "unknown", wantsCuts: "yes", captionsOnly: "no", plaques: "unknown", captions: "unknown", broll: "yes", captionLang: "unknown", speechLang: "unknown", mainClips: [1], brollClips: [], moments: "камни" }) }; }) as never;
+    const r = await readIntent("ролик с камнями за основу", { business: "polar", userId: null }, ask, clips);
+    expect(sent).toContain("1. IMG_2450.MOV");
+    expect(r.pick).toEqual({ main: [0], broll: [1], moments: "камни" });
+    const off = await readIntent("за основу IMG_2454", { business: "polar", userId: null }, (async () => { throw new Error("off"); }) as never, clips);
+    expect(off).toMatchObject({ mode: "simple", pick: { main: [1], broll: [0] } });
   });
 });

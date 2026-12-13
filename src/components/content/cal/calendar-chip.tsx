@@ -112,7 +112,8 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
         // eslint-disable-next-line @next/next/no-img-element -- our own small cover from /api/media (?w=160), nothing to optimise
         : <span className="cal-thumb" aria-hidden="true">{cover ? <img src={cover} alt="" loading="lazy" decoding="async"/> : <FormatIcon format={entry.format} size={20}/>}</span>}
       <span className="cal-chip-main">
-        {time ? <span className="cal-chip-time">{time}</span> : null}
+        {/* stage 2: every card says its format, the cover too (owner: «каждая карточка — название и формат») */}
+        {time || cover ? <span className="cal-chip-time">{cover ? <FormatIcon format={entry.format} size={12}/> : null}{time ? <> {time}</> : null}</span> : null}
         <span className="cal-chip-title" lang={titleLang(entry.title)}>{entry.title}</span>
         {percent !== undefined ? <MakingBar percent={percent}/> : null}
       </span>

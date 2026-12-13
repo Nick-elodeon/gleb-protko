@@ -211,7 +211,7 @@ export async function submitCarousel(postId: string, actor: Actor): Promise<{ ap
   if (!q || !q.pass) throw new UserError(`Есть проверки со стопом: ${(q?.blocks ?? []).slice(0, 3).map((b) => b.label).join(", ") || "проверка не выполнена"}. Исправьте и повторите.`, 422);
   await db().update(schema.posts).set({ status: "pending_approval", updatedAt: new Date() }).where(eq(schema.posts.id, postId));
   const id = await ensurePostApproval(postId);
-  await logEvent(postId, "submitted", "На согласование", actor.kind === "user" ? actor.id ?? "user" : "system");
+  await logEvent(postId, "submitted", "Отправлен на одобрение", actor.kind === "user" ? actor.id ?? "user" : "system");
   return { approvalId: id };
 }
 

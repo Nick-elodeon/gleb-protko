@@ -121,7 +121,7 @@
   "autopilot.autopilot.rashodNaIi": "MI izdevumi",
   "autopilot.autopilot.sDoTolkoVnutrennee": "no {fromHour}:00 līdz {toHour}:00 — tikai iekšējais",
   "autopilot.autopilot.samTolkoPoShablonam": "pats — tikai pēc veidnēm, no {fromHour}:00 līdz {toHour}:00, ne vairāk kā {perClientPerDay} diennaktī vienam klientam, atcelšana {undoMinutes} min",
-  "autopilot.autopilot.samVSlotyUtverzhdennogo": "pats apstiprinātā plāna laikos, ne vairāk kā {perDay} dienā",
+  "autopilot.autopilot.samVSlotyUtverzhdennogo": "pats pēc apstiprinātā plāna, ne vairāk kā {perDay} dienā",
   "autopilot.autopilot.soobscheniyaKlientam": "Ziņas klientiem",
   "autopilot.autopilot.stopVseIRashod": "Apturēt visu un MI izdevumi.",
   "autopilot.autopilot.tolkoCherezVasheDa": "tikai caur jūsu «Jā»",

@@ -15,7 +15,7 @@ describe("verbsFor: pure", () => {
   it("post.publish with Instagram: names the platform and the time; cancel until the minute before; after it went out only by hand", () => {
     const v = verbsFor("post.publish", { instagram: true, slotLabel: "завтра 12:00", cancelUntil: "11:59" });
     expect(v.type).toBe("yesno");
-    expect(v.yes).toBe("Опубликовать в Instagram завтра 12:00");
+    expect(v.yes).toBe("Одобрить и выложить в Instagram завтра 12:00");
     expect(v.undo).toBe("Отменить можно до 11:59, после выхода только вручную в Instagram.");
     expect(v.irreversible).toBe(true);
   });
@@ -54,7 +54,7 @@ describe("verbsFor: pure", () => {
   it("message.send without a sending channel is manual: «Отправите вы»", () => {
     const v = verbsFor("message.send", { to: "Анне" });
     expect(v.type).toBe("manual");
-    expect(v.yes).toBe("Утвердить текст ответа Анне");
+    expect(v.yes).toBe("Одобрить текст ответа Анне");
     expect(v.undo).toMatch(/Отправите вы/);
   });
   it("quote.send and campaign.send say that it cannot be returned", () => {
@@ -65,7 +65,7 @@ describe("verbsFor: pure", () => {
   });
   it("content.plan: the post count and the honest «каждый пост спросит отдельно»", () => {
     const v = verbsFor("content.plan", { count: 5 });
-    expect(v.yes).toBe("Утвердить план: 5 постов на неделю");
+    expect(v.yes).toBe("Одобрить план: 5 постов на неделю");
     expect(v.undo).toMatch(/каждый пост спросит отдельно/i);
   });
   it("irreversible kinds say so before the tap; month.close and data.delete too", () => {

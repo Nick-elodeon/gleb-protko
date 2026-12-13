@@ -55,7 +55,7 @@
   "common.common.neUdalosOtklonit": "Не удалось отклонить",
   "common.common.neUdalosOtlozhit": "Не удалось отложить",
   "common.common.neUdalosPeredat": "Не удалось передать",
-  "common.common.neUdalosPeredelat": "Не удалось переделать",
+  "common.common.neUdalosPeredelat": "Не удалось изменить",
   "common.common.neUdalosSohranit": "Не удалось сохранить",
   "common.common.neVoshli": "Не вошли: {length} ({reason})",
   "common.common.obzor": "Обзор",

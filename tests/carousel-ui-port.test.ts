@@ -216,7 +216,7 @@ describe("controller fixes: one version per save, Stories only as stories", () =
   it("a Stories 9:16 carousel cannot be forced into the feed", async () => {
     const p = await made("9:16");
     const posts = await import("@/lib/posts");
-    await expect(posts.approvePost(p.id, new Date(Date.now() + 3 * 3600_000), "owner", { format: "feed", userId: ownerId })).rejects.toThrow(/только как сториз/);
+    await expect(posts.approvePost(p.id, new Date(Date.now() + 3 * 3600_000), "owner", { format: "feed", userId: ownerId })).rejects.toThrow(/только как сторис/);
   }, 120_000);
 });
 

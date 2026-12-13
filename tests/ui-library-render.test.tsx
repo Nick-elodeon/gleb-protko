@@ -17,7 +17,7 @@ describe("карточка библиотеки", async () => {
     const html = renderToStaticMarkup(<LibraryCard {...base} item={item()} />);
     expect(html).toContain("/content/posts/11111111-1111-4111-8111-111111111111?returnTo=%2Fcontent%2Flibrary%3Fstatus%3Dapproved");
     expect(html).toContain("Сделать ещё одну такую");
-    expect(html).toContain("Согласован");
+    expect(html).toContain("Одобрен");
     expect(html).toContain("Летняя акция");
     expect(html).not.toContain('type="checkbox"');
     expect(html).toContain('data-view="grid"');

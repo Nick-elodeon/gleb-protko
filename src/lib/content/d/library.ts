@@ -181,7 +181,7 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
   // a deleted post is never published: any queued publish job of it is cancelled (the publisher also skips deleted posts)
   const { cancelPublishJobs } = await import("@/lib/content/publish/deliveries");
   for (const id of ids) await cancelPublishJobs(id).catch(() => undefined);
-  return { changed: ids.length, skipped, changedIds: ids, note: skipped ? "Опубликованные, запланированные и ждущие согласования посты не удаляются." : undefined };
+  return { changed: ids.length, skipped, changedIds: ids, note: skipped ? "Опубликованные, запланированные и ждущие одобрения посты не удаляются." : undefined };
 }
 
 // ------------------------------------------------------------------ list
@@ -386,7 +386,7 @@ export async function bestPosts(s: Session, business: Business, limit = 6): Prom
   scored.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.p.updatedAt.getTime() - a.p.updatedAt.getTime());
   return scored.slice(0, limit).map(({ p, score, i }) => ({
     id: p.id, business: p.business, format: p.format, brief: p.brief.trim().slice(0, 600), caption: p.caption.slice(0, 160), score,
-    reason: score !== null ? `Сохранения, репосты и комментарии: ${score} на 100 охвата` : i ? "Мало охвата для оценки" : "Утверждён или опубликован",
+    reason: score !== null ? `Сохранения, репосты и комментарии: ${score} на 100 охвата` : i ? "Мало охвата для оценки" : "Одобрен или опубликован",
     thumbAssetId: p.coverAssetId ?? p.outputAssetIds?.[0] ?? null,
   }));
 }

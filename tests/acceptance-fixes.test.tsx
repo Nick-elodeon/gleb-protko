@@ -30,8 +30,8 @@ describe("defect 9: report words", () => {
 });
 
 describe("defect 7: photo post without a key", () => {
-  it("«+» offers «Пост из фото» first", () => {
-    expect(CREATE_ACTIONS_V2[0]).toMatchObject({ label: "Пост из фото", href: "/content/studio?from=upload" });
+  it("«+» offers «Карусель из фото» first", () => {
+    expect(CREATE_ACTIONS_V2[0]).toMatchObject({ label: "Карусель из фото", href: "/content/studio?from=upload" });
   });
   it("the no-key text says «ИИ», never «AI», and does not call the result an empty draft", () => {
     for (const t of [PHOTO_TEXT.noKey, PHOTO_TEXT.readyTemplate, PHOTO_TEXT.lead]) { expect(t).not.toMatch(/\bAI\b/); expect(t).not.toMatch(/пуст/i); }

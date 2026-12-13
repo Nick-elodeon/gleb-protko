@@ -65,8 +65,8 @@ describe("feed: filter and types", () => {
     const [c] = (await tf.buildTodayFeed(owner)).cards;
     expect(c.model.kind).toBe("post.publish");
     expect(c.model.type).toBe("yesno");
-    expect(c.model.title).toBe("Опубликовать «Кухня в Иманте» в Instagram");
-    expect(c.model.yesLabel).toMatch(/^Опубликовать в Instagram/);
+    expect(c.model.title).toBe("Одобрить «Кухня в Иманте» для Instagram");
+    expect(c.model.yesLabel).toMatch(/^Одобрить и выложить в Instagram/);
     expect(c.model.undo).toMatch(/после выхода только вручную в Instagram/);
     expect(c.model.preview?.imageUrls).toEqual(["/api/files/x/y.jpg"]);
     expect(c.model.deadlineLabel).toMatch(/^ответ до /);

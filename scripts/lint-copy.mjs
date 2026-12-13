@@ -43,6 +43,35 @@ export const FORBIDDEN = [
   ["Нужно ваше решение", /Нужно ваше решение/i, "«Ждёт вас»"],
 ];
 
+/**
+ * Redesign 13.12 (glossary of «Контент»): ONE verb for approval — «Одобрить / Ждёт одобрения / Одобрен».
+ * «Утвердить», «утверждён», «согласование», «На согласование» must not come back in the RU texts of content and decisions.
+ * «утверждение» in the sense «a claim» (ie risks) is not matched. Always an error, in old files too (`approval-word`).
+ */
+export const RETIRED_APPROVAL = [
+  ["Утвердить", /[Уу]тверди|[Уу]твержд(?:ён|ен(?![иь]))|[Уу]твержда(?:ет|ют|ющ)/, "«Одобрить», «Одобрен»"],
+  ["согласование", /[Сс]огласова/, "«Ждёт одобрения», «Отправить на одобрение»"],
+];
+/** Message files and code folders the approval-word rule watches. */
+export const RETIRED_APPROVAL_JSON = /^src\/messages\/ru\/(content|decisions)\.json$/;
+export const RETIRED_APPROVAL_CODE = /^src\/(app\/\(app\)\/content|components\/content|lib\/content|components\/approvals|app\/\(app\)\/decisions)\//;
+export function retiredApprovalHit(text) {
+  for (const [name, re, hint] of RETIRED_APPROVAL) if (re.test(text)) return `«${name}» убрано из текстов контента → ${hint}`;
+  return null;
+}
+/** The rule on a flat RU message file: every value; the line is the key's line. */
+export function lintRetiredApprovalJson(file, source) {
+  const out = [];
+  const lines = source.split("\n");
+  lines.forEach((l, i) => {
+    const m = l.match(/^\s*"([^"]+)":\s*"((?:[^"\\]|\\.)*)"/);
+    if (!m) return;
+    const hit = retiredApprovalHit(m[2]);
+    if (hit) out.push({ file, line: i + 1, rule: "approval-word", msg: `${m[1]}: ${hit}` });
+  });
+  return out;
+}
+
 const ENV_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{5,}(?![A-Za-z0-9_])/;
 const ENV_NEEDS_UNDERSCORE_OR_LEN = (m) => m.includes("_") || m.length >= 8;
 const HAS_LETTER = /[A-Za-zА-Яа-яЁё]/;
@@ -150,6 +179,15 @@ export function lintSource(file, source) {
     }
   }
 
+  // 6. retired approval words in string literals of the content / decisions code (redesign 13.12)
+  if (RETIRED_APPROVAL_CODE.test(file)) {
+    for (const m of code.matchAll(/"((?:[^"\\\n]|\\.){2,})"|'((?:[^'\\\n]|\\.){2,})'|`([^`\n]{2,})`|>([^<>{}]{2,})</g)) {
+      const t = m[1] ?? m[2] ?? m[3] ?? m[4];
+      const hit = /[А-Яа-яЁё]/.test(t) ? retiredApprovalHit(t) : null;
+      if (hit) add(m.index, "approval-word", hit);
+    }
+  }
+
   function envCheck(idx, text) {
     const m = text.match(ENV_RE);
     if (m && ENV_NEEDS_UNDERSCORE_OR_LEN(m[0]) && owner) add(idx, "env-name", `имя переменной окружения «${m[0]}» на экране (вынесите в «Для настройщика»)`);
@@ -203,6 +241,13 @@ function main() {
       report.push({ ...v, level: isStrict ? "error" : "warn" });
       if (isStrict) errors++; else warns++;
     }
+  }
+  // the approval-word rule: always an error, in every RU message file of content / decisions and in old code files too
+  for (const r of report) if (r.rule === "approval-word" && r.level !== "error") { r.level = "error"; errors++; warns--; }
+  const msgDir = join(root, "src/messages/ru");
+  for (const f of readdirSync(msgDir).map((n) => `src/messages/ru/${n}`).filter((f) => RETIRED_APPROVAL_JSON.test(f))) {
+    if (explicit.length && !all.includes(f)) continue;
+    for (const v of lintRetiredApprovalJson(f, readFileSync(join(root, f), "utf8"))) { report.push({ ...v, level: "error" }); errors++; }
   }
   if (flag("--json")) console.log(JSON.stringify(report, null, 1));
   else {

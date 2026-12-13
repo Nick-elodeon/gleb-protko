@@ -15,7 +15,7 @@
   "media.palette.onlyOwner": "Менять может только владелец.",
   "media.palette.polar": "Polar",
   "media.palette.homestory": "HomeStory",
-  "media.video.cardTitle": "Опубликовать ролик «{name}»?",
+  "media.video.cardTitle": "Одобрить ролик «{name}»?",
   "media.video.cardTitleManual": "Опубликуйте сами: ролик «{name}» (пакет готов)",
   "media.video.igOnAs": "Опубликуется в {handle} после вашего «Да».",
   "media.video.igOn": "Instagram подключён: ролик выйдет только после вашего «Да».",

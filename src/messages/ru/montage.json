@@ -484,8 +484,6 @@
   "montage.roles.mineBroll": "только картинка (вы выбрали)",
   "montage.roles.tapAria": "«{name}»: {what}. Нажмите, чтобы поменять: говорят или только картинка",
   "montage.roles.listeningAll": "Слушаю видео {n}/{of}…",
-  "montage.roles.whole": "целиком · речь",
-  "montage.roles.brollWhole": "только картинка (видео целиком)",
   "montage.build.captionsNote": "титры {n}/{of}…",
   "montage.vrow.lane": "Видео",
   "montage.vrow.hint": "Основное видео по кускам. Клик — выбрать кусок, протянуть — выделить отрезок, край куска тянуть — убрать или вернуть кадры. Delete — вырезать выбранное.",

@@ -484,8 +484,6 @@
   "montage.roles.mineBroll": "tikai attēls (jūsu izvēle)",
   "montage.roles.tapAria": "«{name}»: {what}. Pieskarieties, lai mainītu: runā vai tikai attēls",
   "montage.roles.listeningAll": "Klausos video {n}/{of}…",
-  "montage.roles.whole": "pilnībā · runa",
-  "montage.roles.brollWhole": "tikai attēls (video pilnībā)",
   "montage.build.captionsNote": "titri {n}/{of}…",
   "montage.vrow.lane": "Video",
   "montage.vrow.hint": "Galvenais video pa gabaliem. Klikšķis — izvēlēties gabalu, pavilkt — iezīmēt posmu, vilkt gabala malu — noņemt vai atgriezt kadrus. Delete — izgriezt izvēlēto.",

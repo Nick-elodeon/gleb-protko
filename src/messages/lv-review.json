@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5890,
-    "lvDraft": 5890,
+    "ru": 5888,
+    "lvDraft": 5888,
     "lvMissing": 0
   },
   "draft": {
@@ -4205,7 +4205,6 @@
     "montage.roles.brollNoSound": "draft",
     "montage.roles.brollNoise": "draft",
     "montage.roles.brollShort": "draft",
-    "montage.roles.brollWhole": "draft",
     "montage.roles.hint": "draft",
     "montage.roles.later": "draft",
     "montage.roles.listening": "draft",
@@ -4215,7 +4214,6 @@
     "montage.roles.talks": "draft",
     "montage.roles.talksPlain": "draft",
     "montage.roles.tapAria": "draft",
-    "montage.roles.whole": "draft",
     "montage.roles.wholeMark": "draft",
     "montage.speech.align": "draft",
     "montage.speech.fix": "draft",

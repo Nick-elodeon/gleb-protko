@@ -16,7 +16,7 @@ describe('calendar entries of the panel', () => {
   });
   it('an idea moves as an idea, a draft post as a publication, a Threads text does not move', () => {
     const { entries } = buildCalendarEntries({
-      posts: [post({ id: 'p1' })], ideas: [idea({ id: 'i2' }), idea({ id: 't1', source: 'threads', format: 'post', details: { threads: { weekStart: '2026-12-07', text: 'x' } } })], deliveries: [],
+      posts: [post({ id: 'p1' })], ideas: [idea({ id: 'i2' }), idea({ id: 't1', source: 'threads', format: 'post', details: { threads: { weekStart: '2026-12-07', text: 'x', origin: 'plan' } } }) /* round 3: a plan Threads text (a «Лента Threads» draft is not a plan idea) */], deliveries: [],
     }, opts);
     const by = (k: string) => entries.find((e) => e.key === k)!;
     expect(by('idea:i2').move).toBe('idea');

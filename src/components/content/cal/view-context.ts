@@ -23,6 +23,8 @@ export type ViewCtx = {
   canMake: (entry: CalendarEntry) => boolean;
   mover: ReturnType<typeof useEntryMover>;
   canDrag: (entry: CalendarEntry) => boolean;
+  /** The person may change this entry (its brand is writable, the page is not read-only): copy / delete in «⋯». */
+  canWrite?: (entry: CalendarEntry) => boolean;
   /** False for a viewer and for a day in the past: there is no «+» to show. */
   canAdd: (day: string) => boolean;
   /** `minutes`: the idea is put on that time of the day at once (the «+» of an hour); left out, it goes on the day only */

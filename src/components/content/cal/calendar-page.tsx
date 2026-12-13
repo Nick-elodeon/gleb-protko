@@ -165,7 +165,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   }, [moves, zoneName, calendar]);
   const openQuick = useCallback((day: string, trigger: HTMLElement | null, minutes?: number) => { setQuick({ day, trigger: panel?.trigger ?? trigger, ...(minutes !== undefined ? { minutes } : {}) }); setPanel(null); }, [panel]);
   const ctx: ViewCtx = {
-    locale, zone: zoneName, t, today, focusDay, setFocusDay: setFocusState, hrefFor, makeHref, canMake, mover, canDrag, canAdd, addOn: openQuick,
+    locale, zone: zoneName, t, today, focusDay, setFocusDay: setFocusState, hrefFor, makeHref, canMake, mover, canDrag, canWrite: (entry: CalendarEntry) => !readOnly && writable.has(entry.brand), canAdd, addOn: openQuick,
     openDay: (day, trigger) => setPanel({ day, trigger }), openDayView, planHref, nowMs: calendar.nowMs, previewEnter: preview.enter, previewLeave: preview.leave,
     occasionsOn: (day) => occasionsByDay.get(day) ?? NO_OCCASIONS, slotsOn: (day) => slotsByDay.get(day) ?? NO_SLOTS, reload: () => { void calendar.reload(); },
   };

@@ -31,7 +31,7 @@ const copyTarget = (entry: CalendarEntry) => (entry.ideaId && entry.kind === 'id
 const MAKE_LABEL: Record<MakeAs, CalKey> = { carousel: 'cal.format.carousel', story: 'cal.format.story', post: 'cal.format.photo', reel: 'cal.format.video', threads: 'cal.format.threads' };
 
 /** Whether the «⋯» menu has anything to offer for this entry: «Перенести» for a movable one, «Сделать как» for an idea. */
-export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (canMove && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true }));
+export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake' | 'canWrite'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (!!ctx.canWrite?.(entry) && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true }));
 
 const EDGE = 8, GAP = 4;
 /** Where the floating menu stands: under «⋯» with the right edges together; above it when the window ends below; always inside the window. */
@@ -67,7 +67,8 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
   const move = !!onMove && ctx.canDrag(entry);
   const make = ctx.canMake(entry) && canMakeAs(entry, { canCreate: true });
-  const target = onMove ? copyTarget(entry) : null;
+  // every view (week card, day panel, list): copy / delete for an entry the person may change
+  const target = ctx.canWrite?.(entry) ? copyTarget(entry) : null;
   const [copyOpen, setCopyOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [busy, setBusy] = useState(false);

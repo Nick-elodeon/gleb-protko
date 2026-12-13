@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { and, inArray, isNull } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { isPublicMediaKey } from "@/lib/files/keys";
 import { requireSession } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { assertVideoEnabled, createCaptionsProjectFromAsset, createProject, listProjects } from "@/lib/video-editor/service";
@@ -16,7 +19,12 @@ const FromAsset = z.object({ business: z.enum(["polar", "homestory"]), fromAsset
 export const GET = route(async () => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
-  return json({ projects: await listProjects(s) });
+  const projects = await listProjects(s);
+  // Library cards (owner 13.12): the exported MP4 for «Скачать» (public media key only; a private one is not linked)
+  const ids = [...new Set(projects.map((p) => p.exportAssetId).filter((x): x is string => !!x))];
+  const keys = ids.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(and(inArray(schema.assets.id, ids), isNull(schema.assets.deletedAt))) : [];
+  const fileOf = new Map(keys.filter((k) => isPublicMediaKey(k.key)).map((k) => [k.id, `/api/files/${k.key}`]));
+  return json({ projects: projects.map((p) => ({ ...p, exportUrl: p.exportAssetId ? fileOf.get(p.exportAssetId) ?? null : null })) });
 });
 
 export const POST = route(async (req: Request) => {

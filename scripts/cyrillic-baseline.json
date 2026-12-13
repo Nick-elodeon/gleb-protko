@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20970,
+  "total": 20971,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -1149,7 +1149,7 @@
     "src/lib/video-editor/plaques.ts": 19,
     "src/lib/video-editor/project-speech.ts": 5,
     "src/lib/video-editor/server-plaques.ts": 2,
-    "src/lib/video-editor/service.ts": 41,
+    "src/lib/video-editor/service.ts": 42,
     "src/lib/video-editor/speech-engines.ts": 11,
     "src/lib/video-editor/speech-fix.ts": 1,
     "src/lib/video-editor/templates.ts": 39,

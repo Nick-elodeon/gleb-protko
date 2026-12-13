@@ -239,7 +239,8 @@ describe("library", () => {
     expect(fav.items.map((i) => i.post.id)).toEqual([a.id]);
     const del = await lib.organize(owner, [a.id, b.id], { op: "delete" });
     expect(del.changed).toBe(1);
-    expect((await D().select().from(S().posts)).map((p) => p.id)).toEqual([b.id]);
+    // soft delete (owner 13.12): the draft leaves the Library, its row stays for «Отменить»
+    expect((await lib.libraryList(owner, {})).items.map((i) => i.post.id)).toEqual([b.id]);
   });
   it("bulk operations cannot reach a post of another business and viewers cannot write; the tag limit holds", async () => {
     const lib = await import("@/lib/content/d/library");

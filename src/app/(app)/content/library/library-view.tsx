@@ -50,6 +50,9 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const [err, setErr] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [delIds, setDelIds] = useState<string[] | null>(null);
+  // «⋯ → Удалить» of one card: a dialog naming it, then a soft delete with «Отменить» (owner 13.12)
+  const [delOne, setDelOne] = useState<Item | null>(null);
+  const [archived, setArchived] = useState(sp.get("archived") === "1");
   const [delTag, setDelTag] = useState<Tag | null>(null);
   const [live, setLive] = useState<Record<string, number | null>>({});
   const [settled, setSettled] = useState<Settled[]>([]);
@@ -64,7 +67,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const chooseLayout = (v: Layout) => { setLayout(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* необязательно */ } };
 
   // Фильтры живут в адресе: «Назад» из карточки возвращает на те же фильтры (returnTo), ссылкой можно поделиться.
-  const here = libraryUrl({ q, status, format, fav, tag, sort });
+  const here = libraryUrl({ q, status, format, fav, tag, sort, archived });
   useEffect(() => { try { window.history.replaceState(window.history.state, "", here); } catch { /* только адресная строка */ } }, [here]);
 
   const params = useCallback((offset: number) => {
@@ -76,10 +79,11 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
     if (fav) p.set("favorite", "1");
     if (tag) p.set("tag", tag);
     if (sort !== "new") p.set("sort", sort);
+    if (archived) p.set("archived", "1");
     if (offset) p.set("offset", String(offset));
     p.set("limit", String(PAGE));
     return p;
-  }, [q, status, format, biz, fav, tag, sort]);
+  }, [q, status, format, biz, fav, tag, sort, archived]);
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
@@ -149,7 +153,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const tags = data?.tags ?? [];
   const tagName = (id: string) => tags.find((x) => x.id === id)?.name ?? "";
   // the format chips are sections, not a filter: an empty «Видео» says «no video posts yet», never «nothing found / reset filters» (P1-16)
-  const filtered = Boolean(q.trim() || status || fav || tag);
+  const filtered = Boolean(q.trim() || status || fav || tag || archived);
   const byId = (id: string) => items.find((i) => i.id === id);
   const post = useCallback(async (body: Record<string, unknown>) => api<Post>("/api/content/library", { method: "POST", body }), []);
   const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, k) => ids.slice(k * 100, k * 100 + 100));
@@ -180,14 +184,39 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   async function remove(ids: string[]) {
     setBulk({ busy: true, result: "" });
     try {
-      let changed = 0, skipped = 0;
-      for (const c of chunks(ids)) { const r = await post({ action: "delete", ids: c }); changed += r.changed ?? 0; skipped += r.skipped ?? 0; }
+      let changed = 0, skipped = 0; const gone: string[] = [];
+      for (const c of chunks(ids)) { const r = await post({ action: "delete", ids: c }); changed += r.changed ?? 0; skipped += r.skipped ?? 0; gone.push(...(r.changedIds ?? [])); }
       const text = [changed ? t("content.libraryView.udaleno", { n: changed }) : "", skipped ? t("content.libraryView.neUdaleno", { n: skipped }) : ""].filter(Boolean).join(" ");
       // всё удалено — отметки снимаются; что-то осталось — выбор сохраняется, чтобы было видно, что именно не удалилось
       if (!skipped) setPicked((cur) => new Set([...cur].filter((id) => !ids.includes(id))));
-      setBulk({ busy: false, result: text }); toast.ok(text); await load();
+      setBulk({ busy: false, result: text });
+      // soft delete (owner 13.12): «Отменить» brings back exactly what was deleted
+      if (gone.length) toast.undo(text, async () => { for (const c of chunks(gone)) await post({ action: "restore", ids: c }); await load(); }, 10_000); else toast.ok(text);
+      await load();
     } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); await load(); }
     setDelIds(null);
+  }
+  /** One card's delete from «⋯»: soft on the server, the toast's «Отменить» (10 s) brings it back. */
+  async function removeOne(it: Item) {
+    setBulk({ busy: true, result: "" });
+    try {
+      await post({ action: "delete", ids: [it.id] });
+      setBulk({ busy: false, result: "" });
+      toast.undo(t("content.libMenu.deleted", { title: titleOf(it) }), async () => { await post({ action: "restore", ids: [it.id] }); await load(); }, 10_000);
+      setPicked((cur) => { const n = new Set(cur); n.delete(it.id); return n; });
+      await load();
+    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); await load(); }
+    setDelOne(null);
+  }
+  async function archiveOne(it: Item, on: boolean) {
+    if (bulk.busy) return;
+    setBulk({ busy: true, result: "" });
+    try {
+      await post({ action: "archive", ids: [it.id], on });
+      setBulk({ busy: false, result: "" });
+      toast.undo(t(on ? "content.libMenu.archived" : "content.libMenu.unarchived", { title: titleOf(it) }), async () => { await post({ action: "archive", ids: [it.id], on: !on }); await load(); }, 10_000);
+      await load();
+    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); }
   }
   async function renameTag(id: string, name: string) {
     setBulk((b) => ({ ...b, busy: true }));
@@ -234,7 +263,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   }
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const clearSel = useCallback(() => setPicked(new Set()), []);
-  const resetFilters = () => { setQ(""); setStatus(""); setFormat(""); setFav(false); setTag(""); };
+  const resetFilters = () => { setQ(""); setStatus(""); setFormat(""); setFav(false); setTag(""); setArchived(false); };
 
   const counts = data?.counts ?? {};
   const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -253,7 +282,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const grid = layout === "grid" ? "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4" : "grid grid-cols-1 gap-2";
   const card = (it: Item) => (
     <LibraryCard item={it} layout={layout} selecting={selecting} picked={picked.has(it.id)} canWrite={canWriteIn(it.business)} busy={bulk.busy} returnTo={here} tagNames={it.tagIds.map(tagName).filter(Boolean)} percent={live[it.id] ?? null}
-      onPick={() => toggle(it.id)} onFavorite={() => void favorite([it.id], !it.favorite)} onDelete={() => setDelIds([it.id])} onAnother={() => void another(it)} />
+      onPick={() => toggle(it.id)} onFavorite={() => void favorite([it.id], !it.favorite)} onDelete={() => setDelOne(it)} onAnother={() => void another(it)} onArchive={(on) => void archiveOne(it, on)} />
   );
 
   return (
@@ -272,6 +301,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
       <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef}
         canSelect={canWrite && totalCount > 0} selecting={selecting} onToggleSelect={() => { setSelecting((v) => !v); setPicked(new Set()); setBulk({ busy: false, result: "" }); }} status={statusRow}>
         <button type="button" className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ {t("content.libraryView.izbrannoe")}{fav || favCount ? ` · ${favCount}` : ""}</button>
+        <button type="button" className={clsx("btn-ghost px-3", archived && "border-primary text-primary")} aria-pressed={archived} data-testid="library-archive-toggle" onClick={() => setArchived((v) => !v)}>{t("content.libMenu.showArchive")}</button>
         {canWrite && <ManageTags tags={tags} businesses={writable} defaultBusiness={biz || writable[0]} busy={bulk.busy} onRename={renameTag} onDelete={setDelTag} onCreate={createTag} />}
       </LibraryToolbar>
       {tags.some((x) => x.n > 0 || x.id === tag) && (
@@ -280,14 +310,14 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         </div>
       )}
 
-      {video && format === "reel" && <VideoDrafts biz={biz} projects={draftList} />}
+      {video && format === "reel" && <VideoDrafts biz={biz} projects={draftList} writable={writable} onChanged={() => void loadDrafts()} />}
       {video && drafts && "error" in drafts && (format === "reel" || format === "") && (
         <p role="alert" className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="library-drafts-error">{t("content.wp4.lib.draftsError")}<button type="button" className="btn-ghost ml-auto px-3" onClick={() => void loadDrafts()}>{t("content.libraryView.povtorit")}</button></p>
       )}
       {video && format === "" && draftN > 0 && (
         <details className="card p-3" data-testid="library-drafts-all">
           <summary className="cursor-pointer text-sm font-semibold">{t("content.wp4.lib.draftsInAll", { n: draftN })}</summary>
-          <div className="mt-3"><VideoDrafts biz={biz} projects={draftList} /></div>
+          <div className="mt-3"><VideoDrafts biz={biz} projects={draftList} writable={writable} onChanged={() => void loadDrafts()} /></div>
         </details>
       )}
 
@@ -357,6 +387,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
 
       <ConfirmDialog open={!!delIds} onClose={() => setDelIds(null)} danger busy={bulk.busy} title={t("content.libraryView.udalitVybrannoe", { n: delIds?.length ?? 0 })} description={t("content.libraryView.udalyatsyaTolko")} confirmLabel={t("content.libraryView.udalit")}
         onConfirm={() => remove(delIds ?? [])} />
+      <ConfirmDialog open={!!delOne} onClose={() => setDelOne(null)} danger busy={bulk.busy} title={t("content.libMenu.deleteTitle", { title: delOne ? titleOf(delOne) : "" })} description={t("content.libMenu.deleteText")} confirmLabel={t("content.libMenu.delete")}
+        onConfirm={() => delOne ? removeOne(delOne) : undefined} />
       <ConfirmDialog open={!!delTag} onClose={() => setDelTag(null)} danger busy={bulk.busy} title={t("content.libraryView.udalitTegName", { name: delTag?.name ?? "" })} description={t("content.libraryView.tegSnimetsya", { n: delTag?.n ?? 0 })} confirmLabel={t("content.libraryView.udalitTeg")}
         onConfirm={() => delTag ? dropTag(delTag) : undefined} />
     </div>

@@ -43,3 +43,29 @@ export function buildPercent(reached: readonly string[]): number {
   const n = BUILD_PHASES.filter((p) => reached.includes(p)).length;
   return Math.min(95, Math.round((n / BUILD_PHASES.length) * 100));
 }
+
+/**
+ * Slides of a card (owner 13.12: «11 слайдов» on a 5-slide carousel — the sources and the outputs were summed).
+ * A carousel counts the slides of its CURRENT version: the composition's slides, else its rendered outputs, else its sources.
+ * Other formats: the outputs, else the sources. Never the union of both, never old versions.
+ */
+export function slideCountOf(p: { format: string; composition?: Record<string, unknown> | null; outputAssetIds?: readonly string[] | null; sourceAssetIds?: readonly string[] | null }): number {
+  const out = new Set(p.outputAssetIds ?? []).size, src = new Set(p.sourceAssetIds ?? []).size;
+  if (p.format === "carousel") {
+    const slides = (p.composition as { slides?: unknown } | null | undefined)?.slides;
+    if (Array.isArray(slides) && slides.length) return slides.length;
+  }
+  return out || src;
+}
+
+/** Quick actions of a Library card («⋯», owner 13.12). Published / out on a network → only «В архив», never «Удалить». */
+export type CardAction = "open" | "edit" | "duplicate" | "download" | "archive" | "unarchive" | "delete";
+export function cardActions(it: { canWrite: boolean; deletable: boolean; archived: boolean; canEdit: boolean; canDuplicate: boolean; canDownload: boolean }): CardAction[] {
+  const out: CardAction[] = ["open"];
+  if (it.canEdit && it.canWrite) out.push("edit");
+  if (it.canDuplicate && it.canWrite) out.push("duplicate");
+  if (it.canDownload) out.push("download");
+  if (it.canWrite) out.push(it.archived ? "unarchive" : "archive");
+  if (it.canWrite && it.deletable) out.push("delete");
+  return out;
+}

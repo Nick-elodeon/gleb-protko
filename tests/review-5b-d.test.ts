@@ -43,7 +43,8 @@ describe("review 5b: library delete keeps posts with live publications", () => {
     await D().insert(S().publicationDeliveries).values([dl(pub.id, "published", "1"), dl(unk.id, "unknown", "2"), dl(plain.id, "failed", "3")]);
     const r = await lib.organize(owner, [pub.id, unk.id, plain.id], { op: "delete" });
     expect(r).toMatchObject({ changed: 1, skipped: 2 });
-    expect((await D().select().from(S().posts)).map((p) => p.id).sort()).toEqual([pub.id, unk.id].sort());
+    // soft delete (owner 13.12): the plain failed one leaves the Library; the two that are out stay
+    expect((await lib.libraryList(owner, {})).items.map((i) => i.post.id).sort()).toEqual([pub.id, unk.id].sort());
     void polarOnly; void viewer;
   });
 });

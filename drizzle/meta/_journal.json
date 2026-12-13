@@ -344,6 +344,13 @@
       "when": 1797116912431,
       "tag": "0048_asset_speech_cloud",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797156764106,
+      "tag": "0049_library_soft_delete",
+      "breakpoints": true
     }
   ]
 }

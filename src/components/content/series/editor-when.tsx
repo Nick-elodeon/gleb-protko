@@ -7,12 +7,17 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { t as tl } from "@/i18n";
 import { api, errorMessage } from "@/lib/api-client";
-import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, stickerOf, type WhenPlan } from "./when-picker";
+import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "./when-picker";
 import { seriesLabel } from "./series-text";
 import type { CalendarSeries } from "@/lib/content/cal/types";
 
-export function EditorWhen({ postId, story, scheduledAt, series, sticker, disabled, prepare, approveOnce, onMessage }: {
+export function EditorWhen({ postId, story, scheduledAt, slotAt = null, channels = ["instagram"], series, sticker, disabled, prepare, approveOnce, onMessage, onCancel }: {
   postId: string; story: boolean; scheduledAt: string | null;
+  /** The brand's nearest free time (`nextSlot`): the default moment when the post has no planned time of its own. */
+  slotAt?: string | null;
+  /** Where the post goes (`instagram`, `manual:facebook`, …): the line under the button says it in words. */
+  channels?: string[];
+  onCancel: () => void;
   /** The series this post already belongs to: then only «Один раз» (this post alone) is offered. */
   series: Omit<CalendarSeries, "date"> | null;
   sticker: { link?: string; note?: string } | null;
@@ -23,7 +28,7 @@ export function EditorWhen({ postId, story, scheduledAt, series, sticker, disabl
   onMessage: (m: { ok: boolean; text: string }) => void;
 }) {
   const router = useRouter();
-  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker));
+  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker, slotAt));
   const [busy, setBusy] = useState(false);
   const check = planCheck(plan);
   const go = async () => {
@@ -48,8 +53,12 @@ export function EditorWhen({ postId, story, scheduledAt, series, sticker, disabl
   return (
     <div className="w-full space-y-3" data-testid="editor-when">
       {series && <p className="text-sm" data-testid="in-series">{tl("series.inSeries", { label: seriesLabel(series) })}</p>}
-      <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!series} story={story} disabled={disabled || busy} />
-      <button type="button" className="btn-primary w-full sm:w-auto" disabled={disabled || busy || !check.n || !!check.problem} onClick={() => void go()} data-testid="editor-plan">{confirmLabel(check.n)}</button>
+      <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!series} story={story} disabled={disabled || busy} slotAt={slotAt} />
+      <p className="text-sm text-ink-2" data-testid="when-channels">{channelsNote(channels)}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel} data-testid="editor-plan-cancel">{tl("series.cancel")}</button>
+        <button type="button" className="btn-primary" disabled={disabled || busy || !check.n || !!check.problem} onClick={() => void go()} data-testid="editor-plan">{confirmLabel(check.n, check.first)}</button>
+      </div>
     </div>
   );
 }

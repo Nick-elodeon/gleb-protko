@@ -15,6 +15,8 @@ import { FormatBadge, StatusBadge } from "@/components/ui";
 import { StatusPill } from "@/components/ui/status-pill";
 import { reelNeedsMontage } from "@/lib/content/reel-state";
 import { PostEditor } from "./editor";
+import { nextSlot } from "@/lib/posts";
+import { defaultChannels } from "@/lib/content/publish/deliveries";
 import { CarouselPanel } from "./carousel-panel";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { returnLabel, safeReturnTo } from "@/lib/ui/return-to";
@@ -22,7 +24,7 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { canOpenPost } from "@/lib/content/post-access";
 import { chipOf } from "@/lib/content/publish/queue-view";
-import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
+import { DeliveryChip } from "@/components/content/delivery-actions";
 import { RetryPost } from "@/components/content/retry-post";
 import { IdeaScoreBars } from "@/components/content/ie/idea-score-bars";
 import { IdeaAnalyseButton } from "@/components/content/ie/idea-analyse-button";
@@ -92,6 +94,11 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     : post.status === "generating" && !carouselMode && Date.now() - post.updatedAt.getTime() <= (post.format === "reel" ? 15 : 5) * 60_000
       ? (() => { const ph = postBuildPhase(events); return { step: ph.phase === "text" ? (post.format === "reel" ? tl("content.wp3.phaseReelText") : tl("content.wp3.phaseText")) : (post.format === "reel" ? tl("content.wp3.phaseReelBuild") : tl("content.wp3.phaseBuild")), percent: ph.percent }; })()
       : null;
+  // «Когда выпустить?» stands on the brand's nearest free time (the same rule as «В ближайшее свободное время») and names the real channels
+  const live = ["approved", "scheduled", "publishing", "published"].includes(post.status);
+  const slotAt = live ? null : await nextSlot(post.format, new Date(), post.business).then((d) => d.toISOString()).catch(() => null);
+  const channels = await defaultChannels(post).catch(() => ["instagram"]);
+  const packageReady = ["ready", "approved", "scheduled", "failed", "published"].includes(post.status);
   const postTitle = named ? clipName(named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
   return (
     <div className="space-y-5">
@@ -100,7 +107,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         {/* audit 09.12 P2-1: the page says what it is — this post's name (its idea or the first line of the request), not «Студия» */}
         <h1 className="h1 mr-2 min-w-0 max-w-full truncate" title={postTitle} data-testid="post-title">{postTitle}</h1>
         <FormatBadge format={post.format} />
-        {preparing ? <StatusPill tone="waiting" dot={false}>{tl("content.postPage.preparingPill")}</StatusPill> : post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : <StatusBadge status={post.status} />}
+        {/* one status word: a carousel shows its own status in its header (round 2: «Готов» + «На проверке» side by side) */}
+        {preparing ? <StatusPill tone="waiting" dot={false}>{tl("content.postPage.preparingPill")}</StatusPill> : post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : carouselMode ? null : <StatusBadge status={post.status} />}
         {post.scheduledAt && ["scheduled", "approved"].includes(post.status) && (
           <span className="text-sm text-muted">· {formatInTimeZone(post.scheduledAt, tz, "dd.MM HH:mm")}</span>
         )}
@@ -135,9 +143,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
           <div className="grid gap-2 sm:grid-cols-2">{chips.map((c) => <DeliveryChip key={c.id} chip={c} canWrite={can(session, "content.write", {})} canResolve={can(session, "content.publish", {})} />)}</div>
         </section>
       )}
-      {["ready", "approved", "scheduled", "failed", "published"].includes(post.status) && <div><PackageButton postId={post.id} /></div>}
       {preparing && realise?.status === "working" ? <PreparingPost step={preparing.step} percent={preparing.percent} /> : carouselMode ? (
-        <CarouselPanel postId={post.id} back={back} canSetDesign={session?.role === "owner" || session?.role === "manager"} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
+        <CarouselPanel postId={post.id} back={back} title={postTitle} slotAt={slotAt} packageReady={packageReady} canSetDesign={session?.role === "owner" || session?.role === "manager"} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
       ) : (
       <PostEditor
         post={{
@@ -154,6 +161,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
         series={series ? { id: series.id, mode: series.mode, freq: series.freq, interval: series.interval, byWeekday: series.byWeekday, time: series.time } : null}
         storySticker={post.storySticker ?? null}
+        slotAt={slotAt} channels={channels} packageReady={packageReady}
         canApprove={canApprove}
         backHref={back.href}
         aiReady={await aiReady()}

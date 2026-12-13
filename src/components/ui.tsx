@@ -81,7 +81,7 @@ const POST_TONE: Record<Post["status"], StatusTone> = {
   scheduled: "progress", publishing: "progress", published: "done", failed: "problem", rejected: "muted",
 };
 export const STATUS_TEXT: Record<Post["status"], string> = {
-  draft: "Черновик", generating: "Готовлю пост…", ready: "Готов", pending_approval: "Ждёт одобрения", approved: "Одобрен",
+  draft: "Черновик", generating: "Готовлю пост…", ready: "Ждёт одобрения", pending_approval: "Ждёт одобрения", approved: "Одобрен",
   scheduled: "Запланирован", publishing: "Публикуется…", published: "Опубликован", failed: "Ошибка", rejected: "Отклонён",
 };
 

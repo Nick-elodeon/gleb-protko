@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { t as tl } from "@/i18n";
-import { DateTimeField } from "@/components/ui/date-time-field";
+import { DateTimeField, DateField, TimeField } from "@/components/ui/date-time-field";
 import { SCHEDULE_MIN_LEAD_MIN, SCHEDULE_MIN_LEAD_MS } from "@/lib/content/schedule-min";
 import {
   addDaysYmd, expandSeries, instantToWall, isoWeekday, seriesProblem, wallToInstant, SERIES_MAX_DAYS,
@@ -23,6 +23,8 @@ export type WhenPlan = {
   when: string | null;
   freq: SeriesFreq; every2: boolean; byWeekday: number[]; time: string; start: string; until: string;
   dates: string[]; times: Record<string, string>; exdates: string[];
+  /** «Повторять → Показать даты»: a day of the rule moved to another day (old → new). With any shift the series is sent as its list of dates. */
+  shifts: Record<string, string>;
   sticker: StickerState;
 };
 
@@ -34,23 +36,69 @@ const PROBLEM: Record<NonNullable<ReturnType<typeof seriesProblem>>, () => strin
   noWeekdays: () => tl("series.problem.noWeekdays"), badInterval: () => tl("series.problem.badInterval"),
 };
 const tomorrowAt8 = () => wallToInstant(addDaysYmd(instantToWall(new Date()).date, 1), "08:00").toISOString();
+/** «Повторять → До» by default: four weeks after the first date. */
+export const UNTIL_DEFAULT_DAYS = 28;
 
-/** The starting plan: the post's planned moment (or tomorrow 08:00); «Повторять» every week on its weekday until four weeks later. */
-export function initialPlan(when: string | null, sticker?: { link?: string; note?: string } | null): WhenPlan {
-  const base = when && Date.parse(when) > Date.now() ? when : null;
-  const first = instantToWall(new Date(base ?? tomorrowAt8()));
+/**
+ * The first date of «Повторять»: the nearest day from today that the rule takes (a picked weekday, a weekday for «По будням», any day for
+ * «Каждый день») whose moment at `time` is still at least the minimum lead ahead. Choosing «пн» moves the first date to the next Monday.
+ */
+export function nearestStart(freq: SeriesFreq, byWeekday: readonly number[], time: string, now = Date.now()): string {
+  const today = instantToWall(new Date(now)).date;
+  for (let i = 0; i < 21; i++) {
+    const d = addDaysYmd(today, i);
+    const wd = isoWeekday(d);
+    const fits = freq === "daily" || (freq === "weekdays" ? wd <= 5 : byWeekday.includes(wd));
+    if (fits && wallToInstant(d, /^\d{2}:\d{2}$/.test(time) ? time : "00:00").getTime() >= now + MIN_LEAD_MS) return d;
+  }
+  return addDaysYmd(today, 1);
+}
+
+/**
+ * The starting plan. «Один раз» stands on the post's own planned moment when it is still ahead, else on the brand's nearest free time
+ * (`slotAt`, the same rule as «В ближайшее свободное время»), else tomorrow 08:00 — the person sees a ready moment, never an empty field.
+ * «Повторять»: every week on that weekday, until four weeks later.
+ */
+export function initialPlan(when: string | null, sticker?: { link?: string; note?: string } | null, slotAt?: string | null, now = Date.now()): WhenPlan {
+  const ahead = (x: string | null | undefined) => (x && Date.parse(x) >= now + MIN_LEAD_MS ? x : null);
+  const base = ahead(when) ?? ahead(slotAt) ?? tomorrowAt8();
+  const first = instantToWall(new Date(base));
   return {
-    mode: "once", when: base, freq: "weekly", every2: false, byWeekday: [isoWeekday(first.date)], time: base ? first.time : "08:00",
-    start: first.date, until: addDaysYmd(first.date, 28), dates: [], times: {}, exdates: [],
+    mode: "once", when: base, freq: "weekly", every2: false, byWeekday: [isoWeekday(first.date)], time: first.time,
+    start: first.date, until: addDaysYmd(first.date, UNTIL_DEFAULT_DAYS), dates: [], times: {}, exdates: [], shifts: {},
     sticker: { on: !!sticker, link: sticker?.link ?? "", note: sticker?.note ?? "" },
   };
+}
+
+/** A weekday chip / frequency change: the first date goes to the nearest day the rule takes; «До» keeps its four weeks when it was not changed. */
+export function withRule(p: WhenPlan, patch: Partial<Pick<WhenPlan, "freq" | "byWeekday" | "time">>, now = Date.now()): WhenPlan {
+  const next = { ...p, ...patch, shifts: {}, exdates: [] };
+  if (next.freq === "weekly" && !next.byWeekday.length) return next;
+  const start = nearestStart(next.freq, next.byWeekday, next.time, now);
+  const untilWasDefault = p.until === addDaysYmd(p.start, UNTIL_DEFAULT_DAYS);
+  return { ...next, start, until: untilWasDefault || p.until < start ? addDaysYmd(start, UNTIL_DEFAULT_DAYS) : p.until };
+}
+
+/** «пт 18 дек, 18:00» — the moment on the confirm button. */
+export function momentLabel(at: Date | string): string {
+  const w = instantToWall(new Date(at));
+  return `${weekdayShort(isoWeekday(w.date))} ${dayShort(w.date)}, ${w.time}`;
+}
+
+/** The rule alone (no shifted days): what «Повторять» lists. */
+function ruleSpec(p: WhenPlan): SeriesSpec {
+  return { mode: "rule", rule: { freq: p.freq, interval: p.freq === "weekdays" ? 1 : p.every2 ? 2 : 1, byWeekday: p.freq === "weekly" ? p.byWeekday : [], time: p.time, startDate: p.start, untilDate: p.until }, exdates: p.exdates };
 }
 
 /** The series the plan describes, or null for «Один раз». */
 export function planSpec(p: WhenPlan): SeriesSpec | null {
   if (p.mode === "once") return null;
   if (p.mode === "dates") return { mode: "dates", dates: p.dates, time: p.time, times: p.times, exdates: p.exdates };
-  return { mode: "rule", rule: { freq: p.freq, interval: p.freq === "weekdays" ? 1 : p.every2 ? 2 : 1, byWeekday: p.freq === "weekly" ? p.byWeekday : [], time: p.time, startDate: p.start, untilDate: p.until }, exdates: p.exdates };
+  const rule = ruleSpec(p);
+  if (!Object.keys(p.shifts).length) return rule;
+  // a moved day: the series goes as its list of dates (each still its own post), the moved one on its new day
+  const dates = expandSeries(rule).map((o) => p.shifts[o.date] ?? o.date);
+  return { mode: "dates", dates: [...new Set(dates)].sort(), time: p.time, times: {}, exdates: [] };
 }
 
 /** How many posts the plan makes, and what is wrong (a text) when it cannot be confirmed. */
@@ -68,8 +116,21 @@ export function planCheck(p: WhenPlan, now = Date.now()): { n: number; problem: 
   return { n: all.length, problem: first.getTime() < now + MIN_LEAD_MS ? tl("series.problem.past", { min: SCHEDULE_MIN_LEAD_MIN }) : null, first };
 }
 
-/** Confirm button words: «Одобрить и запланировать» / «… 9 публикаций». */
-export const confirmLabel = (n: number) => (n > 1 ? tl("series.go.many", { n }) : tl("series.go.one"));
+/** Confirm button words: «Одобрить и запланировать на пт 18 дек, 18:00» / «Одобрить и запланировать 9 публикаций с пт 18 дек, 18:00». */
+export const confirmLabel = (n: number, first?: Date | null) => {
+  if (!first) return n > 1 ? tl("series.go.many", { n }) : tl("series.go.one");
+  return n > 1 ? tl("series.go.manyFrom", { n, when: momentLabel(first) }) : tl("series.go.oneAt", { when: momentLabel(first) });
+};
+
+/** «Пост выйдет сам в Instagram и Facebook в это время» — from the channels the post really goes to (`instagram`, `manual:facebook`, …). */
+export function channelsNote(channels: readonly string[]): string {
+  const name = (n: string) => (n === "facebook" ? "Facebook" : n === "threads" ? "Threads" : "Instagram");
+  const join = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${tl("series.and")} ${xs[xs.length - 1]}`);
+  const auto = [...new Set(channels.filter((c) => !c.startsWith("manual:")).map(name))];
+  const manual = [...new Set(channels.filter((c) => c.startsWith("manual:")).map((c) => name(c.slice(7))))];
+  const parts = [auto.length ? tl("series.note.auto", { where: join(auto) }) : "", manual.length ? tl("series.note.manual", { where: join(manual) }) : ""].filter(Boolean);
+  return parts.length ? parts.join(" ") : tl("series.note.none");
+}
 
 /** The sticker part of the request (null = an ordinary story). */
 export const stickerOf = (s: StickerState) => (s.on ? { ...(s.link.trim() ? { link: s.link.trim() } : {}), ...(s.note.trim() ? { note: s.note.trim() } : {}) } : null);
@@ -117,8 +178,10 @@ function MultiMonth({ picked, onToggle, today }: { picked: readonly string[]; on
  * The picker. `allowSeries` false (a post that already is one of a series) shows only «Один раз».
  * `story` shows the sticker switch (owner 13.12: stickers / links / polls / music → a Telegram reminder instead of the API).
  */
-export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, disabled, modes = ["once", "dates", "repeat"] }: {
+export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, disabled, modes = ["once", "dates", "repeat"], slotAt = null }: {
   plan: WhenPlan; setPlan: (fn: (p: WhenPlan) => WhenPlan) => void; allowSeries?: boolean; story?: boolean; disabled?: boolean;
+  /** The brand's nearest free time: «Один раз» says so when it stands on it. */
+  slotAt?: string | null;
   /** Which choices the segmented control offers (the calendar «Повторить» has no «Один раз»). */
   modes?: WhenMode[];
 }) {
@@ -126,16 +189,30 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
   const today = instantToWall(new Date()).date;
   const set = (patch: Partial<WhenPlan>) => setPlan((p) => ({ ...p, ...patch }));
   const spec = planSpec(plan);
-  // every day the rule makes, removed ones included (so a removed day can be put back)
-  const listed = useMemo(() => (spec ? expandSeries({ ...spec, exdates: [] } as SeriesSpec) : []), [spec]);
+  // every day the rule makes, removed ones included (so a removed day can be put back); «Повторять» lists its rule, moved days shown moved
+  const listed = useMemo(() => (plan.mode === "once" ? [] : expandSeries(plan.mode === "repeat" ? { ...ruleSpec(plan), exdates: [] } : { ...spec!, exdates: [] } as SeriesSpec)),
+    [plan, spec]); // eslint-disable-line react-hooks/exhaustive-deps
   const check = planCheck(plan);
-  const shownDates = listed.map((o) => o.date).filter((d) => !plan.exdates.includes(d));
+  const shownDates = listed.map((o) => plan.shifts[o.date] ?? o.date).filter((d) => !plan.exdates.includes(d));
   const toggleDate = (d: string) => set({ dates: plan.dates.includes(d) ? plan.dates.filter((x) => x !== d) : [...plan.dates, d].sort() });
+  /** «Показать даты»: one day moved to another (a chosen date keeps its own time). */
+  const shiftDate = (from: string, to: string) => setPlan((p) => {
+    if (to === from || to < today) return p;
+    if (p.mode === "dates") {
+      const { [from]: time, ...rest } = p.times;
+      return { ...p, dates: [...new Set(p.dates.map((x) => (x === from ? to : x)))].sort(), times: time ? { ...rest, [to]: time } : rest };
+    }
+    return { ...p, shifts: { ...p.shifts, [from]: to } };
+  });
   const changeMode = (mode: WhenMode) => setPlan((p) => {
     if (mode === "once" || !p.when) return { ...p, mode };
-    // the picked moment becomes the first day and the time of the series
+    // the picked moment becomes the time of the series; «Повторять» starts on the nearest day its weekdays take
     const w = instantToWall(new Date(p.when));
-    return { ...p, mode, start: w.date, time: w.time, byWeekday: p.mode === "once" ? [isoWeekday(w.date)] : p.byWeekday, until: p.until < w.date ? addDaysYmd(w.date, 28) : p.until, dates: p.dates.length ? p.dates : [w.date] };
+    if (mode === "repeat") {
+      const byWeekday = p.mode === "once" ? [isoWeekday(w.date)] : p.byWeekday;
+      return withRule({ ...p, mode, start: w.date, until: addDaysYmd(w.date, UNTIL_DEFAULT_DAYS) }, { byWeekday, time: w.time });
+    }
+    return { ...p, mode, time: w.time, dates: p.dates.length ? p.dates : [w.date] };
   });
 
   return (
@@ -149,12 +226,13 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
       </div>
 
       {plan.mode === "once" && <DateTimeField value={plan.when} onChange={(when) => set({ when })} hint={false} disabled={disabled} className="w-full" />}
+      {plan.mode === "once" && slotAt && plan.when && Date.parse(plan.when) === Date.parse(slotAt) && <p className="text-xs text-muted" data-testid="when-slot-hint">{tl("series.slotHint")}</p>}
 
       {plan.mode === "repeat" && (
         <div className="space-y-3">
           <div>
             <span className="label">{tl("series.freq.label")}</span>
-            <Segmented label={tl("series.freq.label")} value={plan.freq} disabled={disabled} onChange={(freq) => set({ freq })}
+            <Segmented label={tl("series.freq.label")} value={plan.freq} disabled={disabled} onChange={(freq) => setPlan((p) => withRule(p, { freq }))}
               options={[{ v: "weekly", label: tl("series.freq.weekly") }, { v: "daily", label: tl("series.freq.daily") }, { v: "weekdays", label: tl("series.freq.weekdays") }]} />
             {plan.freq !== "weekdays" && (
               <label className="mt-2 flex items-center gap-2 text-sm">
@@ -170,20 +248,21 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => {
                   const on = plan.byWeekday.includes(d);
                   return <button key={d} type="button" aria-pressed={on} disabled={disabled} data-testid={`series-day-${d}`}
-                    onClick={() => set({ byWeekday: on ? plan.byWeekday.filter((x) => x !== d) : [...plan.byWeekday, d].sort() })}
+                    onClick={() => setPlan((p) => withRule(p, { byWeekday: on ? p.byWeekday.filter((x) => x !== d) : [...p.byWeekday, d].sort() }))}
                     className={clsx("min-h-[40px] min-w-[44px] rounded-full border px-3 text-sm font-semibold", on ? "border-primary bg-primary text-white" : "border-line text-ink")}>{weekdayShort(d)}</button>;
                 })}
               </div>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block text-sm"><span className="label">{tl("series.start")}</span>
-              <input type="date" className="input" value={plan.start} min={today} disabled={disabled} onChange={(e) => e.target.value && set({ start: e.target.value, ...(plan.until < e.target.value ? { until: addDaysYmd(e.target.value, 28) } : {}) })} /></label>
-            <label className="block text-sm"><span className="label">{tl("series.time")}</span>
-              <input type="time" className="input" value={plan.time} disabled={disabled} onChange={(e) => e.target.value && set({ time: e.target.value })} /></label>
-            <label className="block text-sm"><span className="label">{tl("series.until")}</span>
-              <input type="date" className="input" required value={plan.until} min={plan.start} max={addDaysYmd(plan.start, SERIES_MAX_DAYS)} disabled={disabled} onChange={(e) => e.target.value && set({ until: e.target.value })} />
-              <span className="mt-1 block text-xs text-muted">{tl("series.until.hint")}</span></label>
+            <DateField label={tl("series.start")} value={plan.start} disabled={disabled} className="text-sm"
+              onChange={(v) => v >= today && set({ start: v, shifts: {}, exdates: [], ...(plan.until < v || plan.until === addDaysYmd(plan.start, UNTIL_DEFAULT_DAYS) ? { until: addDaysYmd(v, UNTIL_DEFAULT_DAYS) } : {}) })} />
+            <TimeField label={tl("series.time")} value={plan.time} disabled={disabled} className="text-sm" onChange={(v) => set({ time: v })} />
+            <div className="text-sm">
+              <DateField label={tl("series.until")} value={plan.until} disabled={disabled}
+                onChange={(v) => v >= plan.start && v <= addDaysYmd(plan.start, SERIES_MAX_DAYS) && set({ until: v, shifts: {}, exdates: [] })} />
+              <span className="mt-1 block text-xs text-muted">{tl("series.until.hint")}</span>
+            </div>
           </div>
         </div>
       )}
@@ -192,8 +271,7 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
         <div className="flex flex-wrap items-start gap-3">
           <MultiMonth picked={plan.dates} onToggle={toggleDate} today={today} />
           <div className="min-w-[160px] flex-1 space-y-2">
-            <label className="block text-sm"><span className="label">{tl("series.time")}</span>
-              <input type="time" className="input" value={plan.time} disabled={disabled} onChange={(e) => e.target.value && set({ time: e.target.value })} /></label>
+            <TimeField label={tl("series.time")} value={plan.time} disabled={disabled} className="text-sm" onChange={(v) => set({ time: v })} />
             <p className="text-xs text-muted">{tl("series.dates.pick")}</p>
           </div>
         </div>
@@ -213,16 +291,18 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
             <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto pr-1" data-testid="series-dates">
               {listed.map((o) => {
                 const gone = plan.exdates.includes(o.date);
+                const day = plan.shifts[o.date] ?? o.date;
                 return (
-                  <li key={o.date} className={clsx("flex min-h-[40px] items-center gap-2 rounded-lg border border-line px-2 text-sm", gone && "opacity-50")}>
-                    <span className="num flex-1">{weekdayShort(isoWeekday(o.date))}, {dayShort(o.date)}{gone ? ` · ${tl("series.removed")}` : ""}</span>
+                  <li key={o.date} className={clsx("flex min-h-[40px] flex-wrap items-center gap-2 rounded-lg border border-line px-2 py-1 text-sm", gone && "opacity-50")}>
+                    <span className="num min-w-[88px] flex-1">{weekdayShort(isoWeekday(day))}, {dayShort(day)}{gone ? ` · ${tl("series.removed")}` : ""}</span>
+                    {!gone && <DateField value={day} disabled={disabled} className="w-[150px]" ariaLabel={tl("series.dates.dayFor", { date: dayShort(day) })} onChange={(v) => shiftDate(o.date, v)} />}
                     {plan.mode === "dates" && !gone
-                      ? <input type="time" className="input num w-[110px] py-1" aria-label={tl("series.dates.timeFor", { date: dayShort(o.date) })} value={plan.times[o.date] ?? plan.time}
-                          onChange={(e) => e.target.value && set({ times: { ...plan.times, [o.date]: e.target.value } })} />
+                      ? <TimeField className="w-[84px]" ariaLabel={tl("series.dates.timeFor", { date: dayShort(o.date) })} value={plan.times[o.date] ?? plan.time}
+                          onChange={(v) => set({ times: { ...plan.times, [o.date]: v } })} />
                       : <span className="num text-muted">{o.time}</span>}
                     {gone
                       ? <button type="button" className="btn-ghost min-h-[36px] px-2 text-xs" onClick={() => set({ exdates: plan.exdates.filter((x) => x !== o.date) })}>{tl("series.restore")}</button>
-                      : <button type="button" className="btn-ghost min-h-[36px] px-2" aria-label={tl("series.remove", { date: dayShort(o.date) })}
+                      : <button type="button" className="btn-ghost min-h-[36px] px-2" aria-label={tl("series.remove", { date: dayShort(day) })}
                           onClick={() => plan.mode === "dates" ? toggleDate(o.date) : set({ exdates: [...plan.exdates, o.date] })}>×</button>}
                   </li>
                 );

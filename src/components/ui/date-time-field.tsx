@@ -87,3 +87,51 @@ export function DateTimeField({ value, onChange, label, required, disabled, name
     </div>
   );
 }
+
+/**
+ * Одна дата «ДД.ММ.ГГГГ» с кнопкой календаря — то же поле, что в «Один раз» (никаких браузерных mm/dd/yyyy).
+ * `value`/`onChange` — «YYYY-MM-DD» (стенная дата Риги); пустое или неполное поле наверх не уходит.
+ */
+export function DateField({ value, onChange, label, disabled, className, ariaLabel }: {
+  value: string; onChange: (ymd: string) => void; label?: string; disabled?: boolean; className?: string; ariaLabel?: string;
+}) {
+  const id = useId();
+  const [text, setText] = useState(toRu(value));
+  const [last, setLast] = useState(value);
+  const picker = useRef<HTMLInputElement>(null);
+  if (value !== last) { setLast(value); if (fromRu(text) !== value) setText(toRu(value)); }
+  const ok = !text || !!fromRu(text);
+  const put = (v: string) => { setText(v); const ymd = fromRu(v); if (ymd && ymd !== value) onChange(ymd); };
+  return (
+    <div className={className}>
+      {label && <label htmlFor={id} className="label">{label}</label>}
+      <div className="relative">
+        <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={10} disabled={disabled} aria-label={label ? undefined : ariaLabel}
+          aria-invalid={!ok} className="input num pr-10" value={text} onChange={(e) => put(maskDate(e.target.value))} />
+        <button type="button" disabled={disabled} aria-label="Выбрать дату в календаре" onClick={() => picker.current?.showPicker?.()}
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink"><Icon name="calendar" className="h-4 w-4" /></button>
+        <input ref={picker} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" value={fromRu(text) ?? ""}
+          onChange={(e) => e.target.value && put(toRu(e.target.value))} />
+      </div>
+    </div>
+  );
+}
+
+/** Время «ЧЧ:ММ», 24 часа, текстом (без AM/PM браузера). `onChange` получает только полное верное время. */
+export function TimeField({ value, onChange, label, disabled, className, ariaLabel }: {
+  value: string; onChange: (hm: string) => void; label?: string; disabled?: boolean; className?: string; ariaLabel?: string;
+}) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  const [last, setLast] = useState(value);
+  if (value !== last) { setLast(value); setText(value); }
+  const ok = /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+  return (
+    <div className={className}>
+      {label && <label htmlFor={id} className="label">{label}</label>}
+      <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={5} disabled={disabled} aria-invalid={!!text && !ok}
+        aria-label={label ? undefined : ariaLabel ?? "Время, 24 часа"} className="input num text-center" value={text}
+        onChange={(e) => { const v = maskTime(e.target.value); setText(v); if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) && v !== value) onChange(v); }} />
+    </div>
+  );
+}

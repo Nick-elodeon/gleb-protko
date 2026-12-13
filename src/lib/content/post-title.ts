@@ -35,9 +35,18 @@ export function briefTitle(brief: string | null | undefined): string {
   return oneLine(line).replace(/[.:;,\s]+$/u, "");
 }
 
-/** The name without the format fallback (callers add their own word for «no name»). */
+/** True when the brief's first line is a structured one («Тема: …», «Крючок (…): …», «на тему «…»») — its topic is a real name. */
+const structured = (brief: string | null | undefined) => { const l = firstLine(brief); return !!l && (TOPIC.test(l) || HOOK.test(l) || ON_TOPIC.test(l)); };
+/** «сделай карусель про сауну» → «Сделай карусель про сауну»: a name starts with a capital letter. */
+const capital = (s: string) => (s ? s[0].toLocaleUpperCase() + s.slice(1) : s);
+
+/**
+ * The name without the format fallback (callers add their own word for «no name»). Round 2: a free request typed by the person
+ * («карусель про зимнюю сауну, 5 слайдов») is not a name — the caption's first line comes before it.
+ */
 export function namedPostTitle(p: { ideaTitle?: string | null; brief?: string | null; caption?: string | null }): string {
-  return oneLine(p.ideaTitle ?? "") || briefTitle(p.brief) || oneLine(firstLine(p.caption));
+  const caption = oneLine(firstLine(p.caption)).replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, "");
+  return capital(oneLine(p.ideaTitle ?? "") || (structured(p.brief) ? briefTitle(p.brief) : "") || caption || briefTitle(p.brief));
 }
 
 /** Clipped to `max` characters with «…». */

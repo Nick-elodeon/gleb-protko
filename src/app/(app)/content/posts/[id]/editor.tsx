@@ -43,6 +43,10 @@ export function PostEditor(props: {
   /** Stage 2: the series this post is one of, and the sticker of a story (a Telegram reminder instead of the API). */
   series?: { id: string; mode: "rule" | "dates"; freq: "weekly" | "daily" | "weekdays" | null; interval: number; byWeekday: number[]; time: string } | null;
   storySticker?: { link?: string; note?: string } | null;
+  /** The brand's nearest free time (the default of «Когда выпустить?») and where the post goes (the line «Пост выйдет сам в …»). */
+  slotAt?: string | null; channels?: string[];
+  /** «Скачать пакет для ручной публикации» in «⋯» (a post with a finished render). */
+  packageReady?: boolean;
 }) {
   const { post } = props;
   const router = useRouter();
@@ -141,6 +145,7 @@ export function PostEditor(props: {
     ...(canApprove && !published ? [{ key: "now", label: tl("content.editor.opublikovatSeychas"), onClick: () => setNowOpen(true), disabled: !!busy || working || !images.length || needsMontage }] : []),
     ...(!published ? [{ key: "tg", label: tl("content.editor.pokazatVTelegram"), onClick: () => void call("tg", "POST", { action: "send_preview" }, tl("content.editor.otpravlenoVTelegram")) }] : []),
     ...files.map((m, i) => ({ key: `f${m.id}`, label: `${tl("content.editor.download")}: ${m.kind === "video" ? tl("content.editor.video") : tl("content.editor.kadr2")} ${i + 1}`, href: mediaUrl(m, "original") })),
+    ...(props.packageReady ? [{ key: "package", label: tl("content.postPage.package"), href: `/api/content/posts/${post.id}/package?download=1` }] : []),
     ...(!published && post.status !== "publishing" ? [{ key: "pub", label: tl("content.editor.uzheOpublikovan"), onClick: () => setPubOpen(true) }] : []),
     ...(!published && post.status !== "rejected" ? [{ key: "reject", label: tl("content.editor.nePublikovat"), onClick: () => void call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno")) }] : []),
     ...(!["publishing", "published", "scheduled"].includes(post.status) ? [{ key: "del", label: tl("content.editor.udalitPost"), onClick: () => setDelOpen(true), danger: true }] : []),
@@ -268,7 +273,9 @@ export function PostEditor(props: {
             {canApprove ? (
               <div className="flex flex-wrap items-center gap-2">
                 {/* ONE main action per state: a post not planned yet → «Одобрить и запланировать»; a planned one → change the time or take it off */}
-                {!planned && <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setSchedOpen(true)} className="btn-primary" data-testid="post-approve-plan">{tl("content.cw.publish")}</button>}
+                {/* unsaved text / slides: the one main step is to save them — approving now would approve the old text */}
+                {!planned && (dirtyFrames || dirtyText) && <button disabled={!!busy} onClick={() => void save()} className="btn-primary" data-testid="post-save-edits">{tl("content.cw.saveEdits")}</button>}
+                {!planned && !(dirtyFrames || dirtyText) && <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setSchedOpen(true)} className="btn-primary" data-testid="post-approve-plan">{tl("content.cw.publish")}</button>}
                 {planned && <button disabled={!!busy || working} onClick={() => setSchedOpen(true)} className="btn-ghost" data-testid="post-change-time">{tl("content.editor.changeTime")}</button>}
                 {planned && <button disabled={!!busy} onClick={() => call("unschedule", "POST", { action: "unschedule" }, tl("content.editor.snyatoSRaspisaniya"))} className="btn-ghost" data-testid="unschedule">{tl("content.editor.snyatSRaspisaniya")}</button>}
                 <PostMore busy={!!busy} items={moreItems} />
@@ -424,12 +431,12 @@ export function PostEditor(props: {
           <div className="space-y-3" data-testid="post-schedule">
             {planned && when && <p className="text-sm font-bold">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
             {/* stage 2 «Когда выйдет» inside the one primary flow: Один раз · Несколько дат · Повторять (+ the sticker switch of a story) */}
-            <EditorWhen postId={post.id} story={post.format === "story"} scheduledAt={when} series={props.series ?? null} sticker={props.storySticker ?? null}
+            <EditorWhen postId={post.id} story={post.format === "story"} scheduledAt={when} slotAt={props.slotAt ?? null} channels={props.channels} series={props.series ?? null} sticker={props.storySticker ?? null}
+              onCancel={() => setSchedOpen(false)}
               disabled={!images.length || !!busy || working || needsMontage}
               prepare={async () => { if (dirtyFrames || dirtyText) { if (!(await save())) return false; if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; } } return true; }}
               approveOnce={async (w) => { if (await approve(w)) setSchedOpen(false); }}
               onMessage={(m) => { setMsg(m); if (m.ok) setSchedOpen(false); }} />
-            <button disabled={!!busy || working || !images.length || needsMontage} onClick={async () => { if (await approve("slot")) setSchedOpen(false); }} className="btn-ghost w-full" data-testid="post-schedule-slot">{tl("content.editor.vBlizhayshiySlot")}</button>
             {msg && !msg.ok && <p role="alert" className="text-sm font-semibold text-bad-text">{msg.text}</p>}
           </div>
         </Dialog>
@@ -473,14 +480,14 @@ function PostMore({ items, busy }: { items: MoreItem[]; busy: boolean }) {
     return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key); };
   }, [open]);
   if (!items.length) return null;
-  const cls = (danger?: boolean): string => clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", danger ? "text-bad-text hover:bg-bad/5" : "hover:bg-stone-2");
+  const cls = (danger?: boolean): string => clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", danger ? "hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" : "hover:bg-stone-2");
   const node = (it: MoreItem): ReactNode => it.href
     ? <a key={it.key} href={it.href} download className={cls(it.danger)} onClick={() => setOpen(false)}>{it.label}</a>
     : <button key={it.key} type="button" className={cls(it.danger)} disabled={busy || it.disabled} onClick={() => { setOpen(false); it.onClick?.(); }} data-testid={`post-more-${it.key}`}>{it.label}</button>;
   return (
     <div className="relative" ref={root}>
       <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={tl("content.cal.act.menu")} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="post-more">⋯</button>
-      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[240px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">{items.map(node)}</div>}
+      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[240px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">{items.filter((it) => !it.danger).map(node)}{items.some((it) => it.danger) && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}{items.filter((it) => it.danger).map(node)}</div>}
     </div>
   );
 }

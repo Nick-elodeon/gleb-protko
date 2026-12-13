@@ -82,8 +82,16 @@
   "series.count.failed": "Kļūda",
   "series.count.aria": "Perioda kopsavilkums",
   "series.copy.title": "Atkārtot «{title}»",
-  "series.copy.hint": "Katrs datums ir atsevišķa kopija ar savu apstiprinājumu. Kopijas pašas neko nepublicē.",
-  "series.copy.go": "{n, plural, one{Izveidot # kopiju} other{Izveidot # kopijas}}",
+  "series.copy.hint": "Katrs datums ir atsevišķs ieraksts: to var atvērt un labot. Kopijas gaida apstiprinājumu — apstipriniet katru tās lapā («Apstiprināt un ieplānot»). Pašas tās neko nepublicē.",
+  "series.copy.go": "Ieplānot {n, plural, one{# ierakstu} other{# ierakstus}}",
   "series.copy.menu": "Atkārtot citās dienās…",
-  "series.dnd.copy": "Kopija uz {date}"
+  "series.dnd.copy": "Kopija uz {date}",
+  "series.go.oneAt": "Apstiprināt un ieplānot uz {when}",
+  "series.go.manyFrom": "Apstiprināt un ieplānot {n, plural, one{# publikāciju} other{# publikācijas}} no {when}",
+  "series.note.auto": "Ieraksts pats iznāks {where} šajā laikā.",
+  "series.note.manual": "{where} — manuāli: šajā laikā pienāks atgādinājums ar gatavu paketi.",
+  "series.note.none": "Izvēlieties, kur publicēt ierakstu.",
+  "series.dates.dayFor": "Cita diena {date} vietā",
+  "series.cancel": "Atcelt",
+  "series.slotHint": "Tuvākais brīvais laiks pēc zīmola grafika. Var izvēlēties citu."
 }

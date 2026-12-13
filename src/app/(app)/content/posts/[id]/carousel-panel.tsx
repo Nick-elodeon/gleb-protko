@@ -17,7 +17,7 @@ import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen } from "@/components/content/post-when";
-import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
+import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
@@ -30,6 +30,7 @@ import { DesignGallery } from "@/components/content/carousel/design-gallery";
 import { StyleBlock } from "@/components/content/carousel/style-block";
 import { useLayoutEditor, EditorCanvas, TextPane, LookPane, BackgroundPane } from "@/components/content/carousel/layout-editor";
 import { layerLabel } from "@/components/content/carousel/labels";
+import { isCaptionDirty, primaryKind, tagsText } from "./caption-dirty";
 
 type Issue = { code: string; label: string; detail: string; slide?: number };
 type Slide = ViewerSlide & { copy: { headline: string; body: string; kicker?: string; accent?: string; cta?: string } };
@@ -80,8 +81,14 @@ function Pop({ label, trigger, children, testid }: { label: string; trigger: Rea
   );
 }
 
-export function CarouselPanel({ postId, files: _files, aiReady, editor = false, canApprove = true, scheduledAt: _scheduledAt = null, back, canSetDesign = false }: {
+export function CarouselPanel({ postId, files: _files, aiReady, editor = false, canApprove = true, scheduledAt: _scheduledAt = null, back, canSetDesign = false, title: pageTitle, slotAt = null, packageReady = false }: {
   postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null; back?: { href: string; label: string }; /** SA canSet: owner / manager may make a look the brand's default. */ canSetDesign?: boolean;
+  /** The post's human name (idea title / caption's first line, `namedPostTitle`) — never the raw request. */
+  title?: string;
+  /** The brand's nearest free time: the default moment of «Когда выпустить?». */
+  slotAt?: string | null;
+  /** «Скачать пакет для ручной публикации» in «⋯». */
+  packageReady?: boolean;
 }) {
   const router = useRouter();
   const backLink = back ?? { href: "/content/plan", label: t("content.postPage.plan") };
@@ -100,7 +107,14 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
+  const [nowOpen, setNowOpen] = useState(false);
   const [redoOpen, setRedoOpen] = useState(false);
+  // «Текст поста» (caption + hashtags) edited here: part of the unsaved changes (round 2 data loss — «Одобрить» used to approve the old text)
+  const [cap, setCap] = useState<{ caption: string; tags: string } | null>(null);
+  const [capState, setCapState] = useState<"idle" | "saving" | "saved">("idle");
+  const capTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The version the last load saw (a save right after another one must not send a stale base version). */
+  const verRef = useRef(0);
   const [instr, setInstr] = useState("");
   const [aiScope, setAiScope] = useState<"slide" | "all">("slide");
   const [cmp, setCmp] = useState<[number, number] | null>(null);
@@ -118,7 +132,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
   /** The loaded current version, or null when the load failed. */
   const load = useCallback(async (): Promise<number | null> => {
-    try { const x = await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`); setD(x); return x.post.currentVersion; } catch (e) { setErr(errorMessage(e)); return null; }
+    try { const x = await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`); verRef.current = x.post.currentVersion; setD(x); return x.post.currentVersion; } catch (e) { setErr(errorMessage(e)); return null; }
   }, [postId, cmp]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -142,6 +156,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const ed = useLayoutEditor({ postId, version: d?.post.currentVersion ?? 0, slideIndex: index, enabled: editor && mode === "edit" && Boolean(d?.post.outputAssetIds.length), onSaved: () => void load() });
   const canvasMode = editor && Boolean(ed.layout);
   const dirty = canvasMode ? ed.dirty : formDirty;
+  const capDirty = isCaptionDirty(cap, d?.post ?? null);
+  /** Unsaved changes of the post: slides AND the caption («Текст поста»). While any are there the main button is «Сохранить правки». */
+  const anyDirty = dirty.length > 0 || capDirty;
   const undo = () => (canvasMode ? ed.undo() : setHist((h) => ({ ...h, at: Math.max(0, h.at - 1) })));
   const redo = () => (canvasMode ? ed.redo() : setHist((h) => ({ ...h, at: Math.min(h.stack.length - 1, h.at + 1) })));
   const canUndo = canvasMode ? ed.canUndo : hist.at > 0;
@@ -177,6 +194,19 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
     return done;
   }
 
+  /** Saves «Текст поста» as a new version; true when nothing is left to save. Typing during the save is kept as the next draft. */
+  async function saveCaption(): Promise<boolean> {
+    const post = d?.post;
+    if (!post || !cap || !isCaptionDirty(cap, post)) return true;
+    const sent = cap;
+    setCapState("saving");
+    const hashtags = sent.tags.split(/\s+/).filter(Boolean).map((x) => (x.startsWith("#") ? x : `#${x}`));
+    const ok = await act({ action: "caption", caption: sent.caption, hashtags, version: verRef.current || post.currentVersion }, t("content.cw.captionSaved"));
+    setCapState(ok ? "saved" : "idle");
+    if (ok) setCap((c) => (c && c.caption === sent.caption && c.tags === sent.tags ? null : c));
+    return ok;
+  }
+
   // keys: ← / → between slides (not while typing or with a window open), Ctrl+Z / Ctrl+Shift+Z for slide edits
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -194,11 +224,19 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   });
   // unsaved slide edits: the browser asks before the tab closes
   useEffect(() => {
-    if (!dirty.length) return;
+    if (!anyDirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty.length]);
+  }, [anyDirty]);
+  // the caption saves itself a moment after typing stops (and on leaving the field) — only when no slide edits wait, so a new version
+  // never resets slide drafts; with slide edits it is saved together with them by «Сохранить правки»
+  useEffect(() => {
+    if (capTimer.current) clearTimeout(capTimer.current);
+    if (!capDirty || dirty.length) return;
+    capTimer.current = setTimeout(() => void saveCaption(), 2500);
+    return () => { if (capTimer.current) clearTimeout(capTimer.current); };
+  }, [cap, capDirty, dirty.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the stage is fitted above the sticky action bar (hooks stay above the early returns)
   const stageRef = useRef<HTMLDivElement>(null), barRef = useRef<HTMLDivElement>(null);
@@ -235,7 +273,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const urls = outIds.map((id) => d.urls[id] ?? null);
   const running = generating; // a revision / redesign is being made: nothing may approve or edit the version on screen
   const editing = mode === "edit" && !readOnly && !running && !locked;
-  const title = slides[0]?.copy.headline || p.brief.slice(0, 80) || t("content.cw.untitled");
+  const title = pageTitle || slides[0]?.copy.headline || t("content.cw.untitled");
   const statusText = statusLabel(p.status);
   const go = (delta: number) => count && setIndex((v) => (v + delta + count) % count);
   const designName = !d.design || d.design.mode === "style" ? t("content.dg.styleName") : d.design.mode === "template" ? templateLabel(d.design.template ?? "") : t("content.dg.uniqueNow", { n: d.design.variant ?? 1 });
@@ -244,9 +282,16 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
   /** All edited slides as ONE version (SA «Сохранить как новую версию»). */
   async function saveEdits() {
-    if (canvasMode) { await ed.save(); return; }
-    const edits = dirty.map((i) => ({ slide: i + 1, patch: { headline: drafts[i]!.headline, body: drafts[i]!.body } }));
-    if (await act({ action: "edits", edits, version: p.currentVersion }, t("content.cw.savedVersion"))) resetDrafts();
+    // slides first (a new version resets slide drafts, never the caption draft), then the caption on the version that came back
+    if (dirty.length) {
+      if (canvasMode) await ed.save();
+      else {
+        const edits = dirty.map((i) => ({ slide: i + 1, patch: { headline: drafts[i]!.headline, body: drafts[i]!.body } }));
+        if (!(await act({ action: "edits", edits, version: p.currentVersion }, t("content.cw.savedVersion")))) return;
+        resetDrafts();
+      }
+    }
+    if (capDirty) await saveCaption();
   }
   async function askAi() {
     if (instr.trim().length < 2) return;
@@ -262,18 +307,20 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   type Primary = { label: string; onClick?: () => void; disabled?: boolean; testid: string };
   let primary: Primary;
   let zipPrimary = false;
-  if (readOnly) primary = { label: t("content.cw.needCurrent"), disabled: true, testid: "cw-primary-readonly" };
-  else if (running) primary = { label: t("content.cw.running"), disabled: true, testid: "cw-primary-running" };
-  else if (dirty.length) primary = { label: busy ? t("content.cw.saving") : t("content.cw.saveVersion"), onClick: () => void saveEdits(), disabled: busy || ed.saving || (canvasMode ? ed.errors.length > 0 : dirty.some((i) => !drafts[i]!.headline.trim())), testid: "cw-primary-save" };
-  else if (editing && tab === "ai") primary = { label: aiReady ? t("content.cw.askAi") : t("content.cw.toHuman"), onClick: () => void askAi(), disabled: busy || instr.trim().length < 2, testid: "cw-primary-ai" };
-  else if (locked || planned) { zipPrimary = true; primary = { label: t("content.cw.zip"), onClick: () => { window.location.href = `/api/content/carousel/${postId}/export?kind=zip`; }, testid: "cw-primary-zip" }; }
-  else if (canApprove) primary = { label: t("content.cw.publish"), onClick: () => setPublishOpen(true), disabled: busy || blocked, testid: "cw-primary-publish" };
-  else if (p.status === "pending_approval") primary = { label: t("content.cw.waitingDecision"), disabled: true, testid: "cw-primary-waiting" };
+  const kind = primaryKind({ readOnly, running, slidesDirty: dirty.length > 0, captionDirty: capDirty, aiTab: editing && tab === "ai", planned: locked || planned, canApprove, pending: p.status === "pending_approval" });
+  if (kind === "readonly") primary = { label: t("content.cw.needCurrent"), disabled: true, testid: "cw-primary-readonly" };
+  else if (kind === "running") primary = { label: t("content.cw.running"), disabled: true, testid: "cw-primary-running" };
+  else if (kind === "save") primary = { label: busy ? t("content.cw.saving") : t("content.cw.saveEdits"), onClick: () => void saveEdits(), disabled: busy || ed.saving || (dirty.length > 0 && (canvasMode ? ed.errors.length > 0 : dirty.some((i) => !drafts[i]!.headline.trim()))), testid: "cw-primary-save" };
+  else if (kind === "ai") primary = { label: aiReady ? t("content.cw.askAi") : t("content.cw.toHuman"), onClick: () => void askAi(), disabled: busy || instr.trim().length < 2, testid: "cw-primary-ai" };
+  else if (kind === "zip") { zipPrimary = true; primary = { label: t("content.cw.zip"), onClick: () => { window.location.href = `/api/content/carousel/${postId}/export?kind=zip`; }, testid: "cw-primary-zip" }; }
+  else if (kind === "approve") primary = { label: t("content.cw.publish"), onClick: () => setPublishOpen(true), disabled: busy || blocked, testid: "cw-primary-publish" };
+  else if (kind === "waiting") primary = { label: t("content.cw.waitingDecision"), disabled: true, testid: "cw-primary-waiting" };
   else primary = { label: t("content.cw.submit"), onClick: () => void submit(), disabled: busy || blocked, testid: "cw-primary-submit" };
 
   const stateLine = readOnly ? t("content.cw.stateViewing", { v: viewVersion ?? 0 })
     : running ? t("content.cw.stateRunning")
     : dirty.length ? t("content.cw.stateDirty", { n: dirty.length })
+    : capDirty ? t("content.cw.stateCaptionDirty")
     : editing && tab === "ai" ? t("content.cw.stateAi")
     : p.status === "published" ? t("content.cw.statePublished", { v: p.currentVersion })
     : p.status === "scheduled" ? t("content.cw.stateScheduled", { v: p.currentVersion, when: p.scheduledAt ? fmtWhen(p.scheduledAt) : "" })
@@ -321,17 +368,20 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
           </Pop>
           <Pop label={t("content.cw.more")} testid="cw-more" trigger={<span aria-hidden>⋯</span>}>
             {(close) => (
-              <div className="grid">
-                <p className="px-3 pb-0.5 pt-1.5 text-xs text-muted">{t("content.cw.formats")}</p>
-                <a className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=png&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "PNG" })}</a>
-                <a className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "JPEG" })}</a>
-                {editor && !readOnly && <Link className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/content/posts/${postId}/editor`} data-testid="open-editor">{t("content.cw.openLayers")}</Link>}
-                <Link className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href="/decisions">{t("content.cw.decisions")}</Link>
-                <div className="mx-1 my-1.5 h-px bg-line" />
-                <p className="px-3 pb-0.5 text-xs text-muted">{t("content.cw.dangerZone")}</p>
-                {planned && canApprove && <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2" disabled={busy} onClick={() => { close(); void postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")); }}>{t("content.editor.snyatSRaspisaniya")}</button>}
-                <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2 disabled:opacity-40" disabled={busy || locked || running} onClick={() => { close(); setRedoOpen(true); }}>{t("content.carouselPanel.sdelatZanovo")}</button>
-                {!locked && <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm text-bad-text hover:bg-bad/5" disabled={busy} onClick={() => { close(); setDelOpen(true); }}>{t("content.common.udalit")}</button>}
+              <div className="grid" role="menu">
+                {/* «Выложить сейчас» (with its confirmation) — the main step stays «Одобрить и запланировать» in the bar */}
+                {canApprove && !locked && <button type="button" role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2 disabled:opacity-40" disabled={busy || running || blocked || anyDirty || readOnly} title={anyDirty ? t("content.le.saveFirst") : undefined} onClick={() => { close(); setNowOpen(true); }} data-testid="cw-now">{t("content.editor.opublikovatSeychas")}</button>}
+                {planned && canApprove && <button type="button" role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2" disabled={busy} onClick={() => { close(); void postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")); }}>{t("content.editor.snyatSRaspisaniya")}</button>}
+                {editor && !readOnly && <Link role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/content/posts/${postId}/editor`} data-testid="open-editor">{t("content.cw.openLayers")}</Link>}
+                <Link role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href="/decisions">{t("content.cw.decisions")}</Link>
+                <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />
+                <p className="px-3 pb-0.5 text-xs text-muted">{t("content.cw.formats")}</p>
+                <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=png&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "PNG" })}</a>
+                <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "JPEG" })}</a>
+                {packageReady && <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/posts/${postId}/package?download=1`} download data-testid="cw-package">{t("content.postPage.package")}</a>}
+                <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />
+                <button type="button" role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2 disabled:opacity-40" disabled={busy || locked || running} onClick={() => { close(); setRedoOpen(true); }}>{t("content.carouselPanel.sdelatZanovo")}</button>
+                {!locked && <button type="button" role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" disabled={busy} onClick={() => { close(); setDelOpen(true); }} data-testid="cw-delete">{t("content.common.udalit")}</button>}
                 {locked && <p className="px-3 py-1 text-xs text-muted">{t("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
               </div>
             )}
@@ -399,7 +449,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                 {d.notes[i] && <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-bad" title={d.notes[i] ?? ""} />}
                 {dirty.includes(i) && <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-primary" aria-hidden />}
               </button>
-              <span className="mt-0.5 block truncate text-center text-micro text-muted">{roleLabel(s.role)}</span>
+              <span className="mt-0.5 block truncate text-center text-micro text-muted" title={roleLabel(s.role)}>{roleLabel(s.role)}</span>
             </li>
           ))}
         </ol>
@@ -427,7 +477,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
           </div>
           <div className="flex items-center justify-between gap-2" style={{ width: stageWidth }}>
             <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.prev")} onClick={() => go(-1)}>‹</button>
-            <div className="flex-1 text-center font-semibold" aria-live="polite">{t("content.cw.slideOf", { n: index + 1, m: count })}<small className="block font-normal text-muted">{slide ? roleLabel(slide.role) : ""}</small></div>
+            <div className="min-w-0 flex-1 text-center font-semibold" aria-live="polite">{t("content.cw.slideOf", { n: index + 1, m: count })}<small className="block break-words font-normal text-muted">{slide ? roleLabel(slide.role) : ""}</small></div>
             <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.next")} onClick={() => go(1)}>›</button>
           </div>
           {editing && canvasMode && (ed.message || ed.errors.length > 0) && (
@@ -438,9 +488,10 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             </div>
           )}
           {/* redesign 13.12: the post text (caption + hashtags) is always under the preview, in «Просмотр» and «Правка» alike */}
-          <PostText key={`${p.currentVersion}${readOnly ? past?.version ?? "" : ""}`} caption={p.caption} hashtags={p.hashtags} width={stageWidth}
-            disabled={locked || busy || readOnly || running} locked={locked}
-            onSave={(caption, hashtags) => void act({ action: "caption", caption, hashtags, version: p.currentVersion }, t("content.cw.captionSaved"))} />
+          <PostText caption={readOnly ? p.caption : cap?.caption ?? p.caption} tags={readOnly ? tagsText(p.hashtags) : cap?.tags ?? tagsText(p.hashtags)}
+            onChange={(next) => { setCapState("idle"); setCap(next); }} onBlur={() => { if (capDirty && !dirty.length) void saveCaption(); }}
+            disabled={locked || readOnly || running} saving={busy} dirty={capDirty} state={capState} locked={locked}
+            onSave={() => void saveCaption()} />
           {designing && (
             <div role="status" aria-live="polite" data-testid="design-busy" style={{ width: stageWidth }}>
               <div className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />{t("content.design.busy")}</div>
@@ -528,8 +579,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             </>
           ) : (
             <>
-              <div className="grid grid-cols-4 gap-1 border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
-                {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] min-w-0 break-words border-b-[3px] px-1.5 py-1 text-center text-sm font-semibold leading-tight", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
+              <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
+                {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] flex-auto shrink-0 whitespace-nowrap border-b-[3px] px-2 py-1 text-center text-sm font-semibold leading-tight [hyphens:none]", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
               </div>
               {tab === "text" && canvasMode && <TextPane ed={ed} />}
               {tab === "text" && !canvasMode && (
@@ -601,7 +652,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
         onApply={async (assetId) => { if (await act({ action: "background", slide: index + 1, assetId }, t("content.slidePhoto.done"))) { setPhotoPreview(null); if (canvasMode) ed.setPreviewBg(null); setPhotoOpen(false); } }} />}
       <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
         onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
-      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt}
+      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt} slotAt={slotAt}
         seriesId={p.seriesId ?? null} sticker={p.storySticker ?? null}
         onPlan={async (plan, channels, fmt) => {
           // stage 2: «Несколько дат» / «Повторять» — this post is the first of a series, each date its own post, approved once here
@@ -627,6 +678,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             writeMoment(postId, p.currentVersion, { kind: "approved", when }); setMoment({ kind: "approved", when }); setPublishOpen(false);
           }
         }} />
+      <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} title={t("content.editor.opublikovatSeychas2")} description={t("content.editor.postUydetVInstagramSrazu")} confirmLabel={t("content.editor.opublikovat")} busy={busy}
+        onConfirm={async () => { if (await postCall("POST", { action: "approve", when: "now" }, t("content.editor.publikuyu"))) setNowOpen(false); }} />
       <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
         onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />
       <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger title={t("content.editor.udalitPost2")} description={t("content.editor.postIEgoIstoriya")} confirmLabel={t("content.common.udalit")} busy={busy}
@@ -635,24 +688,27 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   );
 }
 
-/** «Текст поста»: the caption and the hashtags the post goes out with, editable, one «Сохранить» (saved as a new version). */
-function PostText({ caption, hashtags, onSave, disabled, locked, width }: { caption: string; hashtags: string[]; onSave: (c: string, h: string[]) => void; disabled: boolean; locked: boolean; width: string }) {
-  const [v, setV] = useState(caption);
-  const initialTags = hashtags.join(" ");
-  const [tags, setTags] = useState(initialTags);
-  const changed = v !== caption || tags.trim() !== initialTags;
-  const parsed = () => tags.split(/\s+/).filter(Boolean).map((x) => (x.startsWith("#") ? x : `#${x}`));
+/**
+ * «Текст поста (подпись в Instagram)»: the caption and hashtags the post goes out with — not the text on the slides (that is «Правка»).
+ * Controlled by the panel: the draft is part of the unsaved changes, saves itself after a pause or on leaving the field.
+ */
+function PostText({ caption, tags, onChange, onBlur, onSave, disabled, saving, dirty, state, locked }: {
+  caption: string; tags: string; onChange: (v: { caption: string; tags: string }) => void; onBlur: () => void; onSave: () => void;
+  disabled: boolean; saving: boolean; dirty: boolean; state: "idle" | "saving" | "saved"; locked: boolean;
+}) {
+  const leave = (e: React.FocusEvent<HTMLElement>) => { if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) onBlur(); };
+  const note = locked ? t("content.cw.postTextLocked") : state === "saving" ? t("content.cw.saving") : dirty ? t("content.cw.postTextDirty") : state === "saved" ? t("content.cw.captionSaved") : t("content.cw.postTextHint");
   return (
-    <section className="card space-y-2 p-3" style={{ width }} data-testid="cw-post-text" aria-labelledby="cw-post-text-h">
-      <div className="flex items-center justify-between gap-2">
+    <section className="card w-full space-y-2 p-3" data-testid="cw-post-text" aria-labelledby="cw-post-text-h">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="cw-post-text-h" className="text-sm font-bold">{t("content.cw.postText")}</h3>
-        <span className={clsx("num text-xs", v.length >= 2100 ? "font-bold text-bad-text" : "text-muted")}>{v.length} / 2200</span>
+        <span className={clsx("num text-xs", caption.length >= 2100 ? "font-bold text-bad-text" : "text-muted")}>{caption.length} / 2200</span>
       </div>
-      <textarea id="cap" aria-label={t("content.cw.caption")} className="input resize-y" rows={5} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
-      <input aria-label={t("content.editor.heshtegi")} placeholder={t("content.editor.heshtegi")} className="input" value={tags} onChange={(e) => setTags(e.target.value)} disabled={disabled} />
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted">{locked ? t("content.cw.postTextLocked") : changed ? t("content.cw.postTextDirty") : ""}</span>
-        <button type="button" className="btn-ghost min-h-[40px] px-3 text-sm" disabled={disabled || !changed} onClick={() => onSave(v, parsed())} data-testid="cw-post-text-save">{t("content.common.sohranit")}</button>
+      <textarea id="cap" aria-label={t("content.cw.caption")} className="input w-full resize-y" rows={5} value={caption} maxLength={2200} onChange={(e) => onChange({ caption: e.target.value, tags })} onBlur={leave} disabled={disabled} data-testid="cw-caption" />
+      <input aria-label={t("content.editor.heshtegi")} placeholder={t("content.editor.heshtegi")} className="input w-full" value={tags} onChange={(e) => onChange({ caption, tags: e.target.value })} onBlur={leave} disabled={disabled} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 flex-1 text-xs text-muted" role="status">{note}</span>
+        <button type="button" className="btn-ghost min-h-[40px] shrink-0 px-3 text-sm" disabled={disabled || saving || !dirty} onClick={onSave} data-testid="cw-post-text-save">{t("content.common.sohranit")}</button>
       </div>
     </section>
   );
@@ -664,13 +720,14 @@ type Target = { network: "instagram" | "facebook" | "threads"; channel: string; 
  * package and why), feed or stories (a Stories 9:16 carousel: only stories), date and time. «Запланировать» approves the version and
  * queues one delivery per ticked account (panel: deliveries and «Решения»). Nothing goes out before the chosen time.
  */
-function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, seriesId, sticker, onPlan }: {
-  open: boolean; onClose: () => void; postId: string; busy: boolean; blocked: boolean; planned: boolean; scheduledAt: string | null;
+function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, slotAt, seriesId, sticker, onPlan }: {
+  open: boolean; onClose: () => void; postId: string; busy: boolean; blocked: boolean; planned: boolean; scheduledAt: string | null; slotAt: string | null;
   seriesId: string | null; sticker: { link?: string; note?: string } | null;
   onPlan: (plan: WhenPlan, channels: string[], format: "feed" | "story") => Promise<void>;
 }) {
   // «Когда выйдет»: Один раз · Несколько дат · Повторять (stage 2); a post that already is one of a series is planned once
-  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker));
+  // the default moment: the post's own planned time, else the brand's nearest free time (round 2: never an empty field)
+  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker, slotAt));
   const check = planCheck(plan);
   const [format, setFormat] = useState<"feed" | "story">("feed");
   const [data, setData] = useState<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] } | null>(null);
@@ -717,9 +774,12 @@ function PublishDialog({ open, onClose, postId, busy, blocked, planned, schedule
             ))}
           </div>
         </div>
-        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} disabled={busy} />
-        <button className="btn-primary w-full" disabled={busy || !check.n || !!check.problem || blocked || !picked.size} onClick={() => void onPlan(plan, [...picked], format)} data-testid="cw-plan">{confirmLabel(check.n)}</button>
-        <p className="text-xs text-muted">{t("content.cw.publishNote")}</p>
+        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} disabled={busy} slotAt={slotAt} />
+        {data && <p className="text-sm text-ink-2" data-testid="when-channels">{channelsNote(data.accounts.filter((a) => picked.has(a.channel)).map((a) => (a.auto ? a.network : `manual:${a.network}`)))} {t("content.cw.publishNote")}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-ghost" disabled={busy} onClick={onClose} data-testid="cw-plan-cancel">{t("series.cancel")}</button>
+          <button type="button" className="btn-primary" disabled={busy || !check.n || !!check.problem || blocked || !picked.size} onClick={() => void onPlan(plan, [...picked], format)} data-testid="cw-plan">{confirmLabel(check.n, check.first)}</button>
+        </div>
       </div>
     </Dialog>
   );

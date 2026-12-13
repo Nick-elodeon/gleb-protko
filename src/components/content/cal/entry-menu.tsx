@@ -10,8 +10,8 @@ import type { ViewCtx } from './view-context';
 import { Dialog } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm';
 import { t as tl } from '@/i18n';
-import { WhenPicker, initialPlan, planCheck, planSpec, type WhenPlan } from '@/components/content/series/when-picker';
-import { expandSeries } from '@/lib/content/series/rule';
+import { WhenPicker, initialPlan, planCheck, planSpec, UNTIL_DEFAULT_DAYS, type WhenPlan } from '@/components/content/series/when-picker';
+import { expandSeries, isoWeekday } from '@/lib/content/series/rule';
 import { SeriesScopeDialog } from './series-scope';
 
 const RIGA = 'Europe/Riga';
@@ -81,8 +81,8 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const start = rigaParts(entry.at);
-  // «Повторить на другие дни…»: the same picker as «Когда выйдет» — every day from tomorrow for a week at the same time by default
-  const [plan, setPlan] = useState<WhenPlan>(() => ({ ...initialPlan(null), mode: 'repeat', freq: 'daily', time: start.time, start: plusDays(start.day, 1), until: plusDays(start.day, 7), dates: [plusDays(start.day, 1)] }));
+  // «Повторить на другие дни…»: the same picker as «Когда выйдет» — every week on this entry's weekday at its time, from the next week, four weeks
+  const [plan, setPlan] = useState<WhenPlan>(() => ({ ...initialPlan(null), mode: 'repeat', freq: 'weekly', byWeekday: [isoWeekday(start.day)], time: start.time, start: plusDays(start.day, 7), until: plusDays(start.day, 7 + UNTIL_DEFAULT_DAYS), dates: [plusDays(start.day, 7)] }));
   const check = planCheck(plan);
   const send = async (body: Record<string, unknown>) => {
     setBusy(true); setNote(null);

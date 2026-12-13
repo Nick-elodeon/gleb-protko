@@ -1,5 +1,5 @@
 import type { CalendarEntry } from './types';
-import { realiseHref } from '../d/realise-pure';
+import { realiseHref, type RealiseFormat } from '../d/realise-pure';
 
 export type EntryLinkOptions = {
   /** The person may create in this entry's business (writes the plan, makes materials). Without it every idea opens the plan read-only. */
@@ -16,12 +16,20 @@ const query = (pairs: Array<[string, string | undefined]>) => {
   return text ? `?${text}` : '';
 };
 
+/** The format the «Новый пост» screen starts with for an idea entry (the realise screen takes carousel / story / post / reel). */
+const realiseFormat = (format: LinkEntry['format']): RealiseFormat | null => (format === 'carousel' || format === 'story' || format === 'post' || format === 'reel' ? format : null);
+
 /**
  * Where an entry opens. One rule for the chip, the day panel and quick add. Built with URLSearchParams so a title can never add a parameter of its own.
- * A plan idea opens in the plan (its window has the analysis, «Сделать материал» and the Threads text); a post opens its own page.
+ * Round 2 (13.12): a plan idea the person may create from opens straight on the «Новый пост» screen (/content/plan/realise/<id>) —
+ * «Сделать пост» used to land on /content/plan?idea=… on another week; without the right to create, the plan window (read-only).
+ * A post opens its own page.
  */
-export function entryHref(entry: LinkEntry, _options: EntryLinkOptions): string {
-  if (entry.kind === 'idea') return `/content/plan${query([['idea', entry.ideaId]])}`;
+export function entryHref(entry: LinkEntry, options: EntryLinkOptions): string {
+  if (entry.kind === 'idea') {
+    if (options.canCreate && entry.ideaId) return realiseHref(entry.ideaId, realiseFormat(entry.format));
+    return `/content/plan${query([['idea', entry.ideaId]])}`;
+  }
   if (entry.kind === 'threads' || entry.format === 'threads') return entry.ideaId ? `/content/plan${query([['idea', entry.ideaId]])}` : '/content/threads';
   if (entry.contentId) return `/content/posts/${encodeURIComponent(entry.contentId)}`;
   return '/content/plan';

@@ -59,6 +59,8 @@ export type CalendarEntry = {
   series?: CalendarSeries;
   /** A story with a sticker whose time has come: it waits to be put out by hand (Telegram reminder, «Выложил»). */
   manual?: true;
+  /** Round 2: an idea of a proposed plan nobody approved yet — «Идея · ждёт одобрения плана» (never «Черновик»). */
+  proposal?: true;
   /** Version token for 409: the idea's plannedAt, or `<deliveryId>|<scheduledAt>` of every queued delivery joined with ','. */
   rev: string;
 };
@@ -75,6 +77,8 @@ export type CalendarResponse = {
   occasions?: CalendarOccasion[];
   /** Materials without any date: a link to the Library, not a list. */
   undatedCount: number;
+  /** Round 2: posts waiting for approval per brand, over all dates (awaiting-approval.ts — the same number as the Library, the Queue and «Ждут меня»). */
+  awaitingApproval?: Record<string, number>;
   partial?: { publications?: true; videos?: true };
   truncated?: true;
 };

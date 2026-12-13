@@ -31,6 +31,8 @@ import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 
+/** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
+const ideaWeekOf = (list: readonly IdeaView[], id: string | null): string | null => { const d = id ? list.find((x) => x.id === id)?.date : null; return d ? mondayOf(d) : null; };
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
 
@@ -74,7 +76,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [undatedQ, setUndatedQ] = useState("");
   // the shown week and the grouping live in the address (`wk=<monday>`, `g=net`): a reload, «Назад» and a link keep them (P1-14)
   const searchParams = useSearchParams();
-  const [offset, setOffsetState] = useState(() => weekOffsetOf(searchParams.get("wk"), mondayOf(today)));
+  // round 2: `?idea=<id>` without `wk` opens the week of that idea (the calendar's «Открыть в Плане» used to land on another week)
+  const [offset, setOffsetState] = useState(() => weekOffsetOf(searchParams.get("wk") ?? ideaWeekOf(initialIdeas, searchParams.get("idea")), mondayOf(today)));
   const writeQuery = useCallback((patch: Record<string, string | null>) => {
     try {
       const url = new URL(window.location.href);
@@ -168,8 +171,12 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   useEffect(() => {
     if (!wantedIdea || openedIdea.current === wantedIdea) return;
     const found = ideas.find((x) => x.id === wantedIdea);
-    if (found) { openedIdea.current = wantedIdea; setEdit(found); }
-  }, [wantedIdea, ideas]);
+    if (found) {
+      openedIdea.current = wantedIdea; setEdit(found);
+      // the window opens over ITS week (not the week that happened to be in the address)
+      if (found.date) setOffset(weekOffsetOf(mondayOf(found.date), mondayOf(today)));
+    }
+  }, [wantedIdea, ideas, setOffset, today]);
   // the open idea follows the reloaded list (its scores appear in the open window)
   useEffect(() => { setEdit((e) => (e ? ideas.find((x) => x.id === e.id) ?? e : e)); }, [ideas]);
   async function analyse(ids: string[], week = false) {

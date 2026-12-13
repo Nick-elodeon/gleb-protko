@@ -234,6 +234,9 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const anchorMonth = shown.anchor.slice(0, 7);
   const periodDays = shown.view === 'month' ? shown.days.filter((day) => monthOf(day) === anchorMonth) : shown.days;
   const counts = periodCounts(shown.entries, periodDays, dayOf, today);
+  // «Ждут одобрения» is a to-do, not a period figure: the same number as the Library, the Queue and «Ждут меня» (all dates, chosen brand)
+  const awaiting = shown.data.awaitingApproval;
+  if (awaiting) counts.review = Object.entries(awaiting).reduce((sum, [brand, n]) => sum + (query.brand === 'all' || query.brand === brand ? n : 0), 0);
   const rawInRange = shown.data.entries.length;
   // a phone has no brand select in the header: the brand is a part of the choice of the sheet
   const chosen: FilterValue = { status: query.status, type: query.type, net: query.net, ...(calendar.phone ? { brand: query.brand } : {}) };

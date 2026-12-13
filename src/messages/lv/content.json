@@ -1860,5 +1860,7 @@
   "content.planBoard.analytics": "Analītika",
   "content.planBoard.analyticsHint": "Ideju līderi, video analīze un melnraksti pēc plāna",
   "content.planBoard.ideaMore": "Citas darbības ar ideju",
-  "content.planBoard.replaceTitle": "Aizstāt ideju"
+  "content.planBoard.replaceTitle": "Aizstāt ideju",
+  "content.cal.slotFree": "+ brīvs {time}",
+  "content.cal.state.ideaProposal": "Ideja · gaida plāna apstiprinājumu"
 }

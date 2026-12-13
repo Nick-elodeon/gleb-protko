@@ -1860,5 +1860,7 @@
   "content.planBoard.analytics": "Аналитика",
   "content.planBoard.analyticsHint": "Лидеры идей, разбор роликов и черновики по плану",
   "content.planBoard.ideaMore": "Ещё действия с идеей",
-  "content.planBoard.replaceTitle": "Заменить идею"
+  "content.planBoard.replaceTitle": "Заменить идею",
+  "content.cal.slotFree": "+ свободно {time}",
+  "content.cal.state.ideaProposal": "Идея · ждёт одобрения плана"
 }

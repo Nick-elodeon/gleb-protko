@@ -16,6 +16,7 @@ import { currentLocale } from "@/i18n";
 import { genreForHook } from "@/lib/montage/genre-guide";
 import type { CalendarResponse, CalendarSlot } from "@/lib/content/cal/types";
 import { livePost } from "@/lib/content/live-posts";
+import { countAwaitingApproval, openCardPostIds } from "@/lib/content/awaiting-approval";
 
 const POST_STATUSES = ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"] as const;
 const IDEA_TAKE = 1000, POST_TAKE = 1500;
@@ -46,16 +47,17 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
   const seriesRows = seriesIds.length ? await db().select().from(schema.postSeries).where(inArray(schema.postSeries.id, seriesIds)) : [];
   const seriesById = new Map(seriesRows.map((r) => [r.id, r]));
   const waiting = await (await import("@/lib/content/series/sticker")).waitingManual(postRows.filter((p) => p.storySticker).map((p) => p.id));
+  const cards = await openCardPostIds(postRows.filter((p) => p.status === "ready").map((p) => p.id));
   const posts: PostSource[] = postRows.map((p) => ({
     id: p.id, business: p.business, format: p.format as PostSource["format"], status: p.status, scheduledAt: p.scheduledAt, publishedAt: p.publishedAt, caption: p.caption, brief: p.brief,
-    cover: p.coverAssetId, error: p.error, ideaId: p.ideaId,
+    cover: p.coverAssetId, error: p.error, ideaId: p.ideaId, ...(p.status === "ready" ? { awaiting: cards.has(p.id) } : {}),
     flag: reelNeedsMontage(p) ? "needs_montage" : p.format === "carousel" && p.status === "ready" && (p.quality as { pass?: boolean } | null)?.pass === false ? "needs_fix" : undefined,
     canApprove: can(s, "approval.decide", { type: "post", business: p.business, authorId: s.role === "owner" ? null : p.createdBy }),
     ...(p.seriesId && seriesById.get(p.seriesId) && !seriesById.get(p.seriesId)!.deletedAt ? { series: (() => { const r = seriesById.get(p.seriesId!)!; return { id: r.id, mode: r.mode, freq: r.freq, interval: r.interval, byWeekday: r.byWeekday, time: r.time, date: p.seriesDate ?? "" }; })() } : {}),
     ...(waiting.has(p.id) ? { manualWait: true } : {}),
   }));
   const ideas: IdeaSource[] = ideaRows.flatMap((i) => i.plannedAt ? [{
-    id: i.id, business: i.business, source: i.source, format: i.format, status: i.status, plannedAt: i.plannedAt, title: i.title, hook: i.hook, postId: i.postId, details: i.details,
+    id: i.id, business: i.business, source: i.source, format: i.format, status: i.status, plannedAt: i.plannedAt, title: i.title, hook: i.hook, postId: i.postId, details: i.details, planRunId: i.planRunId,
     ie: parseIdeaEngineMeta(i.details), ...(i.format === "reel" ? { genre: genreForHook(parseIdeaEngineMeta(i.details)?.analysis.hook.type) } : {}),
   }] : []);
   const deliveries: DeliverySource[] = deliveryRows.map((d) => ({ id: d.id, postId: d.postId, channel: d.channel, format: d.format, status: d.status, scheduledAt: d.scheduledAt, permalink: d.permalink, error: d.error }));
@@ -78,5 +80,6 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
     });
   }
   const occasions = planOn ? upcomingOccasions(rigaToday(), 120, 40).map((o) => ({ id: o.id, date: dayKeyInZone(o.date, tz), name: o.name[currentLocale()] })).filter((o) => o.date >= firstDay && o.date <= addDays(firstDay, count)) : [];
-  return { ...base, entries, undatedCount: undated[0]?.n ?? 0, slots, occasions, ...(truncated ? { truncated: true as const } : {}) };
+  const awaitingApproval = Object.fromEntries(await Promise.all(biz.map(async (b) => [b, await countAwaitingApproval([b])] as const)));
+  return { ...base, entries, awaitingApproval, undatedCount: undated[0]?.n ?? 0, slots, occasions, ...(truncated ? { truncated: true as const } : {}) };
 }

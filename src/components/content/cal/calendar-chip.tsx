@@ -22,7 +22,8 @@ export function FormatIcon({ format, size = 14 }: { format: CalendarFormat; size
   return <Icon aria-hidden="true" size={size} strokeWidth={2} className="cal-format"/>;
 }
 
-const NET_LETTERS: Record<CalendarNetwork, string> = { instagram: 'IG', facebook: 'FB', threads: 'Th' };
+// round 2: «Th» read as nothing to the client — Threads is written out (its tile widens, cal.css)
+const NET_LETTERS: Record<CalendarNetwork, string> = { instagram: 'IG', facebook: 'FB', threads: 'Threads' };
 /** The network as a small tile, so it is a shape and a word and never only a colour. */
 export function NetworkGlyph({ network }: { network: CalendarNetwork }) {
   return <span className="cal-net" data-net={network} aria-hidden="true">{NET_LETTERS[network]}</span>;

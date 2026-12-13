@@ -175,6 +175,7 @@
 .cal-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-nets { display: inline-flex; flex: none; gap: 2px; }
 .cal-net { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; background: var(--sa-surface-3); color: var(--sa-text-2); font-size: 8px; font-weight: 700; line-height: 1; }
+.cal-net[data-net="threads"] { width: auto; padding: 0 3px; }
 .cal-lock { flex: none; color: var(--sa-text-3); }
 .cal-status { flex: none; color: var(--sa-text-3); }
 .cal-status[data-status="idea"] { color: var(--cal-st-idea-fg); }
@@ -612,9 +613,9 @@
 .empty-surface { display: grid; justify-items: start; gap: var(--sa-space-3); padding: var(--sa-space-5); border: 1px dashed var(--sa-border-strong); border-radius: var(--sa-r-xl); background: var(--sa-surface-1); }
 /* panel extras: holidays and free posting slots */
 .cal-occasion { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 var(--sa-space-1); padding: 1px var(--sa-space-2); border-radius: var(--sa-r-sm); background: var(--sa-warn-soft); color: #8f5f0a; font-size: var(--sa-fs-xs); font-weight: 600; text-decoration: none; }
-.cal-slot { display: flex; align-items: center; gap: var(--sa-space-1); margin: var(--sa-space-1); padding: 2px var(--sa-space-2); border: 1px dashed var(--sa-border-strong); border-radius: var(--sa-r-sm); color: var(--sa-text-3); font-size: var(--sa-fs-xs); text-decoration: none; }
-.cal-slot:hover { border-color: var(--sa-accent); color: var(--sa-text); }
-.cal-slot > b { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* round 2: a free slot is a light text link «+ свободно 18:00» (no plate, no border): it must never look like a post */
+.cal-slot { display: flex; align-items: center; margin: 0 var(--sa-space-1); padding: 1px var(--sa-space-1); border: 0; border-radius: var(--sa-r-sm); background: transparent; color: var(--sa-text-3); font-size: var(--sa-fs-xs); font-weight: 400; font-variant-numeric: tabular-nums; text-decoration: none; opacity: .8; }
+.cal-slot:hover, .cal-slot:focus-visible { opacity: 1; color: var(--sa-accent); text-decoration: underline; }
 .cal-extra { display: grid; gap: var(--sa-space-1); margin: var(--sa-space-1) 0 0; font-size: var(--sa-fs-xs); color: var(--sa-text-2); }
 .cal-extra-flag { color: #8f5f0a; font-weight: 600; }
 

@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 6039,
-    "lvDraft": 6039,
+    "ru": 6044,
+    "lvDraft": 6044,
     "lvMissing": 0
   },
   "draft": {
@@ -1422,11 +1422,13 @@
     "content.cal.ro.noBrand": "draft",
     "content.cal.ro.noCreate": "draft",
     "content.cal.ro.pill": "draft",
+    "content.cal.slotFree": "draft",
     "content.cal.state.approved": "draft",
     "content.cal.state.creating": "draft",
     "content.cal.state.draft": "draft",
     "content.cal.state.failed": "draft",
     "content.cal.state.idea": "draft",
+    "content.cal.state.ideaProposal": "draft",
     "content.cal.state.published": "draft",
     "content.cal.state.review": "draft",
     "content.cal.state.scheduled": "draft",
@@ -3237,6 +3239,9 @@
     "decisions.format.vTelegram": "draft",
     "decisions.format.vysokiy": "draft",
     "decisions.format.zamenenoNovymZaprosom": "draft",
+    "decisions.groups.decisions": "draft",
+    "decisions.groups.posts": "draft",
+    "decisions.groups.tasks": "draft",
     "decisions.items.chNazad": "draft",
     "decisions.items.chtoIspravitIspolnitelUvidit": "draft",
     "decisions.items.minNazad": "draft",
@@ -6315,6 +6320,7 @@
     "decisions.execState.v: 7 → 12",
     "decisions.execState.v2: 9 → 14",
     "decisions.format.srokVyshel: 10 → 16",
+    "decisions.groups.posts: 26 → 35",
     "decisions.kindText.itogTesta: 10 → 15",
     "decisions.kindText.itogTestaSohranitsya: 22 → 31",
     "decisions.kindText.minusSlovo: 11 → 17",

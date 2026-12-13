@@ -120,3 +120,10 @@ describe("4/7. human words", () => {
     expect(plainIdeaRequest({ title: "Vakara pirts", hook: "Reel brief: Hook (0-3 s)…" }, { uiCyrillic: true, formatLine: "Сделать пост по этой идее." })).toBe("Vakara pirts.\nСделать пост по этой идее.");
   });
 });
+
+describe("2b. «Один раз» → «Повторять» keeps the chosen day", () => {
+  it("the series starts on the picked moment's day, not on an earlier one of the same weekday", () => {
+    expect(nearestStart("weekly", [5], "18:00", NOW, "2027-01-08")).toBe("2027-01-08");
+    expect(nearestStart("weekly", [5], "18:00", NOW)).toBe("2026-12-18");
+  });
+});

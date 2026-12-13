@@ -43,10 +43,11 @@ export const UNTIL_DEFAULT_DAYS = 28;
  * The first date of «Повторять»: the nearest day from today that the rule takes (a picked weekday, a weekday for «По будням», any day for
  * «Каждый день») whose moment at `time` is still at least the minimum lead ahead. Choosing «пн» moves the first date to the next Monday.
  */
-export function nearestStart(freq: SeriesFreq, byWeekday: readonly number[], time: string, now = Date.now()): string {
+export function nearestStart(freq: SeriesFreq, byWeekday: readonly number[], time: string, now = Date.now(), fromDate?: string): string {
   const today = instantToWall(new Date(now)).date;
+  const from = fromDate && fromDate > today ? fromDate : today;
   for (let i = 0; i < 21; i++) {
-    const d = addDaysYmd(today, i);
+    const d = addDaysYmd(from, i);
     const wd = isoWeekday(d);
     const fits = freq === "daily" || (freq === "weekdays" ? wd <= 5 : byWeekday.includes(wd));
     if (fits && wallToInstant(d, /^\d{2}:\d{2}$/.test(time) ? time : "00:00").getTime() >= now + MIN_LEAD_MS) return d;
@@ -71,10 +72,10 @@ export function initialPlan(when: string | null, sticker?: { link?: string; note
 }
 
 /** A weekday chip / frequency change: the first date goes to the nearest day the rule takes; «До» keeps its four weeks when it was not changed. */
-export function withRule(p: WhenPlan, patch: Partial<Pick<WhenPlan, "freq" | "byWeekday" | "time">>, now = Date.now()): WhenPlan {
+export function withRule(p: WhenPlan, patch: Partial<Pick<WhenPlan, "freq" | "byWeekday" | "time">>, now = Date.now(), fromDate?: string): WhenPlan {
   const next = { ...p, ...patch, shifts: {}, exdates: [] };
   if (next.freq === "weekly" && !next.byWeekday.length) return next;
-  const start = nearestStart(next.freq, next.byWeekday, next.time, now);
+  const start = nearestStart(next.freq, next.byWeekday, next.time, now, fromDate);
   const untilWasDefault = p.until === addDaysYmd(p.start, UNTIL_DEFAULT_DAYS);
   return { ...next, start, until: untilWasDefault || p.until < start ? addDaysYmd(start, UNTIL_DEFAULT_DAYS) : p.until };
 }
@@ -210,7 +211,7 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
     const w = instantToWall(new Date(p.when));
     if (mode === "repeat") {
       const byWeekday = p.mode === "once" ? [isoWeekday(w.date)] : p.byWeekday;
-      return withRule({ ...p, mode, start: w.date, until: addDaysYmd(w.date, UNTIL_DEFAULT_DAYS) }, { byWeekday, time: w.time });
+      return withRule({ ...p, mode, start: w.date, until: addDaysYmd(w.date, UNTIL_DEFAULT_DAYS) }, { byWeekday, time: w.time }, Date.now(), w.date);
     }
     return { ...p, mode, time: w.time, dates: p.dates.length ? p.dates : [w.date] };
   });

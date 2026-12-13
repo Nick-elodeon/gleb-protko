@@ -47,7 +47,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   const layers = (ver?.layers as { layout?: { canvas?: { width: number; height: number } } }[] | null) ?? null;
   return json({
     manualTaskId: step?.taskId ?? null, manualReason: step?.reason ?? null,
-    post: { id: p.id, business: p.business, status: p.status, caption: p.caption, hashtags: p.hashtags, language: p.language, currentVersion: p.currentVersion, quality: p.quality, error: p.error, outputAssetIds: p.outputAssetIds, preset: p.preset, brief: p.brief, scheduledAt: p.scheduledAt, format: postFormat(p, layers) },
+    post: { id: p.id, business: p.business, status: p.status, caption: p.caption, hashtags: p.hashtags, language: p.language, currentVersion: p.currentVersion, quality: p.quality, error: p.error, outputAssetIds: p.outputAssetIds, preset: p.preset, brief: p.brief, scheduledAt: p.scheduledAt, format: postFormat(p, layers), seriesId: p.seriesId, storySticker: p.storySticker },
     urls, progress: generationProgress(events.map((e) => ({ type: e.type, message: e.message, at: e.createdAt }))),
     ratings: p.currentVersion ? await ratingsOf(id, p.currentVersion, s.userId) : [],
     design: designView(ver?.layers as { design?: unknown }[] | null), templates: PICKABLE_TEMPLATES,

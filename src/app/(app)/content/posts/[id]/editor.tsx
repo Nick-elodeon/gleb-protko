@@ -7,16 +7,16 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
-import { DateTimeField } from "@/components/ui/date-time-field";
 import { NotConnected } from "@/components/ui/not-connected";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { fmtWhen, tooSoon } from "@/components/content/post-when";
+import { fmtWhen } from "@/components/content/post-when";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
 import { postBuildPhase } from "@/lib/content/post-progress";
 import { SlidePhotoPicker } from "@/components/content/carousel/slide-photo-picker";
+import { EditorWhen } from "@/components/content/series/editor-when";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -40,6 +40,9 @@ export function PostEditor(props: {
   scheduledAt?: string | null; stuck?: boolean; aiReady?: boolean; canApprove?: boolean;
   /** where «Удалить пост» returns to: the page the post was opened from (library with its filters, calendar…) */
   backHref?: string;
+  /** Stage 2: the series this post is one of, and the sticker of a story (a Telegram reminder instead of the API). */
+  series?: { id: string; mode: "rule" | "dates"; freq: "weekly" | "daily" | "weekdays" | null; interval: number; byWeekday: number[]; time: string } | null;
+  storySticker?: { link?: string; note?: string } | null;
 }) {
   const { post } = props;
   const router = useRouter();
@@ -250,15 +253,15 @@ export function PostEditor(props: {
               <div className="flex flex-wrap gap-2">
                 <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setNowOpen(true)} className="btn-primary">{tl("content.editor.opublikovatSeychas")}</button>
                 <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => approve("slot")} className="btn-ghost">{tl("content.editor.vBlizhayshiySlot")}</button>
-                <div className="flex w-full flex-wrap items-start gap-1.5 sm:w-auto">
-                  <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full min-w-0 sm:w-[290px]" />
-                  <button disabled={!when || tooSoon(when) || !images.length || !!busy || working || needsMontage} onClick={() => approve(when!)} className="btn-ghost">{tl("content.editor.zaplanirovat")}</button>
-                </div>
+                {/* stage 2 «Когда выйдет»: Один раз · Несколько дат · Повторять (+ the sticker switch of a story) */}
+                <EditorWhen postId={post.id} story={post.format === "story"} scheduledAt={when} series={props.series ?? null} sticker={props.storySticker ?? null}
+                  disabled={!images.length || !!busy || working || needsMontage}
+                  prepare={async () => { if (dirtyFrames || dirtyText) { if (!(await save())) return false; if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; } } return true; }}
+                  approveOnce={approve} onMessage={setMsg} />
               </div>
             ) : (
               <p className="text-sm" data-testid="needs-owner">{tl("content.editor.postZhdetResheniya")} <Link href="/decisions?kind=post.publish" className="font-bold text-primary">{tl("content.editor.resheniya")}</Link></p>
             )}
-            {canApprove && when && tooSoon(when) && !planned && <p className="text-xs text-muted">{tl("content.editor.vybertiteVremyaPozzhe")}</p>}
             {post.status === "generating" && !props.stuck && <p className="text-xs text-muted">{tl("content.editor.snachalaDozhdites")}</p>}
             {!images.length && !working && <p className="text-xs text-muted">{tl("content.editor.publikovatPokaNechegoU")}</p>}
             {needsMontage && canApprove && <p className="text-xs text-muted" data-testid="publish-after-montage">{tl("content.wp3.publishAfterMontage")}</p>}
@@ -267,7 +270,7 @@ export function PostEditor(props: {
               {planned && canApprove && <button disabled={!!busy} onClick={() => call("unschedule", "POST", { action: "unschedule" }, tl("content.editor.snyatoSRaspisaniya"))} className="btn-ghost" data-testid="unschedule">{tl("content.editor.snyatSRaspisaniya")}</button>}
               {post.status !== "rejected" && <button disabled={!!busy} onClick={() => call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno"))} className="btn-danger">{tl("content.editor.nePublikovat")}</button>}
             </div>
-            {post.format === "story" && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
+            {post.format === "story" && !props.storySticker && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
             {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok-text" : "text-bad-text")}>{msg.text}</p>}
           </div>
         )}

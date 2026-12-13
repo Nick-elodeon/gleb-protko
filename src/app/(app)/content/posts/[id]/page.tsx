@@ -42,6 +42,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   if (!post) notFound();
   // a post of a business the person cannot open does not exist for them (the editor page asks the same)
   if (!canOpenPost(await getSession(), post)) notFound();
+  // stage 2: the series this post is one of (↻; each post of it stays its own post)
+  const [series] = post.seriesId ? await db().select().from(schema.postSeries).where(eq(schema.postSeries.id, post.seriesId)) : [];
   const [outputs, sources, events, cover] = await Promise.all([
     getAssets(post.outputAssetIds),
     getAssets(post.sourceAssetIds),
@@ -137,6 +139,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
+        series={series ? { id: series.id, mode: series.mode, freq: series.freq, interval: series.interval, byWeekday: series.byWeekday, time: series.time } : null}
+        storySticker={post.storySticker ?? null}
         canApprove={canApprove}
         backHref={back.href}
         aiReady={await aiReady()}

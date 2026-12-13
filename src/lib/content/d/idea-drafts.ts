@@ -12,7 +12,7 @@ import { db, schema } from "@/lib/db";
 import { aiReady, AiUnavailable } from "@/lib/ai";
 import { UserError } from "@/lib/crm/errors";
 import { draftFromIdea } from "./ideas";
-import { DRAFT_AHEAD_MS } from "./plan-run";
+import { DRAFT_AHEAD_MS, AUTO_DRAFTS_OFF } from "./plan-run";
 
 export const IDEA_DRAFTS_CRON = "17,47 * * * *";
 const CLAIM_STALE_MS = 30 * 60_000;
@@ -37,6 +37,9 @@ async function releaseIdea(id: string, error?: string) {
 
 export async function runIdeaDrafts(now = new Date()): Promise<IdeaDraftsResult> {
   const out: IdeaDraftsResult = { drafted: [], failed: 0, submitted: [] };
+  // owner 13.12: «не надо после добавления плана самому запускать создание всего подряд» — a plan idea becomes a post
+  // ONLY by «Реализовать». The job just puts finished plan carousels into «Решения».
+  if (AUTO_DRAFTS_OFF) { out.submitted = await submitReadyPlanCarousels().catch(() => []); return { ...out, skipped: "owner" }; }
   if (!(await aiReady().catch(() => false))) return { ...out, skipped: "ai" };
   const rows = await db().select().from(CI())
     // Threads posts are written and approved in the Threads week, never turned into Instagram posts here.

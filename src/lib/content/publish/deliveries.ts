@@ -317,7 +317,9 @@ async function rightsProblem(d: Delivery, post: PostRow): Promise<string | null>
   const [u] = await db().select().from(schema.users).where(eq(schema.users.id, userId));
   if (!u || !u.active) return "Человек, который одобрил публикацию, больше не работает в панели.";
   const s = await sessionFromUser(u);
-  const subject = approval ?? { kind: "post.publish", amountCents: null, business: post.business, requestedBy: post.createdBy, entityType: "post" };
+  const subject0 = approval ?? { kind: "post.publish", amountCents: null, business: post.business, requestedBy: post.createdBy, entityType: "post" };
+  // the same rule as the «Опубликовать» button (posts/[id] approve): the owner publishes their own post — no «second person» re-check at send time
+  const subject = s.role === "owner" ? { ...subject0, requestedBy: null } : subject0;
   return canDecide(await getApprovalPolicy(), s, subject as never) ? null : "У человека, который одобрил публикацию, больше нет права её утверждать.";
 }
 

@@ -15,6 +15,9 @@ import { draftFromIdea } from "./ideas";
 /** Ideas within this horizon are written as posts right away (the plan «Да» and the job `content-idea-drafts`). */
 export const DRAFT_AHEAD_MS = 72 * 3_600_000;
 
+/** Owner 13.12: plan ideas are never turned into posts by themselves — only «Реализовать» makes a post. */
+export const AUTO_DRAFTS_OFF = true;
+
 export async function runPlanApproval(a: Approval, ctx: RunContext): Promise<void> {
   const pl = (a.editedPayload ?? a.payload) as { runId?: string; ideaIds?: string[]; createDrafts?: boolean };
   const runId = pl.runId ?? a.entityId;
@@ -32,7 +35,8 @@ async function acceptPlanIdeas(runId: string, ids: string[], createDrafts: boole
       await tx.update(schema.contentIdeas).set({ status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, idea.id));
       await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: by ? userActor(by) : { kind: "system" }, changes: { status: ["new", "planned"] } });
     });
-    if (!createDrafts || !idea.business) continue;
+    // owner 13.12: the accepted plan stays ideas; a post is made only by «Реализовать» (no drafts on their days, no AI writing)
+    if (AUTO_DRAFTS_OFF || !createDrafts || !idea.business) continue;
     // With the AI ready: the next 72 h become written posts now, later days wait for the job `content-idea-drafts`
     // (so a post is written close to its day, with fresh materials). Without the AI: empty drafts on their days, as before.
     if (!ai) await draftFromIdea({ ...idea, status: "planned" }, by);

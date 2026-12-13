@@ -5,10 +5,12 @@ import {
   CALENDAR_MAX_ENTRIES, CALENDAR_TITLE_MAX, type CalendarAccount, type CalendarEntry, type CalendarFlag, type CalendarFormat, type CalendarKind, type CalendarNetwork, type CalendarState,
 } from './types';
 import type { IdeaEngineMeta } from '../ie/schema';
+import { isPlanIdea } from '../plan-ideas';
 
 /**
  * What the panel's database holds, turned into calendar entries. This file does no I/O: the same input always gives the same entries.
  * A post (any status) is one entry; a plan idea without a post is one; a Threads text of the plan is one; an idea covered by a post disappears.
+ * Which ideas count is the plan board's rule (plan-ideas.ts): the calendar and «Идеи недели» show the same list at the same times.
  */
 export type DeliverySource = { id: string; postId: string; channel: string; format: string; status: string; scheduledAt: Date | null; permalink: string | null; error: string | null };
 export type PostSource = {
@@ -176,9 +178,10 @@ export function buildCalendarEntries(sources: CalendarSources, options: BuildOpt
     const entry = postEntry(post, deliveriesByPost.get(post.id) ?? [], post.ideaId ? ideasById.get(post.ideaId) : undefined, options);
     if (entry) { entries.push(entry); shownPosts.add(post.id); if (post.ideaId) covered.add(post.ideaId); }
   }
-  // a Threads text born from an idea stands for that idea
-  for (const row of sources.ideas) if (row.source === 'threads') { const id = text(record(record(row.details).threads).ideaId); if (id) covered.add(id); }
+  // round 3: a Threads text made from an idea is its own card and never hides the idea (the calendar lost 5 ideas of «Идеи недели»);
+  // the plan board's own rule decides which ideas are on the calendar at all (plan-ideas.ts: not dropped, no «Лента Threads» drafts)
   for (const row of sources.ideas) {
+    if (!isPlanIdea(row)) continue;
     // the idea's post is a card of this range: the post stands for the idea. A post out of the range (no date, another week) does not.
     if (row.postId && shownPosts.has(row.postId)) covered.add(row.id);
     if (!inRange(row.plannedAt, options)) continue;

@@ -31,6 +31,9 @@ import { MoveToast } from './move-toast';
 import { QuickAdd } from './quick-add';
 import { ReadyToast } from './ready-toast';
 import { periodCounts } from './summary-line';
+import { freeSlotsOf } from '@/lib/content/cal/free-slots';
+/** The posting slots of a brand are wall-clock times of the business (Riga), whatever zone the calendar shows. */
+const BUSINESS_ZONE = 'Europe/Riga';
 import { useCalendar } from './use-calendar';
 import { ProgressContext, useGenerationProgress } from './use-generation-progress';
 import { useCalendarMoves, type MoveNotice } from './use-calendar-moves';
@@ -102,7 +105,8 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const dayOf = useCallback((entry: CalendarEntry) => dayKeyInZone(new Date(entry.at), zoneName), [zoneName]);
   const byDay = useMemo(() => groupByDay(shown?.entries ?? [], dayOf), [shown?.entries, dayOf]);
   const occasionsByDay = useMemo(() => groupBy(data?.occasions ?? [], (item) => item.date), [data?.occasions]);
-  const slotsByDay = useMemo(() => groupBy(data?.slots ?? [], (item) => item.date), [data?.slots]);
+  // round 3: a slot is free only after every idea and post is placed (the server's rule, again over the entries on screen after a move)
+  const slotsByDay = useMemo(() => groupBy(freeSlotsOf(data?.slots ?? [], data?.entries ?? [], BUSINESS_ZONE), (item) => item.date), [data?.slots, data?.entries]);
   const writable = useMemo(() => new Set((data?.brands ?? []).filter((brand) => brand.writable && canCreate !== false).map((brand) => brand.slug)), [data?.brands, canCreate]);
   const readOnly = !!data && writable.size === 0;
   const writableBrands = useMemo(() => brands.filter((brand) => writable.has(brand.slug)).map((brand) => ({ slug: brand.slug, name: brand.name ?? brand.slug })), [brands, writable]);

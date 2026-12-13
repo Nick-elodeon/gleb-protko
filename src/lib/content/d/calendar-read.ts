@@ -1,4 +1,4 @@
-import { and, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { getBrand } from "@/lib/posts";
@@ -11,12 +11,15 @@ import { reelNeedsMontage } from "@/lib/content/reel-state";
 import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
 import { buildCalendarEntries, type DeliverySource, type IdeaSource, type PostSource } from "@/lib/content/cal/entries";
 import { addDays } from "@/lib/content/cal/range";
+import { freeSlotsOf } from "@/lib/content/cal/free-slots";
 import { dayKeyInZone } from "@/lib/content/cal/zone";
 import { currentLocale } from "@/i18n";
 import { genreForHook } from "@/lib/montage/genre-guide";
 import type { CalendarResponse, CalendarSlot } from "@/lib/content/cal/types";
 import { livePost } from "@/lib/content/live-posts";
 import { countAwaitingApproval, openCardPostIds } from "@/lib/content/awaiting-approval";
+import { listIdeas } from "./ideas";
+import { isPlanIdea } from "@/lib/content/plan-ideas";
 
 const POST_STATUSES = ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"] as const;
 const IDEA_TAKE = 1000, POST_TAKE = 1500;
@@ -37,7 +40,8 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
 
   const postRows = await db().select().from(P).where(and(inArray(P.business, biz), livePost(), inArray(P.status, [...POST_STATUSES]),
     or(and(gte(P.scheduledAt, range.from), lt(P.scheduledAt, range.to)), and(gte(P.publishedAt, range.from), lt(P.publishedAt, range.to))))).limit(POST_TAKE);
-  const ideaRows = planOn ? await db().select().from(I).where(and(ne(I.status, "dropped"), gte(I.plannedAt, range.from), lt(I.plannedAt, range.to), or(inArray(I.business, biz), sql`${I.business} is null`))).limit(IDEA_TAKE) : [];
+  // round 3: the SAME read as «Идеи недели» (GET /api/content/plan → listIdeas: same businesses, same «Лента Threads» rule), not a second query
+  const ideaRows = planOn ? (await listIdeas(s, { businesses: [...biz], from: range.from, to: range.to, limit: IDEA_TAKE })).filter(isPlanIdea) : [];
   const ids = postRows.map((p) => p.id);
   const deliveryRows = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
   const undated = planOn ? await db().select({ n: sql<number>`count(*)::int` }).from(I).where(and(inArray(I.business, biz), inArray(I.status, ["new"]), sql`${I.plannedAt} is null`, sql`${I.source} <> 'threads'`)) : [{ n: 0 }];
@@ -63,12 +67,11 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
   const deliveries: DeliverySource[] = deliveryRows.map((d) => ({ id: d.id, postId: d.postId, channel: d.channel, format: d.format, status: d.status, scheduledAt: d.scheduledAt, permalink: d.permalink, error: d.error }));
   const { entries, truncated } = buildCalendarEntries({ posts, ideas, deliveries }, { from: range.from, to: range.to, brands });
 
-  // free posting slots of the brands: a slot is not free when an entry already takes that time
+  // free posting slots of the brands, computed AFTER every idea and post is placed (round 3): a slot of a brand is not free when any
+  // entry of that brand stands at that time (free-slots.ts — the page applies the same rule after a move)
   const tz = env().TZ_BUSINESS;
   const dayOf = (iso: string) => dayKeyInZone(new Date(iso), tz);
-  const clockOf = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
-  const taken = new Set(entries.filter((e) => e.timed).map((e) => `${dayOf(e.at)}|${clockOf(e.at)}`));
-  const slots: CalendarSlot[] = [];
+  const all: CalendarSlot[] = [];
   const brandRows = await Promise.all(biz.map((b) => getBrand(b)));
   const firstDay = dayOf(range.from.toISOString());
   const count = Math.min(70, Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1);
@@ -76,9 +79,10 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
     const day = addDays(firstDay, i);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     brandRows.forEach((brand, index) => {
-      for (const slot of brand.postingSlots) if (slot.weekday === weekday && !taken.has(`${day}|${slot.time}`)) slots.push({ date: day, time: slot.time, format: slot.format as CalendarSlot["format"], business: biz[index] });
+      for (const slot of brand.postingSlots) if (slot.weekday === weekday) all.push({ date: day, time: slot.time, format: slot.format as CalendarSlot["format"], business: biz[index] });
     });
   }
+  const slots = freeSlotsOf(all, entries, tz);
   const occasions = planOn ? upcomingOccasions(rigaToday(), 120, 40).map((o) => ({ id: o.id, date: dayKeyInZone(o.date, tz), name: o.name[currentLocale()] })).filter((o) => o.date >= firstDay && o.date <= addDays(firstDay, count)) : [];
   const awaitingApproval = Object.fromEntries(await Promise.all(biz.map(async (b) => [b, await countAwaitingApproval([b])] as const)));
   return { ...base, entries, awaitingApproval, undatedCount: undated[0]?.n ?? 0, slots, occasions, ...(truncated ? { truncated: true as const } : {}) };

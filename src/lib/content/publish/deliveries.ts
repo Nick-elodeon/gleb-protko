@@ -146,7 +146,7 @@ export async function resolveTargets(post: PostRow, channels: readonly string[],
     if (manualWanted) {
       t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "вручную по вашему выбору" };
     } else if (!adapterFor(net).supports(format, post.format, media.media)) {
-      t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "сеть не принимает этот формат через API" };
+      t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "сеть не принимает этот формат автоматически" };
     } else {
       const conn = await activeConnectionFor(post.business, net);
       // the old single token belongs to ONE business: for the other one the post goes as a package (same rule as the card label)

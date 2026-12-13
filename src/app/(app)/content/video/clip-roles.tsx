@@ -96,13 +96,20 @@ export function ClipHint({ heard, role, disabled, onMakeMain }: { heard?: Screen
   );
 }
 
-/** «Понял так: основа — IMG_2454; картинка — IMG_2450, IMG_2460; моменты: …» — the plain result of the text and the toggles. Pure. */
-export function understoodText(clips: ReadonlyArray<{ name: string; role: ClipRole }>, moments?: string | null): string {
-  const base = (n: string) => n.replace(/\.[^.]+$/u, "");
-  const main = clips.filter((c) => c.role === "speaking").map((c) => base(c.name));
-  const pic = clips.filter((c) => c.role !== "speaking").map((c) => base(c.name));
+/**
+ * «Понял так: основа — IMG_2454; речь также из — IMG_2450, IMG_2446; картинка — IMG_2451; моменты: …» — the plain result of the text, the
+ * toggles and listening. `base`: the clip the text named as the base (it leads); without one every «Основное» clip is the base. Pure.
+ */
+export function understoodText(clips: ReadonlyArray<{ name: string; role: ClipRole; base?: boolean }>, moments?: string | null): string {
+  const strip = (n: string) => n.replace(/\.[^.]+$/u, "");
+  const talk = clips.filter((c) => c.role === "speaking");
+  const based = talk.filter((c) => c.base);
+  const main = (based.length ? based : talk).map((c) => strip(c.name));
+  const also = based.length ? talk.filter((c) => !c.base).map((c) => strip(c.name)) : [];
+  const pic = clips.filter((c) => c.role !== "speaking").map((c) => strip(c.name));
   return t("montage.roles.understood", {
     main: main.join(", "),
+    also: also.length ? t("montage.roles.understoodAlso", { names: also.join(", ") }) : "",
     broll: pic.length ? pic.join(", ") : t("montage.roles.understoodNone"),
     moments: moments?.trim() ? t("montage.roles.understoodMoments", { moments: moments.trim() }) : "",
   });

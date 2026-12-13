@@ -147,17 +147,21 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const keys = items.map((i) => i.key);
   const names = items.map((i) => i.name);
   const roughPick = useMemo(() => roughClipPick(brief, names), [brief, names.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps -- names by value
-  const textPick: ClipPick = aiRead && aiRead.for === brief.trim() && aiRead.pick && (aiRead.pick.main.length || aiRead.pick.broll.length || aiRead.pick.moments) ? aiRead.pick : roughPick;
+  const aiPick = aiRead && aiRead.for === brief.trim() ? aiRead.pick ?? null : null;
+  const textPick: ClipPick = aiPick && (aiPick.main.length || aiPick.broll.length) ? aiPick : aiPick?.moments ? { ...roughPick, moments: aiPick.moments } : roughPick;
+  // «за основу IMG_2454»: the base leads the reel (first in the build); spoken moments may come from any «Основное» clip
+  const baseKey = (textPick.base ?? []).map((k) => keys[k]).find(Boolean) ?? null;
   const named = { main: textPick.main.map((k) => keys[k]).filter(Boolean), broll: textPick.broll.map((k) => keys[k]).filter(Boolean) };
   const heardRole = (k: string): ClipRole | null => { const it = items.find((i) => i.key === k); const h = it ? heardOf(it) : null; return h?.state === "speaking" ? "speaking" : h?.state === "broll" ? "broll" : null; };
-  const roles = clipRoles(keys, { taps: mineRoles, named, heard: heardRole });
-  const main = mainOfRoles(keys, roles);
+  const roles = clipRoles(keys, { taps: mineRoles, named, heard: heardRole, preferMain: baseKey });
+  const main = mainOfRoles(keys, roles, baseKey);
   const mainItem = items.find((i) => i.key === main) ?? null;
   const others = items.filter((i) => i.key !== main);
   const broll = others.filter((i) => roles[i.key] !== "speaking");
   /** one tap: «Основное» ↔ «Подсъём»; from now on the whole picture is the person's (listening changes nothing) */
   const flip = (it: NewItem) => setMineRoles(tapClip(roles, it.key));
-  // the text names clips → set «as if tapped» (a later manual tap still wins until the text names them differently)
+  // the text names clips → the person's earlier taps give way to the text (a later manual tap still wins until the text names them
+  // differently); the clips the text does not name keep following listening (owner 13.12: never frozen as the picture)
   const namedKey = named.main.length || named.broll.length ? `${named.main.join(",")}|${named.broll.join(",")}` : "";
   const appliedNamed = useRef<string | null>(null);
   useEffect(() => {
@@ -167,7 +171,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     appliedNamed.current = namedKey;
     if (first || !changed || !namedKey) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the toggles follow the text once per change of what it names
-    setMineRoles(clipRoles(keys, { named }));
+    setMineRoles({});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per change of the mapping
   }, [restored, namedKey]);
   // what will be done: the phrases at once, the AI reading once it is back for THIS text; the languages it names go to the pair (below)
@@ -666,7 +670,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                 </li>
               ))}
             </ul>
-            {items.length > 1 && <p className="text-sm" role="status" data-testid="start-understood">{understoodText(items.map((i) => ({ name: i.name, role: roles[i.key] ?? "broll" })), textPick.moments)}</p>}
+            {items.length > 1 && <p className="text-sm" role="status" data-testid="start-understood">{understoodText(items.map((i) => ({ name: i.name, role: roles[i.key] ?? "broll", base: i.key === baseKey })), textPick.moments)}</p>}
             <p className="text-xs text-muted" role="status" data-testid="start-intent-why">{reading ? t("montage.intent.reading") : [why, t("montage.intent.tap")].filter(Boolean).join(" ")}</p>
           </div>
           <button ref={montageBtn} type="button" className="btn-primary min-h-[64px] w-full text-lg" disabled={running || needText} onClick={() => void make()} data-testid="start-create">

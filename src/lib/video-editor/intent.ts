@@ -190,11 +190,16 @@ export function intentParts(r: ResolvedIntent, brollCount: number): IntentPart[]
  * («первое видео», «второе», «последнее»). `main`/`broll`: indices into `names`; empty = the text says nothing. The AI reading refines it
  * (intent-ai.ts); this is the phrase reading, used at once and when the AI is off. Pure.
  */
-export type ClipPick = { main: number[]; broll: number[]; moments: string };
-export const NO_PICK: ClipPick = { main: [], broll: [], moments: "" };
+export type ClipPick = { main: number[]; broll: number[]; moments: string; base?: number[] };
+export const NO_PICK: ClipPick = { main: [], broll: [], moments: "", base: [] };
 
 const MAIN_WORDS = /основ|реч[ьи]|говор|главн|базов|galven|run[aā]|pamat|main|speech|base|talk/u;
+/** «за основу» / «основное» — the backbone clip (leads the reel), a narrower sense than «речь из …» (owner 13.12, live Polar brief) */
+const BASE_WORDS = /основ|главн|базов|galven|pamat|main|base/u;
 const BROLL_WORDS = /картинк|подс[ъь]?[её]м|b-?roll|перебивк|attēl|papildkadr|picture|cutaway/u;
+/** the rest explicitly without their sound («остальное только картинкой», «без звука», «muted») */
+const MUTE_WORDS = /без\s+звук|беззвуч|bez\s+skaņ|no\s+sound|muted|without\s+sound/u;
+const REST_WORDS = /остальн|pārēj|the rest|others/u;
 const ORDINALS: Array<[RegExp, (n: number) => number]> = [
   [/перв|pirm|first|1-?е|1-?ое/u, () => 0], [/втор|otr|second|2-?е|2-?ое/u, () => 1], [/трет|treš|third|3-?е|3-?ье/u, () => 2],
   [/четв[её]рт|ceturt|fourth/u, () => 3], [/пят|piekt|fifth/u, () => 4], [/последн|pēdēj|last/u, (n) => n - 1],
@@ -219,20 +224,22 @@ function clipsIn(sentence: string, names: readonly string[]): number[] {
 export function roughClipPick(text: string | null | undefined, names: readonly string[]): ClipPick {
   const t = norm(text);
   if (!t || names.length < 2) return { ...NO_PICK };
-  const main = new Set<number>(), broll = new Set<number>();
-  let restBroll = false;
+  const main = new Set<number>(), broll = new Set<number>(), base = new Set<number>();
+  let restAny = false, restPic = false;
   // sentences (a dot inside «IMG_2454.MOV» is not an end)
-  for (const s of t.split(/[;\n!?]|\.(?=\s|$)|,\s*(?=(?:а|и|из|no|un|and|from)\s)/u)) {
+  for (const s of t.split(/[;\n!?]|\.(?=\s|$)|,\s*(?=(?:а|и|из|no|un|and|from)\s|остальн|pārēj|the rest|others)/u)) {
     const named = clipsIn(s, names);
-    const isMain = MAIN_WORDS.test(s), isBroll = BROLL_WORDS.test(s);
-    if (/остальн|pārēj|the rest|others/u.test(s) && !named.length) restBroll = true;
+    const isMain = MAIN_WORDS.test(s), isBroll = BROLL_WORDS.test(s) || MUTE_WORDS.test(s);
+    if (REST_WORDS.test(s) && !named.length) { restAny = true; if (isBroll && !isMain) restPic = true; }
     if (!named.length) continue;
-    if (isMain && !isBroll) named.forEach((k) => main.add(k));
+    if (isMain && !isBroll) { named.forEach((k) => main.add(k)); if (BASE_WORDS.test(s)) named.forEach((k) => base.add(k)); }
     else if (isBroll && !isMain) named.forEach((k) => broll.add(k));
   }
   if (!main.size && !broll.size) return { ...NO_PICK };
-  // a base named → every clip not named as the base is the picture («за основу IMG_2454, из остальных моменты»)
-  if (main.size) names.forEach((_, k) => { if (!main.has(k)) broll.add(k); });
-  else if (restBroll) names.forEach((_, k) => { if (!broll.has(k)) main.add(k); });
-  return { main: [...main].sort((a, b) => a - b), broll: [...broll].filter((k) => !main.has(k)).sort((a, b) => a - b), moments: "" };
+  // owner 13.12 (live Polar brief): a base named does NOT make the others the picture — «из остальных интересные моменты: диалог, где
+  // спрашивают как тебе» are SPOKEN moments; the others stay with listening (heard talking → «Основное») unless the text says
+  // «остальное только картинкой / без звука»
+  if (restPic) for (let i = 0; i < names.length; i++) { if (!main.has(i)) broll.add(i); }
+  else if (!main.size && restAny) for (let i = 0; i < names.length; i++) { if (!broll.has(i)) main.add(i); }
+  return { main: [...main].sort((a, b) => a - b), broll: [...broll].filter((k) => !main.has(k)).sort((a, b) => a - b), moments: "", base: [...base].sort((a, b) => a - b) };
 }

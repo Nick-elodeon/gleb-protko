@@ -98,7 +98,15 @@ export function clipRoles(keys: readonly string[], o: { taps?: Readonly<Record<s
   const namedMain = (o.named?.main ?? []).filter((k) => keys.includes(k));
   const namedBroll = (o.named?.broll ?? []).filter((k) => keys.includes(k));
   if (touched) for (const k of keys) out[k] = taps[k] ?? "broll";
-  else if (namedMain.length || namedBroll.length) for (const k of keys) out[k] = namedMain.includes(k) ? "speaking" : namedBroll.includes(k) ? "broll" : namedMain.length ? "broll" : "speaking";
+  else if (namedMain.length || namedBroll.length) {
+    // owner 13.12 (live Polar brief): a clip the text does not name follows listening — heard talking = «Основное» (the spoken moments
+    // asked for may be there), heard with no real speech = «Подсъём»; not heard yet = «Подсъём» for now, flipped once it is heard
+    // (never frozen as the picture). Only the picture named → the rest talk.
+    for (const k of keys) {
+      const h = o.heard?.(k) ?? null;
+      out[k] = namedMain.includes(k) ? "speaking" : namedBroll.includes(k) ? "broll" : !namedMain.length ? "speaking" : h ?? "broll";
+    }
+  }
   else {
     const dm = o.preferMain && keys.includes(o.preferMain) ? o.preferMain : keys[0];
     for (const k of keys) out[k] = k === dm ? "speaking" : "broll";

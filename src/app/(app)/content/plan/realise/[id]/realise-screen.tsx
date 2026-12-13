@@ -118,11 +118,12 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   // owner 13.12: one plain toggle per clip; the plan's first video is «Основное» at once, the text («за основу IMG_2454») sets them, a tap wins
   const ids = pickedItems.map((v) => v.id);
   const textPick = roughClipPick(request, pickedItems.map((v) => v.name));
+  const baseId = (textPick.base ?? []).map((k) => ids[k]).find(Boolean) ?? null;
   const roles = clipRoles(ids, {
-    taps: mineRoles, named: { main: textPick.main.map((k) => ids[k]), broll: textPick.broll.map((k) => ids[k]) },
+    taps: mineRoles, named: { main: textPick.main.map((k) => ids[k]), broll: textPick.broll.map((k) => ids[k]) }, preferMain: baseId,
     heard: (id) => { const h = listening.heard[id]; return h?.state === "speaking" ? "speaking" : h?.state === "broll" ? "broll" : null; },
   });
-  const main = format === "reel" && ids.length ? mainOfRoles(ids, roles) : null;
+  const main = format === "reel" && ids.length ? mainOfRoles(ids, roles, baseId) : null;
   const flip = (id: string) => setMineRoles(tapClip(roles, id));
   const toggleVideo = (m: VideoMaterial) => setPicked((xs) => (xs.includes(m.id) ? xs.filter((x) => x !== m.id) : xs.length >= 6 || m.lost ? xs : [...xs, m.id]));
   const togglePhoto = (id: string) => setPhotoPick((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : xs.length >= 10 ? xs : [...xs, id]));
@@ -269,7 +270,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                     </li>
                   ))}
                 </ul>
-                {pickedItems.length > 1 && <p className="text-sm" role="status" data-testid="realise-understood">{understoodText(pickedItems.map((v) => ({ name: v.name, role: roles[v.id] ?? "broll" })), textPick.moments)}</p>}
+                {pickedItems.length > 1 && <p className="text-sm" role="status" data-testid="realise-understood">{understoodText(pickedItems.map((v) => ({ name: v.name, role: roles[v.id] ?? "broll", base: v.id === baseId })), textPick.moments)}</p>}
                 </>
               ) : <p className="text-sm text-muted">{t("content.realise.pickVideos")}</p>}
               {suggested.videos.length > 0 && picked.length > 0 && picked.every((x) => suggested.videos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}

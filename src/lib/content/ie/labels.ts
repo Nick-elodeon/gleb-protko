@@ -4,8 +4,8 @@
  */
 import type { ScoreKey } from "./scores";
 
-export const SCORE_NAME: Record<ScoreKey, string> = { trend: "Трендовость", viral: "Виральность", sell: "Продающая сила" };
-export const SCORE_SHORT: Record<ScoreKey, string> = { trend: "Тренд", viral: "Вирал", sell: "Продажи" };
+export const SCORE_NAME: Record<ScoreKey, string> = { trend: "Трендовость", viral: "Охват", sell: "Продающая сила" };
+export const SCORE_SHORT: Record<ScoreKey, string> = { trend: "Тренд", viral: "Охват", sell: "Продажи" };
 export const SCORE_HINT: Record<ScoreKey, string> = { trend: "Это сейчас в движении?", viral: "Поделятся, сохранят, ответят?", sell: "Приведёт к заявке или записи?" };
 export const LEVEL_NAME = { weak: "слабая", medium: "средняя", strong: "сильная", top: "топ" } as const;
 export const SOURCE_NAME = { data: "по данным", mixed: "данные и ИИ", ai: "оценка ИИ", rules: "оценка по правилам" } as const;

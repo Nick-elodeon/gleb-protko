@@ -135,8 +135,8 @@ describe("decide", () => {
 
   it("people without the right cannot decide; amount above the limit cannot be decided by a limited approver", async () => {
     const a = await req({ amountCents: 200_000, requestedBy: ids.manager });
-    await expect(decide(a.id, "staff")).rejects.toThrow(/Нет прав/);
-    await expect(decide(a.id, "limited")).rejects.toThrow(/Нет прав/);
+    await expect(decide(a.id, "staff")).rejects.toThrow(/нет права|лимит/);
+    await expect(decide(a.id, "limited")).rejects.toThrow(/нет права|лимит/);
     expect((await decide(a.id, "boss")).outcome).toBe("approved");
   });
 
@@ -317,16 +317,16 @@ describe("policy and delegate", () => {
 
   it("the delegate may decide within max_cents until the date, but not their own and not after", async () => {
     const a = await req({ amountCents: 40_000, requestedBy: ids.manager });
-    await expect(decide(a.id, "staff")).rejects.toThrow(/Нет прав/);
+    await expect(decide(a.id, "staff")).rejects.toThrow(/нет права|лимит/);
     await ap.setApprovalPolicy({ delegate: { user_id: ids.staff, until: new Date(Date.now() + 5 * 86_400_000).toISOString(), max_cents: 50_000, kinds: [] } });
     const big = await req({ amountCents: 90_000, dedupeKey: "big" });
-    await expect(decide(big.id, "staff")).rejects.toThrow(/Нет прав/);
+    await expect(decide(big.id, "staff")).rejects.toThrow(/нет права|лимит/);
     expect((await decide(a.id, "staff", "approve", { via: "delegate" })).outcome).toBe("approved");
     const own = await req({ amountCents: 100, requestedBy: ids.staff, dedupeKey: "own" });
     await expect(decide(own.id, "staff")).rejects.toThrow(/Свой запрос/);
     await ap.setApprovalPolicy({ delegate: { user_id: ids.staff, until: new Date(Date.now() - MIN).toISOString(), max_cents: null, kinds: [] } });
     const late = await req({ dedupeKey: "late" });
-    await expect(decide(late.id, "staff")).rejects.toThrow(/Нет прав/);
+    await expect(decide(late.id, "staff")).rejects.toThrow(/нет права|лимит/);
   });
 
   it("the delegate sees the queue of the owner while the delegation lasts", async () => {

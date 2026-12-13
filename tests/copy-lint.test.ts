@@ -9,6 +9,7 @@ import { tipText } from "@/components/ui/info-tip";
 
 const lint = (await import(/* @vite-ignore */ pathToFileURL(resolve(__dirname, "../scripts/lint-copy.mjs")).href)) as {
   lintSource: (file: string, src: string) => { line: number; rule: string; msg: string }[];
+  lintRetiredApprovalJson: (file: string, src: string) => { line: number; rule: string; msg: string }[];
 };
 const OWNER = "src/components/today/x.tsx";
 const rules = (src: string, file = OWNER) => lint.lintSource(file, src).map((v) => v.rule);
@@ -61,6 +62,24 @@ describe("lint-copy", () => {
   it("номер строки совпадает", () => {
     const v = lint.lintSource(OWNER, wrap(`<span>Ок</span>\n    <span>Тут CTR</span>`));
     expect(v[0].line).toBe(4);
+  });
+});
+
+describe("lint-copy: one approval verb in content (redesign 13.12)", () => {
+  const CONTENT = "src/app/(app)/content/plan/x.tsx";
+  it("«Утвердить», «утверждена», «На согласование» in content code are errors; «утверждение» (a claim) is not", () => {
+    expect(rules(wrap(`<button className="btn-primary">Утвердить план</button>`), CONTENT)).toContain("approval-word");
+    expect(rules(`const s = "Версия утверждена";`, "src/lib/content/x.ts")).toContain("approval-word");
+    expect(rules(`const s = "На согласование";`, "src/components/content/x.tsx")).toContain("approval-word");
+    expect(rules(`const s = "утверждение без подтверждения";`, "src/lib/content/x.ts")).not.toContain("approval-word");
+    expect(rules(wrap(`<button className="btn-primary">Одобрить план</button>`), CONTENT)).not.toContain("approval-word");
+    // other sections keep their words (quotes, orders)
+    expect(rules(`const s = "КП на утверждение";`, "src/components/quote/x.tsx")).not.toContain("approval-word");
+  });
+  it("the RU messages of content and decisions carry none of the retired words", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/messages/ru/content.json", "src/messages/ru/decisions.json"]) expect(lint.lintRetiredApprovalJson(f, readFileSync(f, "utf8"))).toEqual([]);
+    expect(lint.lintRetiredApprovalJson("src/messages/ru/content.json", '{\n  "a.b": "План утверждён"\n}\n').map((v) => v.line)).toEqual([2]);
   });
 });
 

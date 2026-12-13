@@ -72,7 +72,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const biz: Biz | "all" = businesses.length === 1 ? businesses[0] : scope;
   const [showAllUndated, setShowAllUndated] = useState(false);
   const [undatedQ, setUndatedQ] = useState("");
-  const shownRun = useRef<string | null>(null);
   // the shown week and the grouping live in the address (`wk=<monday>`, `g=net`): a reload, «Назад» and a link keep them (P1-14)
   const searchParams = useSearchParams();
   const [offset, setOffsetState] = useState(() => weekOffsetOf(searchParams.get("wk"), mondayOf(today)));
@@ -202,15 +201,16 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     } catch (e) { toast.error(e); } finally { setBusy(null); }
   }
 
-  // После сборки показываем неделю, на которую собрано предложение (раньше экран оставался на текущей, и казалось, что ничего не собралось).
-  useEffect(() => {
-    if (!run || run.run.status !== "done" || run.approvalStatus !== "pending" || shownRun.current === run.run.id) return;
-    const dates = run.ideas.map((i) => i.date).filter((d): d is string => !!d).sort();
-    shownRun.current = run.run.id;
-    if (dates.length) setOffset(Math.round((Date.parse(mondayOf(dates[0])) - Date.parse(mondayOf(today))) / (7 * 86400000)));
-  }, [run, today]);
+  // redesign 13.12: the screen never turns the week by itself after the ideas are ready (it moved under the person's eyes);
+  // when the proposal is on another week, the waiting card offers «Показать неделю …» instead.
   const building = run && (run.run.status === "queued" || run.run.status === "running");
   const waiting = run && run.run.status === "done" && run.approvalStatus === "pending";
+  const runMonday = (() => {
+    const dates = (run?.ideas ?? []).map((i) => i.date).filter((d): d is string => !!d).sort();
+    return dates.length ? mondayOf(dates[0]!) : null;
+  })();
+  const runOffset = runMonday ? Math.round((Date.parse(runMonday) - Date.parse(mondayOf(today))) / (7 * 86400000)) : null;
+  const weekHasIdeas = visible.some((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
   const businessesInRun = run?.run.businesses ?? [];
 
   return (
@@ -227,7 +227,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         {canWrite && (
           <div className="flex flex-wrap gap-2">
             <button className="btn-ghost px-3" onClick={() => setAddOpen(true)}>{t("content.planBoard.dobavitIdeyu")}</button>
-            <Link href="/content/plan/studio" className="btn-primary px-3" aria-disabled={!!building}>{t("content.planBoard.sobratNedelyu")}</Link>
+            {/* one primary per state: «Предложить идеи на неделю» only while the week is empty and nothing waits for approval */}
+            <Link href="/content/plan/studio" className={clsx(!waiting && !building && !weekHasIdeas ? "btn-primary" : "btn-ghost", "px-3")} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
           </div>
         )}
       </header>
@@ -260,6 +261,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="h2">{t("content.planBoard.planGotovKUtverzhdeniyu")}{run.run.params.trial ? t("content.planBoard.probnayaNedelya") : ""}</p>
             <div className="flex flex-wrap gap-2">
+              {runOffset !== null && runOffset !== offset && runMonday && <button type="button" className="btn-ghost px-3" onClick={() => setOffset(runOffset)} data-testid="plan-show-run-week">{t("content.planBoard.showWeek", { from: labelYmd(runMonday), to: labelYmd(addDaysYmd(runMonday, 6)) })}</button>}
               {canApprove ? <>
                 <button className="btn-primary px-3" disabled={busy === "decide"} onClick={() => decide("approve")}>{t("content.planBoard.utverditPlan")}</button>
                 <button className="btn-ghost px-3" disabled={busy === "decide"} onClick={() => decide("reject")}>{t("content.common.otklonit")}</button>
@@ -269,7 +271,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <ul className="space-y-1 text-sm text-muted">
             {Object.entries(run.run.result?.perBusiness ?? {}).map(([b, v]) => <li key={b}>{t("content.planBoard.idey", { bizname: BIZ_NAME[b], length: v.ideaIds.length, modeword: MODE_WORD[v.mode] ?? v.mode })}{v.note ? ` — ${v.note}` : ""}</li>)}
           </ul>
-          <p className="text-xs text-muted">{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(monday), monday2: labelYmd(addDaysYmd(monday, 6)) })}</p>
+          <p className="text-xs text-muted">{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(runMonday ?? monday), monday2: labelYmd(addDaysYmd(runMonday ?? monday, 6)) })}</p>
           {run.run.params.trial && run.run.params.remainingWeeks > 0 && <p className="text-xs text-muted">{t("content.planBoard.esliProbnayaNedelyaPodoydet", { remainingWeeks: run.run.params.remainingWeeks })}</p>}
         </div>
       )}
@@ -278,9 +280,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       <FilterChips label={t("content.wp4.view.group")} value={view} onChange={(v) => setView(v === "networks" ? "networks" : "days")}
         options={[{ value: "days", label: t("content.wp4.view.byDay") }, { value: "networks", label: t("content.wp4.view.byNetwork") }]} />
       )}
-
-      {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
-        onMake={async (idea, language) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id, ...(language ? { language } : {}) }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
 
       {canWrite && (() => {
         const week = visible.filter((x) => !x.threads && x.business && x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
@@ -302,7 +301,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
             ) : (
               <p className="min-w-0 flex-1">{t("content.ieAnalyse.weekTodo", { n: todo.length })}<span className="block text-micro text-muted">{t("content.ieAnalyse.weekHint")}</span></p>
             )}
-            {todo.length > 0 && <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={() => analyse(todo.map((x) => x.id), true)}>{busy === "analyseWeek" ? "…" : t("content.ieAnalyse.week", { n: todo.length })}</button>}
+            {todo.length > 0 && <button type="button" className="btn-ghost px-3" disabled={!!busy} onClick={() => analyse(todo.map((x) => x.id), true)}>{busy === "analyseWeek" ? "…" : t("content.ieAnalyse.week", { n: todo.length })}</button>}
           </div>
         );
       })()}
@@ -355,8 +354,16 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       </section>
 
       </>)}
+      {/* redesign 13.12: leaders, montage analysis and plan drafts are analytics, not the main path — one closed section at the bottom */}
+      <details className="card p-3" data-testid="plan-analytics">
+        <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.analytics")} <span className="font-normal text-muted">· {t("content.planBoard.analyticsHint")}</span></summary>
+        <div className="mt-3 space-y-5">
+      {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
+        onMake={async (idea, language) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id, ...(language ? { language } : {}) }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
       {(biz === "all" ? businesses : [biz]).map((b) => <IdeaBoard key={b} business={b} />)}
       {(biz === "all" ? businesses : [biz]).map((b) => <MontageBoard key={`m-${b}`} business={b} />)}
+        </div>
+      </details>
 
       {dropped.length > 0 && (
         <details className="card p-3">
@@ -430,6 +437,10 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
   // A Threads post is edited in the Threads week: here it is read-only.
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
+  // «⋯» opens one of these below the idea (they need a field: the language of the Threads post, the new idea's request)
+  const [more, setMore] = useState<"threads" | "replace" | null>(null);
+  // «Сделать пост Threads» is offered only for an idea that is meant for Threads too (its channels), never for every idea
+  const threadsOn = !!it.ie?.channels.some((c) => c.network === "threads");
   return (
     <Dialog open onClose={onClose} title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
@@ -449,19 +460,25 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
         {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
         {it.threads && <ThreadsBlock th={it.threads} />}
         {!it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
-        {canWrite && !it.threads && it.business && <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />}
         {canWrite && !it.threads && (
-          <div className="space-y-2 border-t border-line pt-3">
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-ghost px-3" disabled={!!busy} onClick={() => onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto"))}>{it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu")}</button>
-              {it.status === "dropped" ? <button className="btn-ghost px-3" onClick={() => onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas"))}>{t("content.planBoard.vernut")}</button> : !used && <button className="btn-danger px-3" onClick={() => onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana"))}>{t("content.planBoard.ubrat")}</button>}
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <IdeaMore label={t("content.planBoard.ideaMore")} items={[
+              { key: "lab", label: it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu"), onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy },
+              ...(threadsOn && it.business ? [{ key: "threads", label: t("content.threadsFromIdea.button"), onClick: () => setMore("threads") }] : []),
+              ...(!used ? [{ key: "replace", label: t("content.planBoard.zamenit"), onClick: () => setMore("replace") }] : []),
+              ...(it.status === "dropped" ? [{ key: "restore", label: t("content.planBoard.vernut"), onClick: () => void onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas")) }]
+                : !used ? [{ key: "drop", label: t("content.planBoard.ubrat"), onClick: () => void onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana")), danger: true }] : []),
+            ]} />
+          </div>
+        )}
+        {canWrite && !it.threads && it.business && more === "threads" && <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />}
+        {canWrite && !it.threads && !used && more === "replace" && (
+          <div className="space-y-1" data-testid="idea-replace">
+            <span className="block font-semibold">{t("content.planBoard.replaceTitle")}</span>
+            <div className="flex gap-2">
+              <input className="input" placeholder={t("content.planBoard.chtoHotiteVmestoEtogo")} maxLength={300} value={request} onChange={(e) => setRequest(e.target.value)} autoFocus />
+              <button className="btn-ghost shrink-0 px-3" disabled={!!busy || !request.trim()} onClick={() => onAct({ action: "replace", request }, t("content.planBoard.ideyaZamenena"))}>{t("content.planBoard.zamenit")}</button>
             </div>
-            {!used && (
-              <div className="flex gap-2">
-                <input className="input" placeholder={t("content.planBoard.chtoHotiteVmestoEtogo")} maxLength={300} value={request} onChange={(e) => setRequest(e.target.value)} />
-                <button className="btn-ghost shrink-0 px-3" disabled={!!busy} onClick={() => onAct({ action: "replace", request }, t("content.planBoard.ideyaZamenena"))}>{t("content.planBoard.zamenit")}</button>
-              </div>
-            )}
           </div>
         )}
       </div>
@@ -485,7 +502,7 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
         {(status === "ready" || status === "published") && (st?.openHref ?? it.postId) && <Link className="btn-primary min-h-[44px] px-4" href={st?.openHref ?? `/content/posts/${it.postId}`} data-testid="idea-open-draft">{t("content.realise.openDraft")}</Link>}
         {status === "working" && <Link className="btn-ghost min-h-[44px] px-4" href={realiseHref(it.id)}>{t("content.realise.showProgress")}</Link>}
         {canWrite && (status === "idle" || status === "failed") && (dirty
-          ? <button type="button" className="btn-primary min-h-[44px] px-4" disabled title={t("content.ieAnalyse.saveFirst")}>{t("content.realise.cta")}</button>
+          ? <button type="button" className="btn-ghost min-h-[44px] px-4" disabled title={t("content.ieAnalyse.saveFirst")}>{t("content.realise.cta")}</button>
           : <Link className="btn-primary min-h-[44px] px-4" href={realiseHref(it.id)} data-testid="idea-realise-btn">{status === "failed" ? t("content.realise.makeAgain") : t("content.realise.cta")}</Link>)}
       </div>
       {canWrite && status === "idle" && <p className="text-xs text-muted">{t("content.realise.ctaHint")}</p>}
@@ -496,7 +513,7 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
 /** A6: the analysis of the idea in its window — the scores with «?», or the button that makes them (and the state while it runs). */
 function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; dirty: boolean; busy: string | null; onAnalyse: () => void }) {
   const button = (again: boolean) => (
-    <button type="button" className={again ? "btn-quiet" : "btn-primary px-3"} disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
+    <button type="button" className={again ? "btn-quiet" : "btn-quiet px-3"} disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
       {busy === "analyse" ? "…" : again ? t("content.ieAnalyse.again") : t("content.ieAnalyse.button")}
     </button>
   );
@@ -562,6 +579,34 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
           </section>
         );
       })}
+    </div>
+  );
+}
+
+type IdeaMoreItem = { key: string; label: string; onClick: () => void; disabled?: boolean; danger?: boolean };
+/** «⋯» of the idea window: the actions that are not «Сделать пост»; closes on Escape, an outside click or a pick. */
+function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); root.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", down); document.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key, true); };
+  }, [open]);
+  if (!items.length) return null;
+  return (
+    <div className="relative" ref={root}>
+      <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={label} title={label} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="idea-more">⋯</button>
+      {open && (
+        <div className="absolute left-0 top-[calc(100%+6px)] z-30 min-w-[220px] rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">
+          {items.map((it) => (
+            <button key={it.key} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }} data-testid={`idea-more-${it.key}`}
+              className={clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-bad-text hover:bg-bad/5" : "hover:bg-stone-2")}>{it.label}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

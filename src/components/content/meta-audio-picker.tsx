@@ -102,7 +102,7 @@ export function MetaAudioPicker({ business, value, onChange, disabled, busy }: {
           <p className="text-xs text-muted">100% и 100% — всё звучит как есть. Звук видео 0% — трек его заменит.</p>
           <label className="flex min-h-[44px] items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-5 w-5" checked={Boolean(value.fallbackWithoutAudio)} disabled={disabled || busy} onChange={(e) => void onChange({ ...value, fallbackWithoutAudio: e.target.checked })} data-testid="meta-audio-fallback" />
             <span>Если Meta не примет трек, опубликовать Reels без музыки<span className="block text-xs text-muted">Без галочки публикация остановится и скажет, почему.</span></span></label>
-          <p className="text-xs text-muted">После изменения пост нужно согласовать заново: музыка входит в то, что вы одобряете.</p>
+          <p className="text-xs text-muted">После изменения пост нужно одобрить заново: музыка входит в то, что вы одобряете.</p>
         </div>
       ) : !open && <p className="text-sm text-muted" data-testid="meta-audio-none">Музыка не выбрана: Reels выйдет со звуком самого ролика.</p>}
 

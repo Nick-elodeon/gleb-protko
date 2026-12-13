@@ -38,6 +38,8 @@ type Props = {
   photos: RealisePhoto[]; videos: RealiseVideo[]; suggested: { photos: string[]; videos: string[] }; videoOn: boolean;
   /** a carousel started outside the plan («+ Создать», Студия, Library): no plan header, the text box empty with its example */
   quick?: boolean;
+  /** a quick carousel with no idea yet (`/content/carousel/new`): «Сделать» makes the idea (redesign 13.12) */
+  quickNew?: { business: string; brief: string };
 };
 
 const FORMATS: RealiseFormat[] = ["reel", "carousel", "post", "story"];
@@ -54,8 +56,10 @@ const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t(
 /** every server stage has its own words (realise-pure: «plaques» said «Читаю видео…» at 78 %) */
 const stageText = (st: RealiseState): string => t(realiseStageKey(st));
 
-export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn, quick = false }: Props) {
+export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn, quick = false, quickNew }: Props) {
   const router = useRouter();
+  // the idea the screen works on: a quick carousel gets its id from «Сделать» (until then nothing exists on the server)
+  const [ideaId, setIdeaId] = useState(idea.id);
   const [state, setState] = useState<RealiseState>(initialState);
   const [format, setFormat] = useState<RealiseFormat>(format0);
   const [language, setLanguageRaw] = useState<RealiseLang>(lang0);
@@ -132,7 +136,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   const poll = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refresh = useCallback(async () => {
     try {
-      const r = await api<{ state: RealiseState }>(`/api/content/plan/realise?id=${idea.id}`);
+      const r = await api<{ state: RealiseState }>(`/api/content/plan/realise?id=${ideaId}`);
       setState(r.state);
       if (r.state.status === "ready" && startedHere.current && r.state.openHref) {
         startedHere.current = false;
@@ -140,7 +144,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
         router.push(r.state.openHref);
       }
     } catch { /* a short restart: the next tick asks again */ }
-  }, [idea.id, router]);
+  }, [ideaId, idea.id, router]);
   useEffect(() => {
     if (state.status !== "working") return;
     poll.current = setTimeout(() => void refresh(), 3000);
@@ -154,13 +158,18 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
     setBusy(true); setError(null);
     try {
       const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
-      const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
-        id: idea.id, format, request, language: format === "carousel" ? plan.language ?? language : language,
+      const r = await api<{ state: RealiseState; idea?: { id: string } }>("/api/content/plan/realise", { method: "POST", body: {
+        ...(quickNew && ideaId === idea.id ? { quickNew: { business: quickNew.business, brief: request } } : { id: ideaId }), format, request, language: format === "carousel" ? plan.language ?? language : language,
         ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, ...(speechMine ? {} : { speechLanguageAuto: true }), roles: Object.fromEntries(ids.map((id) => [id, roles[id] ?? "broll"])) } : { assetIds: photoPick, ...(format === "carousel" ? { plan } : {}) }),
       } });
       // the pair is remembered for this business, as «Новый ролик» does (its «Язык видео» opens with it next time)
       if (format === "reel" && idea.business) saveLangPair(idea.business, { speech, captions: language });
       startedHere.current = true;
+      if (r.idea?.id && r.idea.id !== ideaId) {
+        setIdeaId(r.idea.id);
+        // a reload now opens the made idea (its state), not a new empty screen
+        try { window.history.replaceState(window.history.state, "", `/content/plan/realise/${r.idea.id}?format=${format}`); } catch { /* only the address */ }
+      }
       setState(r.state);
       if (r.state.status === "ready" && r.state.openHref) { startedHere.current = false; try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ } router.push(r.state.openHref); }
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }

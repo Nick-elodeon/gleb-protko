@@ -378,7 +378,7 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
       await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, post.id), inArray(schema.posts.status, ["approved", "scheduled", "publishing"])));
       const { ensurePostApproval } = await import("@/lib/approvals/posts");
       await ensurePostApproval(post.id);
-      return await fail("content_changed", "Пост изменён после одобрения: нужно согласовать заново («Устарел»). Ничего не опубликовано.");
+      return await fail("content_changed", "Пост изменён после одобрения: нужно одобрить заново («Устарел»). Ничего не опубликовано.");
     }
     // 1b. far too late (worker was down): a dated story or promo must not go out days later without a person deciding again
     if (pre.scheduledAt && now.getTime() - pre.scheduledAt.getTime() > LATE_LIMIT_MS)

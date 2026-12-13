@@ -5,7 +5,7 @@
  */
 export const BEST_WINDOWS: ReadonlyArray<readonly [number, number]> = [[9, 11], [18, 20]];
 /** The earliest a quick choice may be: the publish API rejects less than a minute ahead, and a person needs a moment. */
-export const MIN_LEAD_MS = 10 * 60_000;
+export { SCHEDULE_MIN_LEAD_MS as MIN_LEAD_MS } from "../schedule-min";
 
 export function isValidZone(zone?: string | null): zone is string {
   if (!zone) return false;

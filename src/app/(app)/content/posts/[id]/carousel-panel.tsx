@@ -367,7 +367,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
           <div className="min-w-0 flex-1 space-y-2">
             <h3 id="cw-moment-title" className="h2">✓ {moment!.kind === "approved" ? t("content.cw.momentApproved", { v: p.currentVersion }) : t("content.cw.momentSubmitted", { v: p.currentVersion })}</h3>
             <p className="text-sm text-ink-2">{moment!.kind === "approved" ? (moment!.when ? t("content.cw.momentWhen", { when: fmtWhen(moment!.when) }) : t("content.cw.momentApprovedBody")) : t("content.cw.momentSubmittedBody")}</p>
-            <p className="text-xs text-muted">{t("content.cw.momentSafe")}</p>
+            {moment!.kind !== "approved" && <p className="text-xs text-muted">{t("content.cw.momentSafe")}</p>}
             <div className="flex flex-wrap gap-2">
               {moment!.kind === "approved" ? <Link className="btn-primary" href="/content/plan?view=calendar">{t("content.cw.nextCalendar")}</Link> : <Link className="btn-primary" href="/decisions">{t("content.cw.decisions")}</Link>}
               <Link className="btn-ghost" href="/content/carousel/new">{t("content.cw.nextCreate")}</Link>
@@ -437,6 +437,10 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
               {ed.conflict && <button type="button" className="btn-secondary min-h-[40px] text-sm" data-testid="le-keep-reload" onClick={ed.keepAndReload}>{t("content.le.keepAndReload")}</button>}
             </div>
           )}
+          {/* redesign 13.12: the post text (caption + hashtags) is always under the preview, in «Просмотр» and «Правка» alike */}
+          <PostText key={`${p.currentVersion}${readOnly ? past?.version ?? "" : ""}`} caption={p.caption} hashtags={p.hashtags} width={stageWidth}
+            disabled={locked || busy || readOnly || running} locked={locked}
+            onSave={(caption, hashtags) => void act({ action: "caption", caption, hashtags, version: p.currentVersion }, t("content.cw.captionSaved"))} />
           {designing && (
             <div role="status" aria-live="polite" data-testid="design-busy" style={{ width: stageWidth }}>
               <div className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />{t("content.design.busy")}</div>
@@ -492,8 +496,6 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                       </ul>
                     </div>
                   )}
-                  <div><label className="label" htmlFor="cap">{t("content.cw.caption")}</label>
-                    <CaptionEdit key={`${p.currentVersion}${readOnly}`} initial={p.caption} disabled={locked || busy || readOnly} onSave={(c) => void act({ action: "caption", caption: c, version: p.currentVersion }, t("content.cw.captionSaved"))} /></div>
                   <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">{t("content.cw.alts")}</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
                   <p className="text-xs text-muted" data-testid="cost">{t("content.cw.spent", { eur: eur(d.spent.cents), runs: d.spent.runs })}</p>
                   <div>
@@ -614,13 +616,26 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   );
 }
 
-function CaptionEdit({ initial, onSave, disabled }: { initial: string; onSave: (c: string) => void; disabled: boolean }) {
-  const [v, setV] = useState(initial);
+/** «Текст поста»: the caption and the hashtags the post goes out with, editable, one «Сохранить» (saved as a new version). */
+function PostText({ caption, hashtags, onSave, disabled, locked, width }: { caption: string; hashtags: string[]; onSave: (c: string, h: string[]) => void; disabled: boolean; locked: boolean; width: string }) {
+  const [v, setV] = useState(caption);
+  const initialTags = hashtags.join(" ");
+  const [tags, setTags] = useState(initialTags);
+  const changed = v !== caption || tags.trim() !== initialTags;
+  const parsed = () => tags.split(/\s+/).filter(Boolean).map((x) => (x.startsWith("#") ? x : `#${x}`));
   return (
-    <div className="space-y-1.5">
-      <textarea id="cap" className="input resize-y" rows={4} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
-      <div className="flex items-center justify-between text-xs text-muted"><span>{v.length} / 2200</span><button className="font-bold text-primary" disabled={disabled || v === initial} onClick={() => onSave(v)}>{t("content.cw.captionSave")}</button></div>
-    </div>
+    <section className="card space-y-2 p-3" style={{ width }} data-testid="cw-post-text" aria-labelledby="cw-post-text-h">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="cw-post-text-h" className="text-sm font-bold">{t("content.cw.postText")}</h3>
+        <span className={clsx("num text-xs", v.length >= 2100 ? "font-bold text-bad-text" : "text-muted")}>{v.length} / 2200</span>
+      </div>
+      <textarea id="cap" aria-label={t("content.cw.caption")} className="input resize-y" rows={5} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
+      <input aria-label={t("content.editor.heshtegi")} placeholder={t("content.editor.heshtegi")} className="input" value={tags} onChange={(e) => setTags(e.target.value)} disabled={disabled} />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted">{locked ? t("content.cw.postTextLocked") : changed ? t("content.cw.postTextDirty") : ""}</span>
+        <button type="button" className="btn-ghost min-h-[40px] px-3 text-sm" disabled={disabled || !changed} onClick={() => onSave(v, parsed())} data-testid="cw-post-text-save">{t("content.common.sohranit")}</button>
+      </div>
+    </section>
   );
 }
 

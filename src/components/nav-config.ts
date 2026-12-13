@@ -144,19 +144,20 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
 
 // ---- wave 5 «Контент» (package A owns these lists; packages B/D/E/F/V append their tab at the END, with a feature flag).
 /** A tab that appears only when its feature flag (`src/lib/auth/flags.ts`) is on. No flag = always visible. */
-export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[] };
+export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[]; /** shown under «Ещё ▾» of the tab row, not in the row itself */ more?: boolean };
 /** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
 export const CONTENT_TABS: FlaggedTab[] = [
+  // redesign 13.12 (stage 1): the main path — План · Посты · Фото и видео · Монтаж; the rest sits under «Ещё ▾» (every route still works)
   { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
-  { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
-  { href: "/content/threads", get label() { return tl("nav.navConfig.lentaThreads"); }, flag: "content.plan" },
-  { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
   { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
-  { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge" },
-  { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" },
+  { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
   { href: "/content/video", get label() { return tl("content.wp4.nav.montage"); }, flag: "content.video" },
-  { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue" },
-  { href: "/content/seo", label: "SEO", flag: "content.seo" },
+  { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); }, more: true },
+  { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue", more: true },
+  { href: "/content/threads", get label() { return tl("nav.navConfig.lentaThreads"); }, flag: "content.plan", more: true },
+  { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge", more: true },
+  { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends", more: true },
+  { href: "/content/seo", label: "SEO", flag: "content.seo", more: true },
 ];
 /** Tabs of «Маркетинг → Реклама» (package F builds the pages; `/ads` exists). */
 export const ADS_TABS: FlaggedTab[] = [

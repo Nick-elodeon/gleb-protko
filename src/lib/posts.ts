@@ -27,6 +27,7 @@ import { UserError } from "./crm/errors";
 import { languageLeak } from "./content/language-guard";
 import { isMachineReel, reelNeedsMontage, needsMontageText } from "./content/reel-state";
 import { livePost } from "@/lib/content/live-posts";
+import { SCHEDULE_MIN_LEAD_MIN, SCHEDULE_MIN_LEAD_MS } from "@/lib/content/schedule-min";
 
 // ------------------------------------------------------------------ brand
 
@@ -59,7 +60,7 @@ async function update(id: string, patch: Partial<Post>) {
 
 export const FORMAT_LABEL: Record<Post["format"], string> = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" };
 export const STATUS_LABEL: Record<Post["status"], string> = {
-  draft: "Черновик", generating: "Генерация", ready: "Готов", pending_approval: "На согласовании", approved: "Одобрен",
+  draft: "Черновик", generating: "Готовлю пост", ready: "Готов", pending_approval: "Ждёт одобрения", approved: "Одобрен",
   scheduled: "Запланирован", publishing: "Публикуется", published: "Опубликован", failed: "Ошибка", rejected: "Отклонён",
 };
 
@@ -446,7 +447,7 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
 /** Все слоты бренда на 3 недели и запасной слот запрещены правилами владельца («не в субботу», тихие часы). */
 export class NoSlotError extends UserError {
   constructor(readonly ruleText: string | null) {
-    super("Нет свободного слота по вашим правилам. Выберите время сами или измените правило в «Чему научился ИИ».", 409);
+    super("Нет свободного слота по вашим правилам: все ближайшие дни закрыты. Выберите время сами или измените правило в «Чему научился ИИ».", 409);
     this.name = "NoSlotError";
   }
 }
@@ -468,17 +469,17 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   const okStatus = ["ready", "pending_approval", "failed", "approved", "scheduled"].includes(post.status)
     || (["draft", "rejected"].includes(post.status) && post.outputAssetIds.length > 0);
   if (!okStatus) throw new UserError(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`, 409);
-  if (!post.outputAssetIds.length) throw new UserError("Пост ещё не отрендерен", 409);
+  if (!post.outputAssetIds.length) throw new UserError("Пост ещё готовится. Подождите минуту и нажмите ещё раз.", 409);
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
   if (reelNeedsMontage(post)) throw new UserError(needsMontageText(), 409);
   // a Stories 9:16 carousel is too tall for the feed (Instagram takes 4:5 … 1.91:1): it goes out only as stories, whoever asks otherwise
-  if (opts.format === "feed" && post.format === "carousel" && post.carouselOptions?.format === "9:16") throw new UserError("Карусель в формате Stories 9:16 публикуется только как сториз.", 400);
+  if (opts.format === "feed" && post.format === "carousel" && post.carouselOptions?.format === "9:16") throw new UserError("Карусель 9:16 выходит только как сторис. Выберите «Сторис».", 400);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {
     const first = quality.blocks?.[0];
-    throw new Error(`Карусель не прошла стоп-проверки качества${first ? `: ${first.label}${first.slide ? ` (слайд ${first.slide})` : ""}` : ""}. Исправьте и соберите версию заново.`);
+    throw new Error(`Карусель не прошла стоп-проверки качества${first ? `: ${first.label}${first.slide ? ` (слайд ${first.slide})` : ""}` : ""}. Исправьте слайд и сохраните пост ещё раз.`);
   }
   // M1-9: a text that fails the marketing linter (a promise of cure, a block word; for Polar an unconfirmed warning) never goes out.
   await (await import("./marketing/creative/post-lint")).assertPostLint(post);
@@ -487,6 +488,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   const at = when === "now" ? new Date() : when === "slot" ? planned ?? await nextSlot(post.format, new Date(), post.business) : when;
   const problem = scheduleProblem(at);
   if (problem) throw new UserError(problem, 400);
+  // a chosen time follows the same minimum as every screen (schedule-min.ts); «now» and «slot» are not a chosen time
+  if (when instanceof Date && at.getTime() < Date.now() + SCHEDULE_MIN_LEAD_MS - 60_000) throw new UserError(`Выберите время минимум через ${SCHEDULE_MIN_LEAD_MIN} минут от сейчас или «Выложить сейчас».`, 400);
   const future = at.getTime() > Date.now() + 60_000;
   const channels = opts.channels?.length ? opts.channels : await defaultChannels(post, opts.format);
   // Deliveries first (idempotent, under a lock on the post): if every target is blocked (already published, unknown outcome) we stop here.
@@ -521,7 +524,7 @@ export async function rejectPost(postId: string, actor = "owner") {
 }
 
 /** A live post moves to a moment at least this far ahead (the approver's calendar move); anything closer is «now», not a plan. */
-export const RESCHEDULE_MIN_MS = 10 * 60_000;
+export const RESCHEDULE_MIN_MS = SCHEDULE_MIN_LEAD_MS;
 
 /**
  * Move an approved/scheduled post to a new moment in ONE step: the same post, the same channels, format and approval, only the time changes.
@@ -530,7 +533,7 @@ export const RESCHEDULE_MIN_MS = 10 * 60_000;
  */
 export async function reschedulePost(postId: string, at: Date, actor = "owner", now = new Date()) {
   if (!Number.isFinite(at.getTime())) throw new UserError("Неверное время.", 400);
-  if (at.getTime() < now.getTime() + RESCHEDULE_MIN_MS) throw new UserError("Новое время должно быть минимум через 10 минут.", 400);
+  if (at.getTime() < now.getTime() + RESCHEDULE_MIN_MS) throw new UserError(`Выберите время минимум через ${SCHEDULE_MIN_LEAD_MIN} минут от сейчас.`, 400);
   const problem = scheduleProblem(at);
   if (problem) throw new UserError(problem, 400);
   const D = schema.publicationDeliveries;

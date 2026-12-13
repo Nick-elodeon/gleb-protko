@@ -228,8 +228,8 @@ describe("потерянные оригиналы: сборка", () => {
     speech.words = wordsOver(8);
     ai.picks = picks([{ clip: 0, start: 0, end: 8 }], [{ clip: 2, start: 0, end: 2, at: 3 }]);
     const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId, lost.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "не резать", aiConsent: true, keepWhole: true }, () => undefined);
-    expect(r.lost).toEqual(["IMG_2450.MOV: файл потерян на сервере — пришлите его в бота заново. Подсъём пропущен."]);
-    expect(r.summary).toMatch(/IMG_2450\.MOV: файл потерян на сервере — пришлите его в бота заново/u);
+    expect(r.lost).toEqual(["IMG_2450.MOV: файл потерян на сервере — пришлите его боту заново. Дополнительные кадры пропущены."]);
+    expect(r.summary).toMatch(/IMG_2450\.MOV: файл потерян на сервере — пришлите его боту заново/u);
     expect(r.summary).not.toMatch(/ffprobe|No such file/u);
     expect(r.broll.every((b) => b.clip === 1)).toBe(true);
     const [a] = await D().select().from(S().assets).where(eq(S().assets.id, lost.id));

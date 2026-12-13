@@ -7,6 +7,8 @@ export function fmtWhen(value: Date | string | null | undefined): string {
     .format(d).replace(/\./g, "").replace(/^(\S+),/, "$1");
 }
 
-/** Раньше этого момента ставить публикацию нельзя (сервер отклоняет прошлое). */
-export const MIN_LEAD_MS = 2 * 60_000;
+import { SCHEDULE_MIN_LEAD_MS } from "@/lib/content/schedule-min";
+
+/** Раньше этого момента ставить публикацию нельзя: один минимум для всех экранов и сервера (`schedule-min.ts`). */
+export const MIN_LEAD_MS = SCHEDULE_MIN_LEAD_MS;
 export const tooSoon = (iso: string | null | undefined) => !iso || Date.parse(iso) < Date.now() + MIN_LEAD_MS;

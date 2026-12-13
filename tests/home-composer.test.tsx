@@ -142,13 +142,13 @@ describe("composer regions and controls (SA workspace-readiness + ai-composer)",
     const links = { review: "/content/library?status=pending_approval", ideas: "/content/plan", scheduled: "/content/library?status=scheduled", published: "/content/queue", all: "/content/library" };
     const html = renderToStaticMarkup(<><C.Workboard state={{ kind: "loaded", data }} links={links} onRetry={() => undefined} /><C.ActivityGrid state={{ kind: "loaded", data }} links={links} /></>);
     for (const href of Object.values(links)) expect(html).toContain(`href="${href.replace(/&/gu, "&amp;")}"`);
-    expect(html).toContain("aria-label=\"На согласовании: 2. Открыть\"");
+    expect(html).toContain("aria-label=\"Ждёт одобрения: 2. Открыть\"");
     expect(html).toContain("↑ 2 к прошлым 7 дням");
     expect(html).toContain('data-trend="up"');
     expect(html).toContain('href="/content/posts/u1?returnTo=%2F"');
     expect(html).toContain('<time dateTime="2026-12-09T10:00:00.000Z"');
     expect(html).toContain('src="/api/files/out/a.jpg"');
-    expect(html).toContain("Polar · На согласовании");
+    expect(html).toContain("Polar · Ждёт одобрения");
     const err = renderToStaticMarkup(<C.Workboard state={{ kind: "error" }} links={links} onRetry={() => undefined} />);
     expect(err).toContain("Счётчики не показываем как нули");
     expect(err).toContain("Повторить");

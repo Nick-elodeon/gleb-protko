@@ -1,7 +1,7 @@
 "use client";
 import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 import { mediaUrl } from "@/lib/files/media-url";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -55,6 +55,8 @@ export function PostEditor(props: {
   const [when, setWhen] = useState<string | null>(post.status === "published" ? null : props.scheduledAt ?? null);
   useEffect(() => { setWhen(post.status === "published" ? null : props.scheduledAt ?? null); }, [props.scheduledAt, post.status]);
   const [nowOpen, setNowOpen] = useState(false);
+  // redesign 13.12: «Одобрить и запланировать» opens «Когда выпустить?» (the time, or the nearest free time); «Выложить сейчас» lives in «⋯»
+  const [schedOpen, setSchedOpen] = useState(false);
   const toast = useToast();
   const [delOpen, setDelOpen] = useState(false);
   const [pubOpen, setPubOpen] = useState(false);
@@ -126,9 +128,20 @@ export function PostEditor(props: {
     if (j) setInstruction("");
   }
 
+  const images = props.outputs;
+  // «⋯»: everything that is not the main step of the post (redesign 13.12)
+  const files = props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio");
+  const moreItems: MoreItem[] = [
+    ...(canApprove && !published ? [{ key: "now", label: tl("content.editor.opublikovatSeychas"), onClick: () => setNowOpen(true), disabled: !!busy || working || !images.length || needsMontage }] : []),
+    ...(!published ? [{ key: "tg", label: tl("content.editor.pokazatVTelegram"), onClick: () => void call("tg", "POST", { action: "send_preview" }, tl("content.editor.otpravlenoVTelegram")) }] : []),
+    ...files.map((m, i) => ({ key: `f${m.id}`, label: `${tl("content.editor.download")}: ${m.kind === "video" ? tl("content.editor.video") : tl("content.editor.kadr2")} ${i + 1}`, href: mediaUrl(m, "original") })),
+    ...(!published && post.status !== "publishing" ? [{ key: "pub", label: tl("content.editor.uzheOpublikovan"), onClick: () => setPubOpen(true) }] : []),
+    ...(!published && post.status !== "rejected" ? [{ key: "reject", label: tl("content.editor.nePublikovat"), onClick: () => void call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno")) }] : []),
+    ...(!["publishing", "published", "scheduled"].includes(post.status) ? [{ key: "del", label: tl("content.editor.udalitPost"), onClick: () => setDelOpen(true), danger: true }] : []),
+  ];
+
   const tplById = Object.fromEntries(props.templates.map((t) => [t.id, t]));
   const isStory = post.format === "story" || post.format === "reel";
-  const images = props.outputs;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
@@ -247,26 +260,23 @@ export function PostEditor(props: {
             )}
             {planned && when && <p className="text-sm font-bold" data-testid="when-line">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
             {canApprove ? (
-              <div className="flex flex-wrap gap-2">
-                <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setNowOpen(true)} className="btn-primary">{tl("content.editor.opublikovatSeychas")}</button>
-                <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => approve("slot")} className="btn-ghost">{tl("content.editor.vBlizhayshiySlot")}</button>
-                <div className="flex w-full flex-wrap items-start gap-1.5 sm:w-auto">
-                  <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full min-w-0 sm:w-[290px]" />
-                  <button disabled={!when || tooSoon(when) || !images.length || !!busy || working || needsMontage} onClick={() => approve(when!)} className="btn-ghost">{tl("content.editor.zaplanirovat")}</button>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* ONE main action per state: a post not planned yet → «Одобрить и запланировать»; a planned one → change the time or take it off */}
+                {!planned && <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setSchedOpen(true)} className="btn-primary" data-testid="post-approve-plan">{tl("content.cw.publish")}</button>}
+                {planned && <button disabled={!!busy || working} onClick={() => setSchedOpen(true)} className="btn-ghost" data-testid="post-change-time">{tl("content.editor.changeTime")}</button>}
+                {planned && <button disabled={!!busy} onClick={() => call("unschedule", "POST", { action: "unschedule" }, tl("content.editor.snyatoSRaspisaniya"))} className="btn-ghost" data-testid="unschedule">{tl("content.editor.snyatSRaspisaniya")}</button>}
+                <PostMore busy={!!busy} items={moreItems} />
               </div>
             ) : (
-              <p className="text-sm" data-testid="needs-owner">{tl("content.editor.postZhdetResheniya")} <Link href="/decisions?kind=post.publish" className="font-bold text-primary">{tl("content.editor.resheniya")}</Link></p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm" data-testid="needs-owner">{tl("content.editor.postZhdetResheniya")} <Link href="/decisions?kind=post.publish" className="font-bold text-primary">{tl("content.editor.resheniya")}</Link></p>
+                <PostMore busy={!!busy} items={moreItems} />
+              </div>
             )}
-            {canApprove && when && tooSoon(when) && !planned && <p className="text-xs text-muted">{tl("content.editor.vybertiteVremyaPozzhe")}</p>}
+            {!planned && !working && post.status !== "generating" && props.scheduledAt && canApprove && <p className="text-xs text-muted" data-testid="planned-hint">{tl("content.editor.plannedHint", { when: fmtWhen(props.scheduledAt) })}</p>}
             {post.status === "generating" && !props.stuck && <p className="text-xs text-muted">{tl("content.editor.snachalaDozhdites")}</p>}
             {!images.length && !working && <p className="text-xs text-muted">{tl("content.editor.publikovatPokaNechegoU")}</p>}
             {needsMontage && canApprove && <p className="text-xs text-muted" data-testid="publish-after-montage">{tl("content.wp3.publishAfterMontage")}</p>}
-            <div className="flex flex-wrap gap-2">
-              <button disabled={!!busy} onClick={() => call("tg", "POST", { action: "send_preview" }, tl("content.editor.otpravlenoVTelegram"))} className="btn-ghost"><Icon name="telegram" className="h-4 w-4" />{tl("content.editor.pokazatVTelegram")}</button>
-              {planned && canApprove && <button disabled={!!busy} onClick={() => call("unschedule", "POST", { action: "unschedule" }, tl("content.editor.snyatoSRaspisaniya"))} className="btn-ghost" data-testid="unschedule">{tl("content.editor.snyatSRaspisaniya")}</button>}
-              {post.status !== "rejected" && <button disabled={!!busy} onClick={() => call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno"))} className="btn-danger">{tl("content.editor.nePublikovat")}</button>}
-            </div>
             {post.format === "story" && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
             {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok-text" : "text-bad-text")}>{msg.text}</p>}
           </div>
@@ -323,7 +333,7 @@ export function PostEditor(props: {
 
         {post.format === "reel" && (
           <MetaAudioPicker business={post.business} value={vo?.metaAudio ?? null} disabled={["publishing", "published"].includes(post.status)} busy={busy === "audio"}
-            onChange={(v) => call("audio", "PATCH", { metaAudio: v }, v ? "Музыка выбрана. Пост нужно согласовать заново." : "Музыка убрана.")} />
+            onChange={(v) => call("audio", "PATCH", { metaAudio: v }, v ? "Музыка выбрана. Пост нужно одобрить заново." : "Музыка убрана.")} />
         )}
 
         <div className="space-y-3">
@@ -385,26 +395,8 @@ export function PostEditor(props: {
           </div>
         )}
 
-        {(props.outputs.length > 0 || props.sources.length > 0) && (
-          <div className="card space-y-2 p-4">
-            <div className="h2">{tl("content.editor.faylyDlyaRuchnoyPublikacii")}</div>
-            <div className="flex flex-wrap gap-2">
-              {(props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio")).map((m, i) => (
-                <a key={m.id} href={mediaUrl(m, "original")} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? tl("content.editor.video") : tl("content.editor.kadr2")} {i + 1}</a>
-              ))}
-            </div>
-            <p className="text-xs text-muted">{tl("content.editor.skachayteFaylyOpublikuyteV")}</p>
-          </div>
-        )}
-        {!published && post.status !== "publishing" && (
-          <div className="card space-y-2 p-4">
-            <div className="h2">{tl("content.editor.opublikovanoVruchnuyu")}</div>
-            <p className="text-xs text-muted">{tl("content.editor.vylozhiliPostVInstagram")}</p>
-            <button type="button" className="btn-ghost" onClick={() => setPubOpen(true)}>{tl("content.editor.uzheOpublikovan")}</button>
-          </div>
-        )}
-        {!["publishing", "published", "scheduled"].includes(post.status) && (
-          <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>{tl("content.editor.udalitPost")}</button></div>
+        {published && (props.outputs.length > 0 || props.sources.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2"><PostMore busy={!!busy} items={moreItems} /></div>
         )}
         {post.status === "scheduled" && <p className="text-xs text-muted">{tl("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
         {photoFor !== null && frames[photoFor] && (
@@ -422,6 +414,16 @@ export function PostEditor(props: {
         <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("content.wp3.redoAskTitle")}
           description={post.format === "reel" ? tl("content.wp3.redoAskReel") : tl("content.wp3.redoAskText")} confirmLabel={tl("content.wp3.redoAskSave")} cancelLabel={tl("content.common.otmena")} busy={!!busy}
           onConfirm={async () => { setRedoAsk(false); if (await save()) await redo(); }} />
+        <Dialog open={schedOpen} onClose={() => setSchedOpen(false)} title={tl("content.cw.publishTitle")} description={tl("content.editor.schedDescr")}>
+          <div className="space-y-3" data-testid="post-schedule">
+            {planned && when && <p className="text-sm font-bold">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
+            <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full" />
+            {when && tooSoon(when) && <p className="text-xs text-muted">{tl("content.editor.vybertiteVremyaPozzhe")}</p>}
+            <button disabled={!when || tooSoon(when) || !images.length || !!busy || working || needsMontage} onClick={async () => { await approve(when!); setSchedOpen(false); }} className="btn-primary w-full" data-testid="post-schedule-at">{when && !tooSoon(when) ? tl("content.editor.planAt", { when: fmtWhen(when) }) : tl("content.editor.zaplanirovat")}</button>
+            <button disabled={!!busy || working || !images.length || needsMontage} onClick={async () => { await approve("slot"); setSchedOpen(false); }} className="btn-ghost w-full" data-testid="post-schedule-slot">{tl("content.editor.vBlizhayshiySlot")}</button>
+            {msg && !msg.ok && <p role="alert" className="text-sm font-semibold text-bad-text">{msg.text}</p>}
+          </div>
+        </Dialog>
         <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} title={tl("content.editor.opublikovatSeychas2")} description={tl("content.editor.postUydetVInstagramSrazu")} confirmLabel={tl("content.editor.opublikovat")} busy={!!busy}
           onConfirm={async () => { await approve("now"); setNowOpen(false); }} />
         <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title={tl("content.editor.postOpublikovanVruchnuyu")} description={tl("content.editor.statusIzmenitsyaNaOpublikovan")}
@@ -445,6 +447,31 @@ export function PostEditor(props: {
           </ul>
         </details>
       </section>
+    </div>
+  );
+}
+
+type MoreItem = { key: string; label: string; onClick?: () => void; href?: string; disabled?: boolean; danger?: boolean };
+/** «⋯» of the post: a small menu; closes on Escape, an outside click or a pick. */
+function PostMore({ items, busy }: { items: MoreItem[]; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); root.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  if (!items.length) return null;
+  const cls = (danger?: boolean): string => clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", danger ? "text-bad-text hover:bg-bad/5" : "hover:bg-stone-2");
+  const node = (it: MoreItem): ReactNode => it.href
+    ? <a key={it.key} href={it.href} download className={cls(it.danger)} onClick={() => setOpen(false)}>{it.label}</a>
+    : <button key={it.key} type="button" className={cls(it.danger)} disabled={busy || it.disabled} onClick={() => { setOpen(false); it.onClick?.(); }} data-testid={`post-more-${it.key}`}>{it.label}</button>;
+  return (
+    <div className="relative" ref={root}>
+      <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={tl("content.cal.act.menu")} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="post-more">⋯</button>
+      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[240px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">{items.map(node)}</div>}
     </div>
   );
 }

@@ -35,7 +35,7 @@ const SPECS = new Map<string, KindSpec>();
 export const registeredKinds = (): string[] => [...SPECS.keys()];
 export const registerKind = (kind: string, spec: KindSpec) => void SPECS.set(kind, spec);
 export function kindSpec(kind: string): KindSpec & { effect: KindEffect } {
-  const spec = SPECS.get(kind) ?? { label: kindLabel(kind), primary: "Утвердить", group: "Прочее" };
+  const spec = SPECS.get(kind) ?? { label: kindLabel(kind), primary: "Одобрить", group: "Прочее" };
   return { ...spec, effect: spec.effect ?? kindEffect(kind) } as KindSpec & { effect: KindEffect };
 }
 
@@ -72,7 +72,7 @@ async function campaignVersion(id: string) {
 }
 
 registerKind("post.publish", {
-  label: "Публикация поста", primary: "Опубликовать", group: "Посты на публикацию", editable: ["when", "channels", "format"], telegramButtons: true,
+  label: "Публикация поста", primary: "Одобрить", group: "Посты на публикацию", editable: ["when", "channels", "format"], telegramButtons: true,
   version: postVersion,
   async run(a, ctx) {
     if (a.entityType !== "post" || !a.entityId) return;
@@ -80,7 +80,8 @@ registerKind("post.publish", {
     const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { when?: string; channels?: unknown; format?: unknown };
     // a card approved after its planned time has passed: take the next free slot instead of failing with "time is in the past"
     const at = p.when && p.when !== "now" && p.when !== "slot" ? new Date(p.when) : null;
-    const when = p.when === "now" ? "now" : at && at.getTime() > Date.now() + 60_000 ? at : "slot";
+    // (a time closer than the one minimum of a planned publication, schedule-min.ts, is not a plan any more: the next free time)
+    const when = p.when === "now" ? "now" : at && at.getTime() > Date.now() + SCHEDULE_MIN_LEAD_MS ? at : "slot";
     // Package E: the decision carries the channels and the format; the approval id stays on the deliveries (rights are re-checked then).
     const channels = Array.isArray(p.channels) ? p.channels.filter((c): c is string => typeof c === "string").slice(0, 8) : undefined;
     await approvePost(a.entityId, when, ctx.actorName ?? "approvals", { channels, format: p.format === "story" ? "story" : undefined, approvalId: a.id, userId: ctx.actorId });
@@ -93,7 +94,7 @@ async function runSendQuote(a: Approval, ctx: RunContext) {
   await sendQuote(a.entityId, { id: ctx.actorId, name: ctx.actorName ?? undefined });
 }
 registerKind("quote.send", { label: "Отправка КП", primary: "Отправить", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
-registerKind("discount", { label: "Скидка", primary: "Утвердить скидку", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
+registerKind("discount", { label: "Скидка", primary: "Одобрить скидку", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
 
 registerKind("campaign.send", {
   label: "Рассылка", primary: "Отправить", group: "Рассылки", version: campaignVersion,
@@ -110,7 +111,7 @@ registerKind("campaign.send", {
 // Wave 5C: an expense over the threshold waits as `needs_approval` until this decision; «Одобрить» confirms it, a rejection / expiry is
 // picked up by `syncExpenseApprovals` (billing/expenses.ts) when the list is opened.
 registerKind("expense", {
-  label: "Расход", primary: "Утвердить расход", group: "Деньги",
+  label: "Расход", primary: "Одобрить расход", group: "Деньги",
   async run(a, ctx) {
     if (a.entityType !== "expense" || !a.entityId) return;
     const { confirmExpenseByApproval } = await import("@/lib/billing/expenses");
@@ -166,4 +167,5 @@ import { M4_KINDS } from "./kinds/ads-emergency-stop";
 for (const [k, spec] of Object.entries(M4_KINDS)) registerKind(k, spec);
 // Отписка (S14 + ИИ): `consent.unsubscribe` — «Остановить автосообщения?». kinds.ts imports the service lazily (no cycle).
 import { CONSENT_KINDS } from "@/lib/consent/kinds";
+import { SCHEDULE_MIN_LEAD_MS } from "@/lib/content/schedule-min";
 for (const [k, spec] of Object.entries(CONSENT_KINDS)) registerKind(k, spec);

@@ -218,7 +218,7 @@ async function requestPlanApproval(tx: TxLike, runId: string, businesses: Busine
     kind: "content.plan", entity: { type: "plan_run", id: runId }, business: single, requestedBy: null, risk: "low", reversible: true, aiRunId,
     title: `Контент-план: ${rows.length} идей${single ? ` · ${single === "polar" ? "Polar" : "HomeStory"}` : ""}`,
     summary: `${rows.length} идей на ${result.days ?? 7} дн. Составлено: ${mode}.`,
-    why: mode === "ИИ" ? "План составил ИИ по слотам бренда, рубрикам, поводам и тому, что уже опубликовано. Цены и сроки он не придумывает." : "Без ключа ИИ: рубрики чередуются по долям, повод ставится на ближайший слот. Заготовки нужно дописать.",
+    why: mode === "ИИ" ? "План составил ИИ по слотам бренда, рубрикам, поводам и тому, что уже опубликовано. Цены и сроки он не придумывает." : "Без ключа ИИ: рубрики чередуются по долям, повод ставится на ближайший свободный день. Заготовки нужно дописать.",
     payload: { runId, ideaIds: ids, createDrafts: true },
     preview: { lines },
     checks: [

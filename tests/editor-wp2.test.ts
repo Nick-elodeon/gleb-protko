@@ -17,19 +17,19 @@ const css = readFileSync(`${DIR}/editor-layout.css`, "utf8");
 const drafts = readFileSync("src/app/(app)/content/library/video-drafts.tsx", "utf8");
 
 describe("P0-5 «Назад» goes where the person came from", () => {
-  it("returnTo from the Library «Видео» (with its filters) → back to it, labelled «Библиотека»", () => {
+  it("returnTo from the Library «Видео» (with its filters) → back to it, labelled «Посты»", () => {
     const href = withReturnTo("/content/video/abc", "/content/library?format=reel&q=шторы");
     const back = new URL(href, "https://x").searchParams.get("returnTo");
-    expect(editorBack(back, null)).toEqual({ href: "/content/library?format=reel&q=шторы", label: "Библиотека" });
+    expect(editorBack(back, null)).toEqual({ href: "/content/library?format=reel&q=шторы", label: "Посты" });
   });
-  it("post page / start page / Материалы", () => {
+  it("post page / start page / Фото и видео", () => {
     expect(editorBack("/content/posts/p1", null)).toEqual({ href: "/content/posts/p1", label: "К посту" });
     expect(editorBack("/content/video", null).label).toBe("К монтажу");
-    expect(editorBack("/content/pool", null).label).toBe("Материалы");
+    expect(editorBack("/content/pool", null).label).toBe("Фото и видео");
   });
   it("no returnTo: the project's post, else the Library «Видео» — never the montage start page", () => {
     expect(editorBack(null, "p9")).toEqual({ href: "/content/posts/p9", label: "К посту" });
-    expect(editorBack(null, null)).toEqual({ href: LIBRARY_VIDEO, label: "Библиотека" });
+    expect(editorBack(null, null)).toEqual({ href: LIBRARY_VIDEO, label: "Посты" });
     expect(editorBack(null, null).href).not.toBe("/content/video");
   });
   it("foreign or looping addresses are refused", () => {

@@ -13,6 +13,7 @@ import { businessPhotoRows, toMaterialPhoto } from "@/lib/pool/business-photos";
 import { ideaBusinessChoices, chooseIdeaBusiness } from "@/lib/content/d/idea-business";
 import { BIZ_LABEL } from "@/components/ads/google/labels";
 import { ChooseBusiness } from "./choose-business";
+import { QUICK_CAROUSEL_SOURCE } from "@/lib/content/carousel/quick-start";
 import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-screen";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,9 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
   const canWrite = can(s, "content.write", { business });
   const own = ideaLanguageOf(idea.details, idea.title);
   const langs: RealiseLang[] = ["lv", "ru", "en"];
-  const requests = Object.fromEntries(await Promise.all(langs.map(async (l) => [l, await ideaRequest(idea, l)] as const))) as Record<RealiseLang, string>;
+  // a quick carousel («+ Создать», Студия): no plan text to prefill — the person's own «Что сделать» (or the earlier carousel's request)
+  const quick = idea.source === QUICK_CAROUSEL_SOURCE ? String((idea.details as { quickBrief?: unknown } | null)?.quickBrief ?? "") : null;
+  const requests = quick != null ? { lv: quick, ru: quick, en: quick } : Object.fromEntries(await Promise.all(langs.map(async (l) => [l, await ideaRequest(idea, l)] as const))) as Record<RealiseLang, string>;
 
   // the business's own pool photos and «Общее» (never the other brand's), newest first
   const photoRows = await businessPhotoRows(business);
@@ -64,7 +67,7 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
   // the same for photos (owner 12.12: videos came preselected, photos not): the plan's own pick, else the photos of this screen that share a
   // subject with the idea (title, hook, the request) by their AI description / tags — the person sees them and may change the pick
   const suggestedPhotos = suggestRealisePhotos({
-    planPick: sugPhotos,
+    planPick: quick != null ? [] : sugPhotos,
     photos: photoRows.map(({ m, a }) => ({ assetId: a.id, safe: !m.sensitive && !m.minorsPossible, text: `${m.title ?? ""} ${a.description ?? m.description ?? ""} ${(m.tagsAi ?? []).join(" ")} ${(m.tagsManual ?? []).join(" ")}` })),
     topic: `${idea.title} ${idea.hook ?? ""} ${requests[own]}`,
   });
@@ -81,8 +84,8 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
     <RealiseScreen
       idea={ideaView(idea)} initialState={await realiseState(idea)} canWrite={canWrite} aiReady={await aiReady().catch(() => false)}
       format={format} ideaFormat={idea.format as RealiseFormat} language={own} requests={requests}
-      speechLanguage={speechLanguage}
-      photos={photos} videos={videos} suggested={{ photos: suggestedPhotos, videos: suggestedVideos }} videoOn={flags["content.video"] === true}
+      speechLanguage={speechLanguage} quick={quick != null}
+      photos={photos} videos={videos} suggested={{ photos: quick != null ? [] : suggestedPhotos, videos: suggestedVideos }} videoOn={flags["content.video"] === true}
     />
   );
 }

@@ -23,6 +23,7 @@ import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { realiseHref } from "@/lib/content/d/realise-pure";
+import { studioCarouselRedirect } from "@/lib/content/carousel/quick-start";
 import { t } from "@/i18n";
 import { livePost } from "@/lib/content/live-posts";
 
@@ -30,13 +31,16 @@ export const dynamic = "force-dynamic";
 /** Where a home composer request came from (posts.origin). */
 const homeOrigins = ["style", "occasion", "trend", "niche", "best"];
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; again?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; launch?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; again?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; launch?: string; advanced?: string }> }) {
   const sp = await searchParams;
   // a plan idea is made on its ONE «Реализовать» screen (owner 12.12): old links `?idea=…&format=…` land there, nothing is lost on the way
   if (sp.idea && /^[0-9a-f-]{36}$/iu.test(sp.idea) && !sp.proposal && (await loadFeatureFlags())["content.plan"] === true) {
     const f = (["story", "post", "carousel", "reel"] as const).find((x) => x === sp.format) ?? null;
     redirect(realiseHref(sp.idea, f));
   }
+  // «то же самое с каруселями» (owner 13.12): a plain carousel start lands on the ONE screen (photos, «Что сделать», «Сделать»)
+  const toOne = (await loadFeatureFlags())["content.plan"] === true ? studioCarouselRedirect(sp) : null;
+  if (toOne) redirect(toOne);
   const scope = await getScope();
   const session = await getSession();
   const flags = await loadFeatureFlags();

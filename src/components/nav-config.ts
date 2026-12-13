@@ -110,6 +110,8 @@ export const CREATE_ACTIONS: Action[] = [
   // P1-17: a video from the phone — montage or only captions — opens the new-video start with that path chosen
   { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
   { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
+  // owner 13.12: a carousel — pick photos, say what to do, one button — the ONE carousel screen
+  { href: "/content/carousel/new", get label() { return tl("content.carBrief.createCarousel"); }, icon: "carousel", flag: "content.plan", action: "content.write", get hint() { return tl("content.carBrief.createCarouselHint"); } },
   { href: "/content/studio?new=1", get label() { return tl("nav.navConfig.postIliStoris"); }, icon: "image", more: true },
   { href: "/campaigns/new", get label() { return tl("nav.navConfig.rassylka"); }, icon: "megaphone", more: true },
 ];
@@ -253,6 +255,7 @@ export const isInMoreV2 = (more: V2Item[], path: string) => more.some((it) => is
 /** Меню «Создать» (+): §4.1. */
 export const CREATE_ACTIONS_V2: Action[] = [
   { href: "/content/studio?from=upload", get label() { return tl("nav.navConfig.postIzFoto"); }, icon: "image" },
+  { href: "/content/carousel/new", get label() { return tl("content.carBrief.createCarousel"); }, icon: "carousel", flag: "content.plan", action: "content.write", get hint() { return tl("content.carBrief.createCarouselHint"); } },
   { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
   { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
   { href: "/tasks?new=1", get label() { return tl("nav.navConfig.zadacha"); }, icon: "task" },

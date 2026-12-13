@@ -13,6 +13,8 @@ import { t } from "@/i18n";
 import { api, errorMessage } from "@/lib/api-client";
 import { Icon } from "@/components/ui";
 import { MaterialPhotoGrid } from "@/components/content/material-photo-grid";
+import { CarouselBrief, PickedStrip } from "@/components/content/carousel/carousel-brief";
+import { EMPTY_PLAN, type BriefPlan } from "@/lib/content/carousel/brief-plan";
 import { StatusPill } from "@/components/ui/status-pill";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { labelYmd } from "@/lib/content/d/pure";
@@ -34,6 +36,8 @@ type Props = {
   /** the idea's text as the request, written for each language */
   requests: Record<RealiseLang, string>;
   photos: RealisePhoto[]; videos: RealiseVideo[]; suggested: { photos: string[]; videos: string[] }; videoOn: boolean;
+  /** a carousel started outside the plan («+ Создать», Студия, Library): no plan header, the text box empty with its example */
+  quick?: boolean;
 };
 
 const FORMATS: RealiseFormat[] = ["reel", "carousel", "post", "story"];
@@ -50,7 +54,7 @@ const problemText = (p: "need_video" | "need_photo") => (p === "need_video" ? t(
 /** every server stage has its own words (realise-pure: «plaques» said «Читаю видео…» at 78 %) */
 const stageText = (st: RealiseState): string => t(realiseStageKey(st));
 
-export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn }: Props) {
+export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: format0, ideaFormat, language: lang0, speechLanguage: speech0, requests, photos, videos, suggested, videoOn, quick = false }: Props) {
   const router = useRouter();
   const [state, setState] = useState<RealiseState>(initialState);
   const [format, setFormat] = useState<RealiseFormat>(format0);
@@ -65,6 +69,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   /** the person's taps on the clips (material id → talks / only the picture); the rest is what the server heard (owner 13.12) */
   const [mineRoles, setMineRoles] = useState<Record<string, ClipRole>>({});
   const [photoPick, setPhotoPick] = useState<string[]>(() => suggested.photos.slice(0, 10));
+  /** «Понял так»: the reading of the text (carousel), the person may change every item */
+  const [plan, setPlan] = useState<BriefPlan>(EMPTY_PLAN);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAllVideos, setShowAllVideos] = useState(false);
@@ -148,8 +154,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
     try {
       const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
       const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
-        id: idea.id, format, request, language,
-        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, ...(speechMine ? {} : { speechLanguageAuto: true }), roles: Object.fromEntries(ids.map((id) => [id, roles[id] ?? "broll"])) } : { assetIds: photoPick }),
+        id: idea.id, format, request, language: format === "carousel" ? plan.language ?? language : language,
+        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, ...(speechMine ? {} : { speechLanguageAuto: true }), roles: Object.fromEntries(ids.map((id) => [id, roles[id] ?? "broll"])) } : { assetIds: photoPick, ...(format === "carousel" ? { plan } : {}) }),
       } });
       // the pair is remembered for this business, as «Новый ролик» does (its «Язык видео» opens with it next time)
       if (format === "reel" && idea.business) saveLangPair(idea.business, { speech, captions: language });
@@ -166,12 +172,12 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
 
   return (
     <div className="space-y-4 pb-28" data-testid="realise">
-      <Link href={`/content/plan?idea=${idea.id}`} className="inline-block text-sm font-bold text-primary" data-testid="realise-back">← {t("content.realise.back")}</Link>
+      <Link href={quick ? "/content/library" : `/content/plan?idea=${idea.id}`} className="inline-block text-sm font-bold text-primary" data-testid="realise-back">← {quick ? t("content.carBrief.back") : t("content.realise.back")}</Link>
       <header className="card space-y-1.5 border-primary/40 bg-primary/5 p-4">
         <p className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-primary">
-          <span>{t("content.realise.fromPlan")}</span><span>· {BIZ[idea.business ?? ""] ?? ""}</span><span>· {when}</span>
+          <span>{quick ? t("content.carBrief.newCarousel") : t("content.realise.fromPlan")}</span><span>· {BIZ[idea.business ?? ""] ?? ""}</span>{!quick && <span>· {when}</span>}
         </p>
-        <h1 className="h1 break-words" data-testid="realise-title">{idea.title}</h1>
+        {!quick && <h1 className="h1 break-words" data-testid="realise-title">{idea.title}</h1>}
         {idea.hook && <p className="text-sm text-muted">{idea.hook}</p>}
       </header>
 
@@ -230,10 +236,14 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               <span className="label mb-0 mr-1">{format === "reel" ? t("content.realise.langCaptions") : t("content.realise.lang")}</span>
               {LANGS.map((l) => <button key={l} type="button" aria-pressed={language === l} onClick={() => setLanguage(l)} className={clsx("chip min-h-[36px] border px-3", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
             </div>
+            {format === "carousel" ? (
+              <CarouselBrief business={idea.business ?? ""} brief={request} onBrief={setRequest} picked={photoPick} photos={photos} plan={plan} onPlan={setPlan} />
+            ) : (
             <label className="block">
               <span className="label">{format === "reel" ? t("content.realise.requestReel") : t("content.realise.request")}</span>
               <textarea className="input min-h-[140px] resize-y" rows={6} maxLength={4000} value={request} onChange={(e) => setRequest(e.target.value)} data-testid="realise-request" />
             </label>
+            )}
             <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <span>{format === "reel" ? t("content.realise.requestHintReel") : t("content.realise.requestHint")}</span>
               {edited && <button type="button" className="font-bold text-primary underline" onClick={resetRequest}>{t("content.realise.resetRequest")}</button>}
@@ -275,22 +285,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               </div>
               <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")}</p>
               {/* the pick in its order, above the (long) grid by days: a preselected photo is seen at once, not somewhere down the list */}
-              {photoPick.length > 0 && (
-                <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t("content.realise.pickedPhotos", { n: photoPick.length })} data-testid="realise-picked-photos">
-                  {photoPick.map((id, n) => {
-                    const p = photos.find((x) => x.assetId === id);
-                    if (!p) return null;
-                    return (
-                      <li key={id} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-stone-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.thumb} alt={p.description ?? ""} loading="lazy" className="h-full w-full object-cover" />
-                        <span className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-micro font-bold text-white">{n + 1}</span>
-                        <button type="button" className="absolute right-0.5 top-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-ink" onClick={() => togglePhoto(id)} aria-label={t("content.realise.removePhoto", { n: n + 1 })}><Icon name="x" className="h-3.5 w-3.5" /></button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              <PickedStrip photos={photos} picked={photoPick} onChange={setPhotoPick} />
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
               {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
                 <div className="max-h-[60vh] overflow-y-auto pr-1">
@@ -301,6 +296,13 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
             </section>
           )}
 
+          {format === "carousel" && (
+            <details className="card p-4" data-testid="carousel-more">
+              <summary className="cursor-pointer text-sm font-bold">{t("content.carBrief.more")}</summary>
+              <p className="mt-2 text-xs text-muted">{t("content.carBrief.moreHint")}</p>
+              <Link href={`/content/studio?format=carousel&advanced=1&biz=${idea.business ?? ""}`} className="btn-ghost mt-2 min-h-[44px]" data-testid="carousel-advanced">{t("content.carBrief.moreOpen")}</Link>
+            </details>
+          )}
           <div className="sticky bottom-0 z-20 -mx-1 rounded-t-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur" data-testid="realise-bar">
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm">

@@ -370,7 +370,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             <p className="text-xs text-muted">{t("content.cw.momentSafe")}</p>
             <div className="flex flex-wrap gap-2">
               {moment!.kind === "approved" ? <Link className="btn-primary" href="/content/plan?view=calendar">{t("content.cw.nextCalendar")}</Link> : <Link className="btn-primary" href="/decisions">{t("content.cw.decisions")}</Link>}
-              <Link className="btn-ghost" href="/content/studio?format=carousel">{t("content.cw.nextCreate")}</Link>
+              <Link className="btn-ghost" href="/content/carousel/new">{t("content.cw.nextCreate")}</Link>
               <Link className="btn-ghost" href={backLink.href}>{backLink.label}</Link>
             </div>
           </div>

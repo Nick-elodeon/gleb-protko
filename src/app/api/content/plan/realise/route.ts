@@ -27,6 +27,8 @@ const Body = z.object({
   mainId: z.string().uuid().nullish(),
   /** owner 13.12: the person's taps on the clips (material id → talks / only the picture) */
   roles: z.record(z.string().uuid(), z.enum(["speaking", "broll"])).optional(),
+  /** carousel «Понял так» (owner 13.12): slides / photo per slide / language / tone / CTA the person saw; the request goes verbatim */
+  plan: z.object({ slides: z.number().int().min(1).max(10).nullable(), photoBySlide: z.array(z.string().uuid().nullable()).max(10), language: z.enum(["lv", "ru", "en"]).nullable(), tone: z.string().max(80).nullable(), cta: z.string().max(160).nullable() }).nullish(),
 });
 
 /** POST — «Сделать»: the draft of the idea with the existing builders; never publishes. */

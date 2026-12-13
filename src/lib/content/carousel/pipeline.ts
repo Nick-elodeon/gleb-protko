@@ -18,6 +18,7 @@ import { isRunCancelled } from "@/lib/ai/cancel";
 import { assertRunAlive, carouselRun, currentRun, jobStillWanted, queuedSince, runSuperseded, QUEUED_EVENT } from "./run";
 import { carouselComposer, carouselRevision } from "./composer";
 import type { PostQuality } from "./checks";
+import { normalizePlan, orderedPhotos, type BriefPlan } from "./brief-plan";
 
 export type CreateCarouselInput = {
   business: Business; request: string; language?: Lang; preset?: string; assetIds?: string[]; ideaId?: string | null; origin?: string; userId: string | null; scheduledAt?: Date | null;
@@ -25,6 +26,8 @@ export type CreateCarouselInput = {
   format?: "4:5" | "1:1" | "9:16"; design?: string;
   /** One id per request (home composer, library «Сделать ещё одну такую»): idempotency by the unique index posts (created_by, business, launch_key), 0041. */
   launchKey?: string | null;
+  /** «Понял так» (owner 13.12): what the person's text decided (slides, photo per slide, language, tone, CTA); the brief stays verbatim. */
+  plan?: BriefPlan | null;
 };
 
 /** Log only: the idempotency itself is the unique index posts (created_by, business, launch_key), 0041. */
@@ -34,10 +37,15 @@ export async function createCarouselPost(i: CreateCarouselInput): Promise<Post &
   if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
   // every carousel path (studio, home composer, photo-to-post, blank, plan idea) — never photos of the other brand
   await assertAssetsOfBusiness(i.business, i.assetIds ?? []);
-  const p = await createPost({ format: "carousel", business: i.business, language: i.language, brief: i.request.trim(), assetIds: i.assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt, launchKey: i.launchKey });
+  const picked = i.assetIds ?? [];
+  const plan = i.plan ? normalizePlan(i.plan, picked.map((assetId) => ({ assetId, description: null }))) : null;
+  // the photos go to the builder in slide order (an assigned photo on its slide, the rest of the pick in the person's order)
+  const assetIds = plan ? orderedPhotos(picked, plan) : picked;
+  const language = plan?.language ?? i.language;
+  const p = await createPost({ format: "carousel", business: i.business, language, brief: i.request.trim(), assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt, launchKey: i.launchKey });
   // the same keyed request again (a race, «Назад», a second tab): that carousel, nothing new written or queued
   if (p.reused) return p;
-  const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null, ...(i.format || i.design ? { carouselOptions: { ...(i.format ? { format: i.format } : {}), ...(i.design ? { design: i.design } : {}) } } : {}) }).where(eq(schema.posts.id, p.id)).returning();
+  const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null, ...(i.format || i.design || plan ? { carouselOptions: { ...(i.format ? { format: i.format } : {}), ...(i.design ? { design: i.design } : {}), ...(plan ? { plan } : {}) } } : {}) }).where(eq(schema.posts.id, p.id)).returning();
   if (i.launchKey) await logEvent(p.id, LAUNCH_EVENT, i.launchKey);
   return row!;
 }

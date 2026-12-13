@@ -55,7 +55,7 @@ export const posts = pgTable("posts", {
    * Carousel options asked at creation (SA «Формат» and «Дизайн» of the composer): `format` = slide canvas 4:5 / 1:1 / 9:16 (Stories),
    * `design` = the look the first version is built with. Null = 4:5 and the brand's default look (every carousel before 0040).
    */
-  carouselOptions: jsonb("carousel_options").$type<{ format?: "4:5" | "1:1" | "9:16"; design?: string }>(),
+  carouselOptions: jsonb("carousel_options").$type<{ format?: "4:5" | "1:1" | "9:16"; design?: string; /** «Что сделать» read into a plan (brief-plan.ts) */ plan?: import("@/lib/content/carousel/brief-plan").BriefPlan }>(),
   /** M1-9 (P2-19): music of a video — own | licensed | none | ig_library (the Instagram library is not licensed for paid ads). null = not answered. */
   music: text("music"),
   createdBy: uuid("created_by"),

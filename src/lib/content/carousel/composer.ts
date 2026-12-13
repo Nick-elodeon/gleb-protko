@@ -5,6 +5,7 @@
  * `validateCarouselCompositionForBrief` + the GP checks reject numbers and sources that are not in the brief.
  * Everything goes through the gateway (`defineAgent` / `runAgent`): no key, pause, budget, C2/C3 photos → a task for a person.
  */
+import { planMachineLines, type BriefPlan } from "./brief-plan";
 import { languageLeak } from "../language-guard";
 import { withSeedLessons } from "./design-lessons-seed";
 import { CAROUSEL_SYSTEM_V2, PANEL_DATA_MAP, saTaskRules } from "./sa-system";
@@ -172,6 +173,9 @@ export async function loadBrief(input: ComposerInput): Promise<Brief> {
     const [idea] = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId));
     if (idea) plan = ideaPlanLine(idea);
   }
+  // «Понял так» (owner 13.12): the person's own decisions from «Что сделать» — slide count, photo per slide, language, tone, CTA
+  const asked = (post.carouselOptions as { plan?: BriefPlan } | null)?.plan;
+  if (asked) plan = [plan, planMachineLines(asked)].filter(Boolean).join(" ");
   const request = post.brief;
   const evidence = await evidenceForRequest(`${request}\n${plan}`);
   const catalog = await catalogContextFor(post.business, `${request}\n${plan}`);
@@ -194,7 +198,10 @@ export async function loadBrief(input: ComposerInput): Promise<Brief> {
 }
 
 /** Slide count: a chosen preset decides; «Авто» follows the brand style pack (its usual carousel length). */
-export function slideRangeOf(b: Pick<Brief, "preset" | "kit">): SlideRange {
+export function slideRangeOf(b: Pick<Brief, "preset" | "kit"> & { post?: { carouselOptions?: unknown } }): SlideRange {
+  // the count the person wrote in «Что сделать» wins over the preset and the brand's usual length
+  const n = (b.post?.carouselOptions as { plan?: BriefPlan } | null | undefined)?.plan?.slides;
+  if (typeof n === "number" && n > 0) return { min: n, max: n };
   if (b.preset === "auto" && b.kit.style) return { min: b.kit.style.voice.slides.min, max: Math.max(b.kit.style.voice.slides.min, b.kit.style.voice.slides.max) };
   return presetSlideRange(b.preset);
 }

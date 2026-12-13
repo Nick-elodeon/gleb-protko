@@ -87,7 +87,7 @@ export function GenerationStopped({ postId, request, busy, onRestart, back }: { 
       {request && <details className="text-left text-sm"><summary className="cursor-pointer font-semibold">{t("content.gen.yourRequest")}</summary><p className="mt-1 whitespace-pre-wrap text-ink-2">{request}</p></details>}
       <div className="flex flex-col justify-center gap-2 sm:flex-row">
         <button type="button" className="btn-primary" disabled={busy} onClick={onRestart} data-testid="gen-restart">{t("content.gen.createAgain")}</button>
-        <Link href={`/content/studio?format=carousel&again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
+        <Link href={`/content/carousel/new?again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
         <Link href={back.href} className="btn-ghost">{back.label}</Link>
       </div>
     </section>
@@ -107,7 +107,7 @@ export function GenerationFailed({ postId, error, busy, onRestart }: { postId: s
       {kind === "limit" && <Link href="/autopilot/ai" className="btn-ghost inline-flex" data-testid="gen-raise-limit">{t("content.gen.raiseLimit")}</Link>}
       <div className="flex flex-col justify-center gap-2 sm:flex-row">
         <button type="button" className="btn-primary" disabled={busy} onClick={onRestart}>{t("content.gen.createAgain")}</button>
-        <Link href={`/content/studio?format=carousel&again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
+        <Link href={`/content/carousel/new?again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
         <Link href="/content/library" className="btn-ghost">{t("content.gen.openLibrary")}</Link>
       </div>
     </section>

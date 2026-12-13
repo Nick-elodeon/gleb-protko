@@ -1,4 +1,5 @@
 "use client";
+import { newCarouselHref } from "@/lib/content/carousel/quick-start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -238,6 +239,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   async function another(it: Item) {
     // один запуск за раз и один ключ на карточку, пока нет ответа: повтор (двойной клик, обрыв ответа) вернёт тот же пост, а не второй платный запуск
     if (anotherLock.current || bulk.busy || !canWriteIn(it.business)) return;
+    // owner 13.12: a carousel goes to the ONE carousel screen with this request prefilled (photos, «Что сделать», «Понял так», «Сделать»)
+    if (it.format === "carousel") { router.push(newCarouselHref({ again: it.id })); return; }
     anotherLock.current = true;
     const mk = `gp-another:${it.id}`;
     let saved: string | null = null;
@@ -355,7 +358,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
                 action={canWrite ? <Link href="/content/video" className="btn-primary px-3">+ {t("content.libraryView.newVideo")}</Link> : undefined} />
           : format
             ? <EmptyState type="first" title={t("content.wp4.lib.formatEmpty", { what: formatLabel(format as Item["format"]) })} text={t("content.libraryView.zdesPoyavyatsya")}
-                action={canWrite ? <Link href={format === "carousel" ? "/content/studio?format=carousel" : `/content/studio?new=1&format=${format}`} className="btn-primary px-3">{t("content.wp4.lib.formatNew", { what: formatLabel(format as Item["format"]) })}</Link> : undefined} />
+                action={canWrite ? <Link href={format === "carousel" ? newCarouselHref() : `/content/studio?new=1&format=${format}`} className="btn-primary px-3">{t("content.wp4.lib.formatNew", { what: formatLabel(format as Item["format"]) })}</Link> : undefined} />
           : <EmptyState type="first" title={t("content.libraryView.bibliotekaPusta")} text={t("content.libraryView.zdesPoyavyatsya")} action={<Link href="/content/studio" className="btn-primary px-3">{t("content.libraryView.novyyPost")}</Link>} />)
         : (
           <>

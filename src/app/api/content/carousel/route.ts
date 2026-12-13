@@ -15,6 +15,8 @@ const Body = z.object({
   design: z.string().max(60).optional(),
   /** One id per request (home composer, library «Сделать ещё одну такую»): one person + business + key = at most one carousel. */
   launchKey: z.string().uuid().nullish(),
+  /** «Понял так» (owner 13.12): the reading of the request the person saw and maybe changed; the request itself goes verbatim. */
+  plan: z.object({ slides: z.number().int().min(1).max(10).nullable(), photoBySlide: z.array(z.string().uuid().nullable()).max(10), language: z.enum(["lv", "ru", "en"]).nullable(), tone: z.string().max(80).nullable(), cta: z.string().max(160).nullable() }).nullish(),
 });
 
 /** Create a carousel post and start composing. Links in the request are researched first (so the composer sees reviewed evidence). */

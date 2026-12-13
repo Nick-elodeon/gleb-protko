@@ -33,6 +33,8 @@ export type RealiseInput = {
   speechLanguageAuto?: boolean;
   /** owner 13.12: the person's taps on the clips (material id → talks / only the picture); the rest are decided by listening */
   roles?: Record<string, "speaking" | "broll">;
+  /** carousel: «Понял так» — what the person's text decided (brief-plan.ts) */
+  plan?: import("@/lib/content/carousel/brief-plan").BriefPlan | null;
 };
 
 const futureOrNull = (d: Date | null) => (d && d.getTime() > Date.now() ? d : null);
@@ -252,7 +254,7 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
       let postId: string;
       if (input.format === "carousel") {
         const { createCarouselPost, queueGenerate } = await import("@/lib/content/carousel/pipeline");
-        const post = await createCarouselPost({ business, request, language, assetIds: photos, ideaId: id, origin: "plan", userId: by, scheduledAt });
+        const post = await createCarouselPost({ business, request, language, assetIds: photos, plan: input.plan ?? null, ideaId: id, origin: "plan", userId: by, scheduledAt });
         postId = post.id;
         await linkIdeaToPost(id, postId, by);
         await queueGenerate(postId, { actorId: by });

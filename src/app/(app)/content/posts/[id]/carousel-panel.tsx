@@ -65,9 +65,13 @@ function writeMoment(id: string, v: number, m: Moment) { try { sessionStorage.se
 /** A button that opens a small floating panel; closes on Escape or an outside click and returns focus to the button (SA `Pop`). */
 function Pop({ label, trigger, children, testid }: { label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; testid?: string }) {
   const [open, setOpen] = useState(false);
+  // round 2: a menu near the bottom of the window (or above the sticky action bar) opens upwards instead of being covered
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    const r = root.current?.getBoundingClientRect();
+    if (r) setUp(window.innerHeight - r.bottom < 380 && r.top > window.innerHeight - r.bottom);
     const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); root.current?.querySelector("button")?.focus(); } };
     document.addEventListener("pointerdown", down); document.addEventListener("keydown", key);
@@ -76,7 +80,7 @@ function Pop({ label, trigger, children, testid }: { label: string; trigger: Rea
   return (
     <div className="relative" ref={root}>
       <button type="button" className="btn-ghost inline-flex min-h-[44px] items-center gap-1.5" aria-label={label} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid={testid}>{trigger}</button>
-      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[260px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop">{children(() => setOpen(false))}</div>}
+      {open && <div className={clsx("absolute right-0 z-40 max-h-[70vh] min-w-[260px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop", up ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]")}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -337,7 +341,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   return (
     <article className="space-y-4" data-testid="carousel-panel" data-mode={editing ? "edit" : "review"} data-canvas={format}>
       {/* header: brand + status, title, version picker, «⋯» */}
-      <header className="card sticky top-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5">
+      <header className="card sticky top-14 z-30 flex flex-wrap items-center gap-3 px-4 py-2.5">
         <div className="min-w-[min(280px,100%)] flex-1">
           <p className="flex items-center gap-2 text-xs text-muted"><span>{p.business === "polar" ? "Polar" : "HomeStory"}</span>
             <span className={clsx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", running ? "bg-primary/10 text-primary" : planned || p.status === "published" ? "bg-ok/10 text-ok-text" : "bg-stone-2 text-ink-2")} data-testid="cw-status"><i className="h-1.5 w-1.5 rounded-full bg-current" />{running ? t("content.cw.status.revising") : statusText}</span>

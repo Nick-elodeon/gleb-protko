@@ -287,6 +287,21 @@ describe("экран «Реализовать» (как его открывае�
     expect(reel).toContain('data-testid="realise-videos"');
     expect(reel).not.toContain('data-testid="realise-photos"');
   });
+  it("round 2: «Что смонтировать» — идея простыми словами, без сырого брифа; бриф уходит в сборку скрытым контекстом", async () => {
+    const i = await ideas.createIdea(owner, { title: "Та же комната, одна перемена", business: "polar", format: "reel", hook: "Hook (0-3 s): static shot of a flat room, on-screen text: 'Same sofa.'\nBeat 1 (3-6 s): hand moves the lamp", cta: "", date: future(), time: "18:00", details: { language: "lv", angle: "Показать, как одна лампа меняет комнату." } } as never);
+    const html = await screen(i.id, "reel");
+    const box = /data-testid="realise-request"[^>]*>([^<]*)</u.exec(html)?.[1] ?? html.match(/<textarea[^>]*>([^<]*)<\/textarea>/u)?.[1] ?? "";
+    expect(box).toContain("Та же комната, одна перемена");
+    expect(box).toContain("Показать, как одна лампа меняет комнату.");
+    expect(box).not.toMatch(/Hook|Beat/u);
+    const st = await R.realiseIdea(owner, i.id, { format: "carousel", request: "Та же комната, одна перемена.\nКоротко.", assetIds: [await photo()] }).catch((e: Error) => e);
+    expect(st).not.toBeInstanceOf(Error);
+    if (!(st instanceof Error) && st.postId) {
+      const [post] = await D().select().from(S().posts).where(eq(S().posts.id, st.postId));
+      expect(post!.brief).toContain("Коротко.");
+      expect(post!.brief).toMatch(/Beat 1|Hook/u); // the technical brief is there for the builders, under the person's text
+    }
+  });
   it("после «Сделать» и перезагрузки: ход работы, без формы и без второй кнопки; готово — «Открыть черновик»", async () => {
     const i = await idea();
     const st = await R.realiseIdea(owner, i.id, { format: "carousel", request: "Карусель про купель" });
@@ -355,7 +370,10 @@ describe("прогон «как Глеб» 12.12: шероховатости э�
     await video();
     const html = await screen(i.id, "reel");
     expect(html).toContain('data-testid="realise-speech-lang"');
-    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="realise-speech-ru"/u); // the idea says ru
+    // round 2: untouched «Язык видео» is «Авто» (the language heard in the clips; the idea's ru goes to the build as the fallback)
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="realise-speech-auto"/u);
+    expect(html).toMatch(/aria-checked="false"[^>]*data-testid="realise-speech-ru"/u);
+    expect(html).toContain('data-testid="realise-langs-hint"');
     expect(html).toContain("Язык видео");
     expect(html).toContain("Язык титров");
     const carousel = await screen(i.id, "carousel");

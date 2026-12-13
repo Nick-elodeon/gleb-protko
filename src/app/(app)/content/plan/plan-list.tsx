@@ -165,7 +165,7 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                   {canWrite && (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {(!it.postId || it.realise?.status === "failed") && it.status !== "done" && it.business && !it.threads && (
-                        <Link className="btn-primary px-3" aria-label={`${t("content.realise.cta")}: ${it.title}`} href={realiseHref(it.id)}>{t("content.realise.cta")}</Link>
+                        <Link className="btn-ghost px-3" aria-label={`${t("content.realise.cta")}: ${it.title}`} href={realiseHref(it.id)}>{t("content.realise.cta")}</Link>
                       )}
                       {movable && (
                         <label className="flex items-center gap-1.5 text-sm"><span className="text-muted">{t("content.planList.move")}</span>

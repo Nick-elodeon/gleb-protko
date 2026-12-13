@@ -471,9 +471,13 @@ type MoreItem = { key: string; label: string; onClick?: () => void; href?: strin
 /** «⋯» of the post: a small menu; closes on Escape, an outside click or a pick. */
 function PostMore({ items, busy }: { items: MoreItem[]; busy: boolean }) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    // round 2: near the bottom (the phone's bar, the «unsaved» bar) the menu opens upwards
+    const r = root.current?.getBoundingClientRect();
+    if (r) setUp(window.innerHeight - r.bottom < 380 && r.top > window.innerHeight - r.bottom);
     const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); root.current?.querySelector("button")?.focus(); } };
     document.addEventListener("pointerdown", down); document.addEventListener("keydown", key);
@@ -487,7 +491,7 @@ function PostMore({ items, busy }: { items: MoreItem[]; busy: boolean }) {
   return (
     <div className="relative" ref={root}>
       <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={tl("content.cal.act.menu")} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="post-more">⋯</button>
-      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[240px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">{items.filter((it) => !it.danger).map(node)}{items.some((it) => it.danger) && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}{items.filter((it) => it.danger).map(node)}</div>}
+      {open && <div className={clsx("absolute right-0 z-40 max-h-[70vh] min-w-[240px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop", up ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]")} role="menu">{items.filter((it) => !it.danger).map(node)}{items.some((it) => it.danger) && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}{items.filter((it) => it.danger).map(node)}</div>}
     </div>
   );
 }

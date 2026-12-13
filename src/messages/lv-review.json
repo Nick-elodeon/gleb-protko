@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 6062,
-    "lvDraft": 6062,
+    "ru": 6059,
+    "lvDraft": 6059,
     "lvMissing": 0
   },
   "draft": {
@@ -1660,7 +1660,6 @@
     "content.cw.claimsTitle": "draft",
     "content.cw.compare": "draft",
     "content.cw.current": "draft",
-    "content.cw.dangerZone": "draft",
     "content.cw.decisions": "draft",
     "content.cw.edit": "draft",
     "content.cw.editBlockedLocked": "draft",
@@ -1743,7 +1742,6 @@
     "content.cw.running": "draft",
     "content.cw.sameTexts": "draft",
     "content.cw.saveEdits": "draft",
-    "content.cw.saveVersion": "draft",
     "content.cw.savedVersion": "draft",
     "content.cw.saving": "draft",
     "content.cw.slide": "draft",
@@ -1964,7 +1962,6 @@
     "content.editor.udalitPost": "draft",
     "content.editor.udalitPost2": "draft",
     "content.editor.uzheOpublikovan": "draft",
-    "content.editor.vBlizhayshiySlot": "draft",
     "content.editor.video": "draft",
     "content.editor.vpishitePodpisITeksty": "draft",
     "content.editor.vybertiteVremyaPozzhe": "draft",

@@ -9,7 +9,8 @@ export type PostNetwork = "instagram" | "facebook";
 const NET_SHORT: Record<PostNetwork, string> = { instagram: "IG", facebook: "FB" };
 const NET_FULL: Record<PostNetwork, string> = { instagram: "Instagram", facebook: "Facebook" };
 
-export const postFormatWord = (format: string): string => (["post", "carousel", "story", "reel"].includes(format) ? tl(`decisions.postCard.fmt.${format}`) : format);
+const FORMAT_KEY: Record<string, string> = { post: "decisions.postCard.fmt.post", carousel: "decisions.postCard.fmt.carousel", story: "decisions.postCard.fmt.story", reel: "decisions.postCard.fmt.reel" };
+export const postFormatWord = (format: string): string => (FORMAT_KEY[format] ? tl(FORMAT_KEY[format]!) : format);
 export const postCardTitle = (name: string): string => tl("decisions.postCard.title", { name });
 /** «Карусель · LV · IG + FB» (no networks → no third part). */
 export function postCardLine(p: { format: string; language: string; networks: readonly PostNetwork[] }): string {

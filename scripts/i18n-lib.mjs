@@ -82,7 +82,8 @@ export function usedKeys(root = ROOT) {
 
 /** Склонять ли ключ динамически (имя собирается в коде): такие ключи не считаются «неиспользуемыми». */
 // content.wp4.threads.phase.: the key is returned by genPhase() (lib/content/wp4/threads-state.ts) and translated in the Threads view
-export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label.", "content.cal.", "content.wp4.threads.phase."];
+// content.el. / decisions.postCard.fmt.: element names and format words picked from a table (editor/element-name.ts, approvals/post-label.ts)
+export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label.", "content.cal.", "content.wp4.threads.phase.", "content.el.", "decisions.postCard.fmt."];
 
 /** Список LV на вычитку: ключи без LV (экран показывает RU) и ключи с черновиком LV. */
 export function lvReviewList(root = ROOT, sources = {}) {

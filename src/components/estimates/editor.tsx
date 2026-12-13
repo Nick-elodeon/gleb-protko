@@ -15,7 +15,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import { calcEstimate, findItem, type EstimateResult } from "@/lib/estimates/calc";
 import { clonePosition, newBlock, newExtra, newPosition } from "@/lib/estimates/blank";
-import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateLang, type EstimateRules, type EstimateStatus, type ExtraInput, type LineKey, type PositionInput } from "@/lib/estimates/types";
+import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateLang, type EstimateRules, type EstimateStatus, type ExtraInput, type LineKey, type LineInput, type PositionInput } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
 import { FxContext, type FxCtx } from "./fx";
 import { originalFx } from "@/lib/estimates/formula";
@@ -159,6 +159,12 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     }
   };
 
+  // owner 13.12: a fabric / tape picked from the list takes its price at once (the metres are already known) — the same as an extra line
+  const pickLine = (l: LineInput, kind: "fabric" | "tape", name: string) => {
+    l.name = name; l.why = null;
+    const it = findItem(kind === "fabric" ? fabrics : tapes, [kind], name);
+    if (it && it.price && it.name.toLowerCase() === name.trim().toLowerCase()) { l.price = it.price; l.needs = null; l.snap = null; }
+  };
   const warnText = (code: string) => ({ no_size: t("estimates.ui.wNoSize"), no_price: t("estimates.ui.wNoPrice"), blinds_min: t("estimates.ui.wBlindsMin", { min: eur(rules.montage.blindsMin) }), delivery_manual: t("estimates.ui.wDelivery"), no_positions: t("estimates.ui.wNoPositions") } as Record<string, string>)[code] ?? code;
 
   const ro = !canWrite;
@@ -280,7 +286,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           move={(dir) => update((d) => { const [x] = d.positions.splice(pi, 1); d.positions.splice(pi + dir, 0, x); })}
           remove={() => update((d) => { d.positions.splice(pi, 1); })}
           duplicate={() => update((d) => { d.positions.splice(pi + 1, 0, clonePosition(d.positions[pi])); })}
-          pickExtra={pickExtra} suggest={(choice) => void suggest(p.id, choice)} busy={suggesting === p.id}
+          pickExtra={pickExtra} pickLine={pickLine} suggest={(choice) => void suggest(p.id, choice)} busy={suggesting === p.id}
         />
       ))}
       {doc.positions.length === 0 && <div className="card p-6 text-center text-small text-muted">{t("estimates.ui.noPositions")}</div>}
@@ -436,9 +442,10 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 }
 
 
-function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra, suggest, busy }: {
+function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra, pickLine, suggest, busy }: {
   p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules;
   set: (fn: (p: PositionInput) => void) => void; move: (dir: 1 | -1) => void; remove: () => void; duplicate: () => void; pickExtra: (e: ExtraInput, name: string) => void;
+  pickLine: (l: LineInput, kind: "fabric" | "tape", name: string) => void;
   suggest: (choice?: { key: string; item?: number; value: string }) => void; busy: boolean;
 }) {
   const pr = r.positions[pi];
@@ -521,7 +528,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                         <td className="whitespace-nowrap px-3 py-1 text-muted">{LINE_LABEL[l.key]}<Why text={b.lines[l.key].why} /></td>
                         <td className="pr-2">{l.key === "fabric" || l.key === "tape"
                           ? <TextCell label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={b.lines[l.key].name} placeholder={l.key === "tape" ? rules.tapeName : ""}
-                              onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />
+                              onChange={(v) => set((x) => { pickLine(x.blocks[bi].lines[l.key], l.key as "fabric" | "tape", v); })} />
                           : <TextCell label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={b.lines[l.key].name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={b.lines[l.key].sv?.qty ?? l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
                           f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = v; z.qf = qf; })}

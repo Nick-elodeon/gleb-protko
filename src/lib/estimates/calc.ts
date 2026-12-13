@@ -213,12 +213,15 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
   const lines: LineResult[] = LINE_KEYS.map((key) => {
     const l = b.lines[key];
     const qty = l.qty ?? q[key];
-    const price = l.price ?? pr[key].price;
+    // a 0 written by the smart fill when it had no price (`needs: "price"`) means «unknown», not «0 €»: once the «Veids» is a
+    // catalog item with a price, that price applies (owner 13.12: fabric picked later, metres known, sum stayed 0)
+    const unknownZero = l.price === 0 && l.needs === "price" && pr[key].price > 0;
+    const price = unknownZero ? pr[key].price : (l.price ?? pr[key].price);
     const discount = l.discount ?? pr[key].discount;
     const total = discounted(lineTotal(qty, price), discount);
     const costUnit = l.cost ?? pr[key].cost ?? null;
     return {
-      key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null,
+      key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null && !unknownZero,
       discount, discountManual: l.discount !== null, total, costUnit, cost: costUnit === null ? 0 : lineTotal(qty, costUnit),
       f: formulaOf(qty, { qf: l.qty !== null ? l.qf : null, fx: l.fx, auto: af[key] }),
     };

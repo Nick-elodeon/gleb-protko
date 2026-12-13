@@ -163,7 +163,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const pickLine = (l: LineInput, kind: "fabric" | "tape", name: string) => {
     l.name = name; l.why = null;
     const it = findItem(kind === "fabric" ? fabrics : tapes, [kind], name);
-    if (it && it.price && it.name.toLowerCase() === name.trim().toLowerCase()) { l.price = it.price; l.needs = null; l.snap = null; }
+    // any name the catalog knows (the name itself or an alias such as «Blek 24 col 12») takes its price
+    if (it && it.price) { l.price = it.price; l.needs = null; l.snap = null; }
   };
   const warnText = (code: string) => ({ no_size: t("estimates.ui.wNoSize"), no_price: t("estimates.ui.wNoPrice"), blinds_min: t("estimates.ui.wBlindsMin", { min: eur(rules.montage.blindsMin) }), delivery_manual: t("estimates.ui.wDelivery"), no_positions: t("estimates.ui.wNoPositions") } as Record<string, string>)[code] ?? code;
 
@@ -524,7 +525,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                   <thead><tr className="text-left text-micro text-muted"><th className="px-3 py-1 w-24">Nosaukums</th><th>Veids</th><th className="w-24 text-right">Skaits/metri</th><th className="w-24 text-right">Cena, EUR</th><th className="w-20 text-right">Atlaide, %</th><th className="w-28 pr-3 text-right">Kopējā summa</th></tr></thead>
                   <tbody>
                     {br.lines.map((l) => (
-                      <tr key={l.key} className={clsx("border-t border-line", b.lines[l.key].needs === "price" && !b.lines[l.key].price && "bg-warn/10")} title={b.lines[l.key].needs === "price" && !b.lines[l.key].price ? t("estimates.ui.needsPrice") : undefined}>
+                      <tr key={l.key} className={clsx("border-t border-line", b.lines[l.key].needs === "price" && !l.price && "bg-warn/10")} title={b.lines[l.key].needs === "price" && !l.price ? t("estimates.ui.needsPrice") : undefined}>
                         <td className="whitespace-nowrap px-3 py-1 text-muted">{LINE_LABEL[l.key]}<Why text={b.lines[l.key].why} /></td>
                         <td className="pr-2">{l.key === "fabric" || l.key === "tape"
                           ? <TextCell label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={b.lines[l.key].name} placeholder={l.key === "tape" ? rules.tapeName : ""}
@@ -534,7 +535,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                           f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = v; z.qf = qf; })}
                           onFx={(fx, v) => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = v; z.fx = fx; z.qf = null; })}
                           onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = z.sv!.qty; z.qf = null; z.fx = originalFx(z.fx); }) : undefined} /></td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={b.lines[l.key].sv?.price ?? l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.price = z.sv!.price; }) : undefined} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={l.priceManual ? b.lines[l.key].price : null} auto={l.priceManual ? (b.lines[l.key].sv?.price ?? l.priceAuto) : l.price} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.price = z.sv!.price; }) : undefined} /></td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Atlaide`} disabled={ro} value={b.lines[l.key].discount} auto={b.lines[l.key].sv ? b.lines[l.key].sv!.discount : l.discountManual ? undefined : l.discount} max={100} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.discount = z.sv!.discount; }) : undefined} /></td>
                         <td className="pr-3 text-right tabular-nums">{eur(l.total)}</td>
                       </tr>

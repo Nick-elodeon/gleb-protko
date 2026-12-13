@@ -310,6 +310,9 @@ describe("queue view", () => {
     const mk = async (status: string, over: object = {}) => (await mkPost({ status: status as never, ...over }));
     const bad = await mk("failed"); const sched = await mk("scheduled", { scheduledAt: new Date(now.getTime() + 3600_000) });
     const ready = await mk("ready"); const done = await mk("published", { publishedAt: now });
+    // round 2: a «ready» post waits for approval (group «Ждёт одобрения») only while its approval card is open (awaiting-approval.ts)
+    const noCard = await mk("ready");
+    await D().insert(S().approvals).values({ kind: "post.publish", entityType: "post", entityId: ready.id, title: "r", business: "polar", status: "pending" } as never);
     const late = await mk("approved", { scheduledAt: new Date(now.getTime() - 30 * 60_000) });
     const man = await mk("approved", { scheduledAt: new Date(now.getTime() - 60_000) });
     const dv = (postId: string, channel: string, status: string, extra: object = {}) => D().insert(S().publicationDeliveries).values({ postId, business: "polar", channel, requestKey: `k-${Math.random()}`, status: status as never, ...extra } as never);
@@ -325,6 +328,7 @@ describe("queue view", () => {
     expect(g(late.id).late).toBe(true);
     expect(g(man.id).recovery).toBe("manual_due");
     expect(g(ready.id).group).toBe("review");
+    expect(q.items.some((i) => i.id === noCard.id)).toBe(false);
     expect(g(done.id).group).toBe("published");
     const r = await Q.loadResults(["polar"], 7, now);
     expect(r.current.published).toBeGreaterThanOrEqual(1);

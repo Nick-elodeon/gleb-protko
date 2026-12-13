@@ -11,6 +11,7 @@ import type { Business } from "../db/schema";
 import type { Session } from "../auth";
 import { can } from "../auth/can";
 import { libraryMaterial } from "../pool/published-import";
+import { countAwaitingApproval } from "../content/awaiting-approval";
 import { adsTotals, adsTotalsByBusiness, dayAdd, type AdsTotals } from "../ads/repo";
 import { fmtMoney } from "../money";
 import { TZ, ymd } from "../time";
@@ -196,8 +197,7 @@ async function materialsBlock(s: Session, biz: Business[], includeShared: boolea
 
 async function pendingPosts(biz: Business[]): Promise<number> {
   if (!biz.length) return 0;
-  const [r] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.posts).where(and(inArray(schema.posts.business, biz), inArray(schema.posts.status, ["ready", "pending_approval"])));
-  return r?.n ?? 0;
+  return countAwaitingApproval(biz);
 }
 
 const ruDate = (d: string) => d.split("-").reverse().slice(0, 2).join(".");

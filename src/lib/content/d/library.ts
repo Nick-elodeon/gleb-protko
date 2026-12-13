@@ -14,6 +14,7 @@ import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
 import { buildPercent, isDeletableStatus, slideCountOf, sortRows, type LibrarySort } from "./library-status";
 import { isUrgent, shownStatus } from "./library-shown";
+import { openCardOfPost, openCardPostIds } from "@/lib/content/awaiting-approval";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -236,6 +237,9 @@ function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
   return and(...cond)!;
 }
 
+/** The status a card works with: «ready» + an open approval card = «pending_approval» (one definition, awaiting-approval.ts). */
+const withCard = (status: string, cardOpen: boolean) => (status === "ready" && cardOpen ? "pending_approval" : status);
+
 /** Status chips over the whole scope: grouped in SQL, then corrected only for the posts that have deliveries. */
 const sortShown = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => isUrgent(status, dels) ? "scheduled_due" : shownStatus(status, has, dels);
 
@@ -245,11 +249,16 @@ async function statusCounts(biz: Business[], archived = false): Promise<Record<s
   const rows = await db().select({ status: P.status, has: sql<boolean>`jsonb_array_length(${P.outputAssetIds}) > 0`, n: sql<number>`count(*)::int` }).from(P).where(scope).groupBy(P.status, sql`jsonb_array_length(${P.outputAssetIds}) > 0`);
   const counts: Record<string, number> = {};
   for (const r of rows) { const k = shownStatus(r.status, r.has); counts[k] = (counts[k] ?? 0) + r.n; }
+  // «Ждёт одобрения» (awaiting-approval.ts): a «ready» post whose approval card is open waits for approval, not «Готов»
+  const [{ n: carded }] = await db().select({ n: sql<number>`count(*)::int` }).from(P).where(and(scope, eq(P.status, "ready"), openCardOfPost()));
+  if (carded) { counts.ready = (counts.ready ?? carded) - carded; if (!counts.ready) delete counts.ready; counts.pending_approval = (counts.pending_approval ?? 0) + carded; }
   const withDl = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds }).from(P)
     .where(and(scope, inArray(P.id, db().select({ id: D().postId }).from(D()).where(sql`${D().status} <> 'cancelled'`))));
   const dl = new Map<string, Awaited<ReturnType<typeof deliveriesOf>> extends Map<string, infer V> ? V : never>();
   for (let i = 0; i < withDl.length; i += 2000) for (const [k, v] of await deliveriesOf(withDl.slice(i, i + 2000).map((r) => r.id))) dl.set(k, v);
-  for (const r of withDl) {
+  const dlCards = await openCardPostIds(withDl.filter((r) => r.status === "ready").map((r) => r.id));
+  for (const r0 of withDl) {
+    const r = { ...r0, status: withCard(r0.status, dlCards.has(r0.id)) };
     const before = shownStatus(r.status, hasOut(r)), after = shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []);
     if (before !== after) { counts[before] = (counts[before] ?? 1) - 1; counts[after] = (counts[after] ?? 0) + 1; }
   }
@@ -271,7 +280,9 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
   let pageIds: string[], total: number;
   let preDl: Map<string, DlRow[]> | null = null;
   if (f.statuses?.length || sort === "attention") {
-    const light = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds, createdAt: P.createdAt, updatedAt: P.updatedAt, scheduledAt: P.scheduledAt, publishedAt: P.publishedAt }).from(P).where(where);
+    const light0 = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds, createdAt: P.createdAt, updatedAt: P.updatedAt, scheduledAt: P.scheduledAt, publishedAt: P.publishedAt }).from(P).where(where);
+    const lightCards = await openCardPostIds(light0.filter((r) => r.status === "ready").map((r) => r.id));
+    const light = light0.map((r) => ({ ...r, status: withCard(r.status, lightCards.has(r.id)) }));
     preDl = groupDl(await db().select(dlCols()).from(D()).where(and(inArray(D().postId, db().select({ id: P.id }).from(P).where(where)), sql`${D().status} <> 'cancelled'`)));
     const wanted = f.statuses?.length ? new Set(f.statuses) : null;
     const rows = sortRows(light.map((r) => ({ ...r, shown: sortShown(r.status, hasOut(r), preDl!.get(r.id) ?? []), real: shownStatus(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.real)), sort);
@@ -287,6 +298,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
   const pageRows = pageIds.map((id) => byId.get(id)).filter((p): p is Post => !!p);
   const ids = pageRows.map((r) => r.id);
   const dl = await deliveriesOf(ids);
+  const cards = await openCardPostIds(pageRows.filter((p) => p.status === "ready").map((p) => p.id));
   const tagRows = ids.length ? await db().select().from(schema.postTags).where(inArray(schema.postTags.postId, ids)) : [];
   const favRows = ids.length ? await db().select({ postId: schema.postFavorites.postId }).from(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids))) : [];
   const ideaRows = ids.length ? await db().select({ postId: schema.contentIdeas.postId, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.postId, ids)) : [];
@@ -305,7 +317,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
       thumbAssetId: a && a.kind === "image" && a.vis === "public" ? a.id : null, assetCount: slideCountOf(p),
       ideaTitle: ideaRows.find((i) => i.postId === p.id)?.title ?? null,
       insights: ins ? { views: ins.views, reach: ins.reach, saves: ins.saves, shares: ins.shares } : null,
-      shown: shownStatus(p.status, hasOut(p), mine), hasOutput: hasOut(p), progress: progress.get(p.id) ?? null,
+      shown: shownStatus(withCard(p.status, cards.has(p.id)), hasOut(p), mine), hasOutput: hasOut(p), progress: progress.get(p.id) ?? null,
       // the same rule the bulk delete applies on the server: a draft/rejected/failed post that is not out on a network
       deletable: isDeletableStatus(p.status) && !p.igMediaIds?.length && !mine.some((d) => (LIVE_DELIVERY as readonly string[]).includes(d.status)),
       archived: !!p.archivedAt, video: videos.get(p.id) ?? null,
@@ -354,7 +366,8 @@ export async function libraryProgress(s: Session, ids: string[]): Promise<Record
   const mine = rows.filter((r) => s.businesses.includes(r.business));
   const dl = await deliveriesOf(mine.map((r) => r.id));
   const pr = await buildProgress(mine.filter((r) => r.status === "generating").map((r) => r.id));
-  return Object.fromEntries(mine.map((r) => [r.id, { status: r.status, shown: shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []), hasOutput: hasOut(r), percent: pr.get(r.id) ?? null }]));
+  const cards = await openCardPostIds(mine.filter((r) => r.status === "ready").map((r) => r.id));
+  return Object.fromEntries(mine.map((r) => [r.id, { status: r.status, shown: shownStatus(withCard(r.status, cards.has(r.id)), hasOut(r), dl.get(r.id) ?? []), hasOutput: hasOut(r), percent: pr.get(r.id) ?? null }]));
 }
 
 /** Key of the public file of an asset (for `<img src="/api/files/…">`). */

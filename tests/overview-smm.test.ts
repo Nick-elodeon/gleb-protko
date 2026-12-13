@@ -38,7 +38,9 @@ describe("SMM", () => {
     expect(h).toContain("Деньги скрыты для вашей должности"); expect(h).toContain('href="/content"');
   });
   it("posts on approval and new materials are shown", async () => {
-    await dbm.db().insert(dbm.schema.posts).values([{ business: "polar", format: "post", status: "ready", caption: "a" }, { business: "polar", format: "post", status: "pending_approval", caption: "b" }, { business: "homestory", format: "post", status: "ready", caption: "c" }] as never);
+    const posts = await dbm.db().insert(dbm.schema.posts).values([{ business: "polar", format: "post", status: "ready", caption: "a" }, { business: "polar", format: "post", status: "pending_approval", caption: "b" }, { business: "homestory", format: "post", status: "ready", caption: "c" }, { business: "polar", format: "post", status: "ready", caption: "no card" }] as never).returning();
+    // round 2: one definition (awaiting-approval.ts) — a «ready» post waits for approval only while its approval card is open
+    await dbm.db().insert(dbm.schema.approvals).values(posts.filter((p) => p.caption !== "no card").map((p) => ({ kind: "post.publish", entityType: "post", entityId: p.id, title: p.caption, business: p.business, status: "pending" })) as never);
     await dbm.db().insert(dbm.schema.materialItems).values([{ business: "polar", kind: "photo", state: "inbox", peopleState: "unknown" }, { business: "polar", kind: "photo", state: "ready", peopleState: "none" }, { business: "homestory", kind: "photo", state: "inbox", peopleState: "unknown" }] as never);
     const o = await load(u.smm);
     expect(o.pendingContent).toBe(2); // only Polar: the SMM works for one business

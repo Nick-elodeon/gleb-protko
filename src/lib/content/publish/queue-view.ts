@@ -8,12 +8,13 @@ import type { Business, Post } from "@/lib/db/schema";
 import { namedPostTitle } from "@/lib/content/post-title";
 import { channelNetwork, FORMAT_WORD, isManualChannel, NETWORK_LABEL, type DeliveryFormat } from "./types";
 import { livePost } from "@/lib/content/live-posts";
+import { openCardPostIds } from "@/lib/content/awaiting-approval";
 
 type Del = typeof schema.publicationDeliveries.$inferSelect;
 export type QueueGroup = "attention" | "publishing" | "scheduled" | "ready" | "review" | "published";
 export const GROUP_ORDER: QueueGroup[] = ["attention", "publishing", "scheduled", "ready", "review", "published"];
 export const GROUP_LABEL: Record<QueueGroup, string> = {
-  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Готово к публикации", review: "На проверке", published: "Опубликовано",
+  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Готово к публикации", review: "Ждёт одобрения", published: "Опубликовано",
 };
 export type Recovery = "retry" | "uncertain" | "partial" | "late" | "manual_due" | "sending" | "scheduled" | "ready" | "review" | "done";
 export const RECOVERY_TEXT: Record<Recovery, string> = {
@@ -49,12 +50,17 @@ const short = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); 
 export const postTitle = (p: Pick<Post, "caption" | "brief" | "id"> & { format?: Post["format"]; ideaTitle?: string | null }) =>
   short(namedPostTitle({ ideaTitle: p.ideaTitle, brief: p.brief, caption: p.format === "story" ? "" : p.caption }) || `Пост ${p.id.slice(0, 6)}`);
 
-/** Where one post belongs and what to do next with it. Null = not for the queue (draft, rejected). */
-export function classify(post: Post, deliveries: Del[], now: Date): { group: QueueGroup; recovery: Recovery; late: boolean } | null {
+/**
+ * Where one post belongs and what to do next with it. Null = not for the queue (draft, rejected).
+ * `cardOpen` (awaiting-approval.ts): a «ready» post waits for approval only while its approval card is open; without one it is not in the queue
+ * (a Reels that still needs montage). Undefined = not known (pure callers): counted as waiting, as before.
+ */
+export function classify(post: Post, deliveries: Del[], now: Date, cardOpen?: boolean): { group: QueueGroup; recovery: Recovery; late: boolean } | null {
   const ds = deliveries.filter((d) => d.status !== "cancelled");
   if (!ds.length) {
     switch (post.status) {
-      case "pending_approval": case "ready": return { group: "review", recovery: "review", late: false };
+      case "ready": return cardOpen === false ? null : { group: "review", recovery: "review", late: false };
+      case "pending_approval": return { group: "review", recovery: "review", late: false };
       case "approved": return { group: "ready", recovery: "ready", late: false };
       case "scheduled": return { group: "scheduled", recovery: "scheduled", late: !!post.scheduledAt && now.getTime() - post.scheduledAt.getTime() > DELAYED_AFTER_MS };
       case "publishing": return { group: "publishing", recovery: "sending", late: false };
@@ -81,15 +87,15 @@ export function classify(post: Post, deliveries: Del[], now: Date): { group: Que
   return published === ds.length || (auto.length && auto.every((d) => d.status === "published")) ? { group: "published", recovery: "done", late: false } : { group: "ready", recovery: "ready", late: false };
 }
 
-export function buildQueue(posts: Post[], deliveries: Del[], now = new Date(), ideaTitles: ReadonlyMap<string, string> = new Map()) {
+export function buildQueue(posts: Post[], deliveries: Del[], now = new Date(), ideaTitles: ReadonlyMap<string, string> = new Map(), openCards?: ReadonlySet<string>) {
   const byPost = new Map<string, Del[]>();
   for (const d of deliveries) byPost.set(d.postId, [...(byPost.get(d.postId) ?? []), d]);
   let drafts = 0;
   const items: QueueItem[] = [];
   for (const p of posts) {
     const ds = byPost.get(p.id) ?? [];
-    const c = classify(p, ds, now);
-    if (!c) { if (p.status === "draft" || p.status === "generating") drafts++; continue; }
+    const c = classify(p, ds, now, openCards ? openCards.has(p.id) : undefined);
+    if (!c) { if (p.status === "draft" || p.status === "generating" || p.status === "ready") drafts++; continue; }
     const live = ds.filter((d) => d.status !== "cancelled");
     items.push({
       id: p.id, title: postTitle({ ...p, ideaTitle: p.ideaId ? ideaTitles.get(p.ideaId) : null }), business: p.business, postFormat: p.format, status: p.status, group: c.group, recovery: c.recovery, recoveryText: RECOVERY_TEXT[c.recovery],
@@ -124,7 +130,8 @@ export async function loadQueue(businesses: Business[], now = new Date()): Promi
   // the plan idea's title names the post, as on the post page
   const ideaIds = [...new Set(posts.map((p) => p.ideaId).filter((x): x is string => !!x))];
   const ideas = ideaIds.length ? await db().select({ id: schema.contentIdeas.id, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.id, ideaIds)) : [];
-  return buildQueue(posts, ds, now, new Map(ideas.map((i) => [i.id, i.title])));
+  const cards = await openCardPostIds(posts.filter((p) => p.status === "ready").map((p) => p.id));
+  return buildQueue(posts, ds, now, new Map(ideas.map((i) => [i.id, i.title])), cards);
 }
 
 // ------------------------------------------------------------------ results (F27)

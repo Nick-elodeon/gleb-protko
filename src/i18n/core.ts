@@ -93,7 +93,8 @@ function render(nodes: Node[], locale: Locale, params: Params): string {
       const num = Number(v);
       const cat = pluralCategory(locale, num);
       const branch = n.plural[`=${num}`] ?? n.plural[cat] ?? n.plural.other ?? [];
-      out += render(branch, locale, params);
+      // ICU: «#» inside a plural branch is the number itself («# неделя» → «1 неделя»)
+      out += render(branch, locale, params).replace(/#/g, String(num));
     } else out += String(v);
   }
   return out;

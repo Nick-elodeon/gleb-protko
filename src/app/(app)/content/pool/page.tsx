@@ -59,7 +59,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
-            {label}{k === "inbox" ? ` · ${counts.inbox + counts.needs + counts.ready}` : ""}
+            {label}{k === "inbox" ? ` · ${counts.all}` : ""}
           </Link>
         ))}
       </nav>

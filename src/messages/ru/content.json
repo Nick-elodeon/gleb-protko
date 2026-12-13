@@ -874,7 +874,6 @@
   "content.cal.empty.secondary": "Добавить идею",
   "content.cal.empty.week": "На эту неделю ничего нет",
   "content.cal.empty.filtered": "По этим фильтрам ничего нет",
-  "content.cal.empty.ghost": "Идея",
   "content.cal.err.title": "Календарь не открылся",
   "content.cal.err.body": "Ваши идеи и посты на месте. Проверьте интернет и нажмите «Повторить»",
   "content.cal.err.retry": "Повторить",

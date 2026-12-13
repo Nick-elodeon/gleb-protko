@@ -77,6 +77,7 @@
   "series.panel.approveHint": "Пост откроется: проверьте превью и нажмите «Одобрить и запланировать».",
   "series.count.ideas": "Идеи",
   "series.count.review": "Ждут одобрения",
+  "series.count.reviewAll": "всего {n}",
   "series.count.scheduled": "Запланировано",
   "series.count.published": "Вышло",
   "series.count.failed": "Ошибка",

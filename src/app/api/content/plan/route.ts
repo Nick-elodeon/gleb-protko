@@ -32,6 +32,8 @@ export const GET = route(async (req: Request) => {
   const ideas = await listIdeas(s, {
     businesses: business === "polar" || business === "homestory" ? [business] : undefined,
     statuses: q.get("status")?.split(",").filter(Boolean), from: from ? new Date(`${from}T00:00:00Z`) : undefined, to: to ? new Date(`${to}T23:59:59Z`) : undefined, q: q.get("q") ?? undefined,
+    // round 3: the board reads ALL ideas (oldest first): at 300 the current weeks were cut off once the history grew — the calendar reads up to 1000
+    limit: 1000,
   });
   return json({ ideas: await ideaViewsWithPosts(ideas) });
 });

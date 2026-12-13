@@ -98,8 +98,7 @@
 .cal-empty { display: grid; justify-items: start; gap: var(--sa-space-3); padding: var(--sa-space-5); border: 1px dashed var(--sa-border-strong); border-radius: var(--sa-r-xl); background: var(--sa-surface-1); }
 .cal-empty h3 { margin: 0; font-size: var(--sa-fs-lg); color: var(--sa-text); }
 .cal-empty p { margin: 0; max-width: 60ch; color: var(--sa-text-2); }
-.cal-empty-ghosts { display: flex; flex-wrap: wrap; gap: var(--sa-space-2); }
-.cal-empty-ghost { display: inline-flex; align-items: center; width: 120px; height: 26px; padding: 0 var(--sa-space-3); border: 1px dashed var(--sa-border-strong); border-radius: var(--sa-r-sm); color: var(--sa-text-3); font-size: 12px; font-weight: 550; box-sizing: border-box; }
+.cal-summary-all { font-weight: 400; color: var(--sa-text-3); }
 .cal-empty-actions { display: flex; flex-wrap: wrap; gap: var(--sa-space-2); }
 .cal-undated { margin: 0; }
 

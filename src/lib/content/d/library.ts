@@ -3,7 +3,7 @@
  * 100), bulk organise (tag / untag / favourite / delete drafts), «лучшие» of a brand, links post ↔ assets ↔ idea.
  * Statuses are the posts' own (`posts.status`), the same words as in the calendar and «Решения».
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, not, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { LIBRARY_TAG_LIMIT } from "@/lib/db/schema/content-foundation";
@@ -14,7 +14,7 @@ import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
 import { buildPercent, isDeletableStatus, slideCountOf, sortRows, type LibrarySort } from "./library-status";
 import { isUrgent, shownStatus } from "./library-shown";
-import { openCardOfPost, openCardPostIds } from "@/lib/content/awaiting-approval";
+import { awaitingApprovalCond, openCardOfPost, openCardPostIds } from "@/lib/content/awaiting-approval";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -223,9 +223,18 @@ function wordCond(word: string) {
   return or(sql`${P.caption} ilike ${q}`, sql`${P.brief} ilike ${q}`, sql`(${P.composition}->'slides'->0->'copy'->>'headline') ilike ${q}`, sql`${P.business}::text ilike ${q}`)!;
 }
 
+/**
+ * Round 3: a post that waits for approval (awaiting-approval.ts) is a to-do: it stays in the main list even when archived, so «Посты» shows
+ * every post the calendar, the Queue and «Ждут меня» count — never fewer.
+ */
+const archivedScope = (archived: boolean) => {
+  const P = schema.posts;
+  return archived ? and(isNotNull(P.archivedAt), not(awaitingApprovalCond()))! : or(isNull(P.archivedAt), awaitingApprovalCond())!;
+};
+
 function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
   const P = schema.posts;
-  const cond = [inArray(P.business, biz), isNull(P.deletedAt), f.archived ? isNotNull(P.archivedAt) : isNull(P.archivedAt)];
+  const cond = [inArray(P.business, biz), isNull(P.deletedAt), archivedScope(!!f.archived)];
   if (f.formats?.length) cond.push(inArray(P.format, f.formats as Post["format"][]));
   if (f.pillar) cond.push(eq(P.pillar, f.pillar as never));
   if (f.from) cond.push(gte(P.createdAt, f.from));
@@ -239,13 +248,15 @@ function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
 
 /** The status a card works with: «ready» + an open approval card = «pending_approval» (one definition, awaiting-approval.ts). */
 const withCard = (status: string, cardOpen: boolean) => (status === "ready" && cardOpen ? "pending_approval" : status);
+/** What a card shows: a post that waits for approval says so whatever its deliveries say (one number on every screen). */
+const shownOf = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => (status === "pending_approval" ? status : shownStatus(status, has, dels));
 
 /** Status chips over the whole scope: grouped in SQL, then corrected only for the posts that have deliveries. */
-const sortShown = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => isUrgent(status, dels) ? "scheduled_due" : shownStatus(status, has, dels);
+const sortShown = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => status !== "pending_approval" && isUrgent(status, dels) ? "scheduled_due" : shownOf(status, has, dels);
 
 async function statusCounts(biz: Business[], archived = false): Promise<Record<string, number>> {
   const P = schema.posts;
-  const scope = and(inArray(P.business, biz), isNull(P.deletedAt), archived ? isNotNull(P.archivedAt) : isNull(P.archivedAt));
+  const scope = and(inArray(P.business, biz), isNull(P.deletedAt), archivedScope(archived));
   const rows = await db().select({ status: P.status, has: sql<boolean>`jsonb_array_length(${P.outputAssetIds}) > 0`, n: sql<number>`count(*)::int` }).from(P).where(scope).groupBy(P.status, sql`jsonb_array_length(${P.outputAssetIds}) > 0`);
   const counts: Record<string, number> = {};
   for (const r of rows) { const k = shownStatus(r.status, r.has); counts[k] = (counts[k] ?? 0) + r.n; }
@@ -259,7 +270,7 @@ async function statusCounts(biz: Business[], archived = false): Promise<Record<s
   const dlCards = await openCardPostIds(withDl.filter((r) => r.status === "ready").map((r) => r.id));
   for (const r0 of withDl) {
     const r = { ...r0, status: withCard(r0.status, dlCards.has(r0.id)) };
-    const before = shownStatus(r.status, hasOut(r)), after = shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []);
+    const before = shownStatus(r.status, hasOut(r)), after = shownOf(r.status, hasOut(r), dl.get(r.id) ?? []);
     if (before !== after) { counts[before] = (counts[before] ?? 1) - 1; counts[after] = (counts[after] ?? 0) + 1; }
   }
   return counts;
@@ -285,7 +296,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
     const light = light0.map((r) => ({ ...r, status: withCard(r.status, lightCards.has(r.id)) }));
     preDl = groupDl(await db().select(dlCols()).from(D()).where(and(inArray(D().postId, db().select({ id: P.id }).from(P).where(where)), sql`${D().status} <> 'cancelled'`)));
     const wanted = f.statuses?.length ? new Set(f.statuses) : null;
-    const rows = sortRows(light.map((r) => ({ ...r, shown: sortShown(r.status, hasOut(r), preDl!.get(r.id) ?? []), real: shownStatus(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.real)), sort);
+    const rows = sortRows(light.map((r) => ({ ...r, shown: sortShown(r.status, hasOut(r), preDl!.get(r.id) ?? []), real: shownOf(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.real)), sort);
     total = rows.length; pageIds = rows.slice(offset, offset + limit).map((r) => r.id);
   } else {
     const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(P).where(where);
@@ -317,7 +328,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
       thumbAssetId: a && a.kind === "image" && a.vis === "public" ? a.id : null, assetCount: slideCountOf(p),
       ideaTitle: ideaRows.find((i) => i.postId === p.id)?.title ?? null,
       insights: ins ? { views: ins.views, reach: ins.reach, saves: ins.saves, shares: ins.shares } : null,
-      shown: shownStatus(withCard(p.status, cards.has(p.id)), hasOut(p), mine), hasOutput: hasOut(p), progress: progress.get(p.id) ?? null,
+      shown: shownOf(withCard(p.status, cards.has(p.id)), hasOut(p), mine), hasOutput: hasOut(p), progress: progress.get(p.id) ?? null,
       // the same rule the bulk delete applies on the server: a draft/rejected/failed post that is not out on a network
       deletable: isDeletableStatus(p.status) && !p.igMediaIds?.length && !mine.some((d) => (LIVE_DELIVERY as readonly string[]).includes(d.status)),
       archived: !!p.archivedAt, video: videos.get(p.id) ?? null,

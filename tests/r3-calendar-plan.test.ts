@@ -78,3 +78,19 @@ describe('free slots come after the ideas and posts of the day', () => {
     expect(free.map((s) => `${s.business} ${s.time}`)).toEqual(['polar 11:00', 'homestory 11:00']);
   });
 });
+
+describe('«Ждут одобрения»: one obvious number on the calendar', () => {
+  it('the summary says the period number (the chip\'s) and names the rest «всего N»; an empty week shows no grey placeholders', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SummaryLine } = await import('@/components/content/cal/summary-line');
+    const empty = { ideas: 0, materials: 0, posts: 0, gaps: 7, review: 0, scheduled: 0, published: 0, failed: 0, reviewAll: 3 };
+    const html = renderToStaticMarkup(createElement(SummaryLine, { counts: empty }));
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Ждут одобрения 0 (всего 3)');
+    const same = renderToStaticMarkup(createElement(SummaryLine, { counts: { ...empty, review: 3 } }));
+    expect(same.replace(/<[^>]+>/g, '')).toContain('Ждут одобрения 3');
+    expect(same).not.toContain('всего');
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/components/content/cal/calendar-page.tsx', 'utf8')).not.toContain('cal-empty-ghost');
+  });
+});

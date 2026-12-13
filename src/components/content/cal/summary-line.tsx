@@ -9,7 +9,8 @@ export function RichText({ text }: { text: string }) {
   return <>{text.split(/(<b>[^<]*<\/b>)/g).map((part, index) => (part.startsWith('<b>') ? <strong key={index}>{part.slice(3, -4)}</strong> : <Fragment key={index}>{part}</Fragment>))}</>;
 }
 
-export type PeriodCounts = { ideas: number; materials: number; posts: number; gaps: number; /** stage 2: the five words of the counters line */ review: number; scheduled: number; published: number; failed: number };
+export type PeriodCounts = { ideas: number; materials: number; posts: number; gaps: number; /** stage 2: the five words of the counters line */ review: number; scheduled: number; published: number; failed: number;
+  /** round 3: every post that waits for approval (all dates, chosen brand) — said next to the period's number only when it is larger */ reviewAll?: number };
 /**
  * What the period holds, counted on the days it shows. A «gap» is a day that is not past and has no post (not published, scheduled or failed).
  * `inPeriod` limits the count to the days of the month (the grid also shows the neighbour days) or of the week.
@@ -35,6 +36,7 @@ export function periodCounts(entries: readonly CalendarEntry[], periodDays: read
 }
 
 /**
+ * Round 3: «Ждут одобрения N» counts the period, exactly as the legend chip; posts of other dates that wait too are «(всего M)».
  * Stage 2 (owner 13.12): the period in words, no unlabeled icons — «Идеи 3 · Ждут одобрения 2 · Запланировано 5 · Вышло 4 · Ошибка 0».
  * Every part is always there (a zero says «nothing waits» as clearly as a number).
  */
@@ -44,7 +46,9 @@ export function SummaryLine({ counts, zone }: { counts: PeriodCounts; t?: Transl
     ['published', counts.published, tl("series.count.published")], ['failed', counts.failed, tl("series.count.failed")],
   ];
   return <p className="cal-summary" data-testid="calendar-summary" aria-label={tl("series.count.aria")}>
-    {parts.map(([key, n, word], index) => <Fragment key={key}>{index ? ' · ' : null}<span data-count={key} data-zero={n ? undefined : ''}>{word} <strong>{n}</strong></span></Fragment>)}
+    {parts.map(([key, n, word], index) => <Fragment key={key}>{index ? ' · ' : null}<span data-count={key} data-zero={n ? undefined : ''}>{word} <strong>{n}</strong>
+      {/* round 3: the period's number is the legend chip's number; the to-do of other dates is named as such, never mixed in */}
+      {key === 'review' && counts.reviewAll !== undefined && counts.reviewAll > n ? <span className="cal-summary-all" data-count="reviewAll"> ({tl("series.count.reviewAll", { n: counts.reviewAll })})</span> : null}</span></Fragment>)}
     {zone ? <span className="cal-zone"> · {zone}</span> : null}
   </p>;
 }

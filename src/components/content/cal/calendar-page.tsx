@@ -238,9 +238,10 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const anchorMonth = shown.anchor.slice(0, 7);
   const periodDays = shown.view === 'month' ? shown.days.filter((day) => monthOf(day) === anchorMonth) : shown.days;
   const counts = periodCounts(shown.entries, periodDays, dayOf, today);
-  // «Ждут одобрения» is a to-do, not a period figure: the same number as the Library, the Queue and «Ждут меня» (all dates, chosen brand)
+  // round 3: «Ждут одобрения» of the summary is the period's number — the same as the legend chip next to it; the to-do of all dates
+  // (the Library, the Queue and «Ждут меня» number, chosen brand) is named «всего N» beside it when it is larger
   const awaiting = shown.data.awaitingApproval;
-  if (awaiting) counts.review = Object.entries(awaiting).reduce((sum, [brand, n]) => sum + (query.brand === 'all' || query.brand === brand ? n : 0), 0);
+  if (awaiting) counts.reviewAll = Object.entries(awaiting).reduce((sum, [brand, n]) => sum + (query.brand === 'all' || query.brand === brand ? n : 0), 0);
   const rawInRange = shown.data.entries.length;
   // a phone has no brand select in the header: the brand is a part of the choice of the sheet
   const chosen: FilterValue = { status: query.status, type: query.type, net: query.net, ...(calendar.phone ? { brand: query.brand } : {}) };
@@ -297,7 +298,6 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
     {calendar.error && data ? <p className="cal-banner" role="status" data-tone="warn" data-testid="calendar-stale">{t('cal.err.stale')} <button type="button" className="cal-link" onClick={() => { void calendar.refresh(); }}>{t('cal.err.refresh')}</button></p> : null}
 
     {emptyBlock ? <section className="cal-empty" data-testid="calendar-empty">
-      <div className="cal-empty-ghosts" aria-hidden="true">{[0, 1, 2].map((index) => <span key={index} className="cal-empty-ghost">{t('cal.empty.ghost')}</span>)}</div>
       <h3>{filtersOn && rawInRange ? t('cal.empty.filtered') : shown.view === 'week' ? t('cal.empty.week') : t('cal.empty.title')}</h3>
       {filtersOn && rawInRange ? <button type="button" className="cal-btn" onClick={resetAll}>{t('cal.filter.reset')}</button>
         : <><p>{t('cal.empty.body')}</p>

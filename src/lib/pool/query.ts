@@ -152,6 +152,12 @@ export async function poolCounts(session: Session, biz?: readonly Business[]) {
   return { all: await count({}), inbox: await count({ state: "inbox" }), needs: await count({ state: "needs_decision" }), ready: await count({ state: "ready" }), hold: await count({ state: "hold" }) };
 }
 
+/** Round 3: how many materials match these filters (the same rows as the list, viewer rule too): «Все · N» follows the filter. */
+export async function poolCount(session: Session, f: PoolFilters): Promise<number> {
+  if (!can(session, "pool.read", { type: "material", business: null })) return 0;
+  return (await db().select({ n: sql<number>`count(*)::int` }).from(M).where(and(where(session, f), viewerOnlyOf(session))))[0]?.n ?? 0;
+}
+
 export { consentsFor };
 
 /** Months that have materials under these filters (no date filter), newest first: for the month jump bar. Same rows as the list (viewer rule too): the months sum to `poolCounts().all`. */

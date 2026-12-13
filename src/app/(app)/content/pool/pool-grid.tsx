@@ -11,6 +11,7 @@ import { SelectionBar } from "@/components/ui/selection-bar";
 import { useToast } from "@/components/ui/toast";
 import { restorePatch } from "@/lib/pool/bulk-undo";
 import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
+import { importNoteOf } from "@/lib/pool/import-note";
 
 const LAYOUT_KEY = "gp-pool-layout";
 
@@ -80,18 +81,19 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
     } catch { setErr("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."); }
     finally { setBusy(false); }
   }
-  async function patch(id: string, body: Record<string, unknown>) {
-    if (busy) return;
+  async function patch(id: string, body: Record<string, unknown>): Promise<boolean> {
+    if (busy) return false;
     setErr(null); setBusy(true);
     let r: Response, j: { error?: string; material?: Record<string, unknown> };
     try { r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); }
-    catch { setBusy(false); return setErr("Нет связи с сервером. Попробуйте ещё раз."); }
+    catch { setBusy(false); setErr("Нет связи с сервером. Попробуйте ещё раз."); return false; }
     setBusy(false);
-    if (!r.ok) return setErr(j.error ?? "Не получилось. Попробуйте ещё раз.");
+    if (!r.ok) { setErr(j.error ?? "Не получилось. Попробуйте ещё раз."); return false; }
     const gone = body.state === "archived" || (body.state === "inbox" && tab === "archive");
     setItems((x) => gone ? x.filter((c) => c.id !== id) : x.map((c) => (c.id === id ? { ...c, ...j.material, consent: c.consent } : c)));
     setOpen((o) => (gone || !o || o.id !== id ? null : { ...o, ...j.material, consent: o.consent }));
     router.refresh();
+    return true;
   }
 
   return (
@@ -119,7 +121,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
               <div className="space-y-1 p-2">
                 <div className="text-micro text-muted">{KIND[c.kind as keyof typeof KIND]}{c.business ? ` · ${BIZ[c.business]}` : " · без бренда"}</div>
                 {c.lost && <div className="text-xs font-semibold text-bad-text" data-testid="pool-lost">{t("montage.lost.badge")}</div>}
-                {c.note && <div className="line-clamp-2 text-xs">{c.note}</div>}
+                {c.note && (importNoteOf(c.note) ? <div className="text-xs text-muted" data-testid="pool-import-note">{importNoteOf(c.note)!.label}</div> : <div className="line-clamp-2 text-xs">{c.note}</div>)}
               </div>
             </button>
             {!selecting && canCaption(c) && (
@@ -147,17 +149,28 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
             ? <video key={open.id} src={`/api/pool/${open.id}/original`} poster={open.thumb ? `/api/pool/${open.id}/thumb` : undefined} controls playsInline preload="metadata" className="mb-3 max-h-[60vh] w-full rounded-lg bg-ink" aria-label="Видео" />
             : open.thumb && <img src={`/api/pool/${open.id}/preview`} alt="" className="mb-3 max-h-64 w-full rounded-lg object-contain" />}
           <p className="mb-2 text-xs text-muted">{open.capturedAt ? `Снято ${fmtDate(open.capturedAt)} · ` : ""}Добавлено {fmtDate(open.createdAt)}</p>
-          {(open.note || open.body) && <p className="mb-2 whitespace-pre-wrap text-sm">{open.note ?? open.body}</p>}
+          {(open.note || open.body) && (() => {
+            // round 3: an Instagram import says «Из Instagram · 18 нояб 2026» with a small «Открыть ↗», not its raw note with the address
+            const imp = importNoteOf(open.note);
+            return imp
+              ? <p className="mb-2 text-sm text-muted">{imp.label}{imp.href && <> · <a href={imp.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary">{t("content.poolGrid.openIg")}</a></>}</p>
+              : <p className="mb-2 whitespace-pre-wrap text-sm">{open.note ?? open.body}</p>;
+          })()}
           {canWrite && (
             <div className="space-y-3">
-              <div className="flex gap-1" role="group" aria-label="Бренд">
-                {/* P2-13: a tap on the active brand no longer takes it off (the video silently left the montage); «Без бренда» is its own button */}
-                {(["homestory", "polar"] as const).map((b) => (
-                  <button key={b} aria-pressed={open.business === b} onClick={() => { if (open.business !== b) void patch(open.id, { business: b }); }}
-                    className={`flex-1 rounded-full px-3 py-1.5 text-sm font-semibold ${open.business === b ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>{BIZ[b]}</button>
-                ))}
-                <button aria-pressed={!open.business} onClick={() => { if (open.business) void patch(open.id, { business: null }); }} data-testid="pool-no-brand"
-                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!open.business ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line"}`}>{t("montage.start.wp1.noBrand")}</button>
+              {/* round 3: the brand is a light segmented control under its label (it read as a second dark main button), with «Отменить» */}
+              <div className="space-y-1">
+                <span className="text-micro font-semibold text-muted">{t("content.poolGrid.brand")}</span>
+                <div className="flex rounded-full bg-stone-2 p-0.5" role="radiogroup" aria-label={t("content.poolGrid.brand")} data-testid="pool-brand">
+                  {([["homestory", BIZ.homestory], ["polar", BIZ.polar], [null, t("montage.start.wp1.noBrand")]] as const).map(([b, label]) => {
+                    const on = (open.business ?? null) === b;
+                    return (
+                      <button key={b ?? "none"} type="button" role="radio" aria-checked={on} data-testid={b ? `pool-brand-${b}` : "pool-no-brand"}
+                        onClick={() => { if (on || busy) return; const was = open.business ?? null; void patch(open.id, { business: b }).then((ok) => ok && toast.undo(t("content.poolGrid.brandSet", { biz: label }), () => void patch(open.id, { business: was }))); }}
+                        className={clsx("min-h-[36px] flex-1 rounded-full px-3 text-sm font-medium transition-colors", on ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}>{label}</button>
+                    );
+                  })}
+                </div>
               </div>
               {/* round 2: ONE main button — a photo «Сделать пост», a video «Титры» (or «Сделать Reels» without a brand); the other formats under «⋯» */}
               {open.assetId && !open.lost && (open.kind === "photo" || open.kind === "video") && (() => {

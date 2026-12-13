@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
-import { listMaterials, poolCounts, poolMonths, type PoolFilters } from "@/lib/pool/query";
+import { listMaterials, poolCount, poolMonths, type PoolFilters } from "@/lib/pool/query";
 import { monthLabel, monthRange } from "@/lib/ui/date-groups";
 import { botApiStatus } from "@/lib/pool/botapi-health";
 import { PageHeader } from "@/components/ui";
@@ -36,7 +36,8 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   };
   const mr = sp.month ? monthRange(sp.month) : null;
   if (mr) { f.from = mr.from; f.to = mr.to; }
-  const counts = await poolCounts(s, ms.biz);
+  // round 3: «Все · N» follows the filter on screen (kind, search, month…), the same rows as the grid and the months
+  const allCount = await poolCount(s, { ...f, state: null });
   const href = (t: string) => `/content/pool?tab=${t}`;
   const canWrite = can(s, "pool.write", { type: "material", business: null });
   const canConsent = can(s, "pool.consent");
@@ -59,7 +60,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
-            {label}{k === "inbox" ? ` · ${counts.all}` : ""}
+            {label}{k === "inbox" ? ` · ${allCount}` : ""}
           </Link>
         ))}
       </nav>
@@ -68,7 +69,11 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="pool-search">
           <form method="get" action="/content/pool" role="search" className="flex min-w-[min(100%,320px)] flex-1 gap-2">
             {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
-            <input type="search" name="q" defaultValue={sp.q ?? ""} placeholder="Найти по описанию или метке" aria-label="Найти по описанию или метке" className="input min-w-0 flex-1" maxLength={100} />
+            {/* round 3: «Сбросить поиск» sits inside the field (×), so the «Всё / Фото / Видео» buttons never move */}
+            <span className="relative min-w-0 flex-1">
+              <input type="search" name="q" defaultValue={sp.q ?? ""} placeholder="Найти по описанию или метке" aria-label="Найти по описанию или метке" className="input w-full pr-10" maxLength={100} />
+              {sp.q && <Link href={withParam("q", null)} aria-label="Сбросить поиск" title="Сбросить поиск" data-testid="pool-search-reset" className="absolute inset-y-0 right-1 my-auto flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-muted hover:bg-stone-2 hover:text-ink">×</Link>}
+            </span>
             <button type="submit" className="btn-ghost shrink-0">Найти</button>
           </form>
           <div className="flex gap-1.5" role="group" aria-label="Что показать">
@@ -76,7 +81,6 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
               <Link key={label} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{label}</Link>
             ))}
           </div>
-          {sp.q && <Link href={withParam("q", null)} className="text-sm font-bold text-primary">Сбросить поиск</Link>}
         </div>
       )}
       {tab !== "bot" && (months.length > 0 || mr) && (
@@ -116,7 +120,8 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         <EmptyState type="first" title={sp.q || sp.kind ? "Ничего не нашлось" : "Фото и видео пока нет"}
           text={<>Пришлите фото или видео боту в Telegram{botName ? <> (<a className="font-bold text-primary" href={`https://t.me/${botName}`}>@{botName}</a>)</> : ""}. Альбом станет одной съёмкой, подпись — описанием.</>} />
       ) : page ? (
-        <PoolGrid initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([k, v]) => v && k !== "biz") as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />
+        // round 3: a new filter (Всё / Фото / Видео after a search) is a new list: the grid starts again from the server rows (it kept the old ones)
+        <PoolGrid key={JSON.stringify(sp)} initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([k, v]) => v && k !== "biz") as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />
       ) : null}
     </div>
   );

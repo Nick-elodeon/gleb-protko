@@ -252,9 +252,12 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
         await db().update(schema.contentIdeas).set({ postId: null }).where(eq(schema.contentIdeas.id, id));
       }
       let postId: string;
-      if (input.format === "carousel") {
+      // owner 13.12 «возвращай редактор»: a single «Пост» is built like a carousel of ONE slide, so it opens in the same editor
+      // (plaques, design, «Фото из материалов»); a one-slide post is published as a single photo (adapters.ts)
+      if (input.format === "carousel" || input.format === "post") {
         const { createCarouselPost, queueGenerate } = await import("@/lib/content/carousel/pipeline");
-        const post = await createCarouselPost({ business, request, language, assetIds: photos, plan: input.plan ?? null, ideaId: id, origin: "plan", userId: by, scheduledAt });
+        const plan = input.format === "post" ? { slides: 1, photoBySlide: input.plan?.photoBySlide?.slice(0, 1) ?? [], language: input.plan?.language ?? null, tone: input.plan?.tone ?? null, cta: input.plan?.cta ?? null } : input.plan ?? null;
+        const post = await createCarouselPost({ business, request, language, assetIds: photos, plan, ideaId: id, origin: "plan", userId: by, scheduledAt, ...(input.format === "post" ? { format: "4:5" as const } : {}) });
         postId = post.id;
         await linkIdeaToPost(id, postId, by);
         await queueGenerate(postId, { actorId: by });

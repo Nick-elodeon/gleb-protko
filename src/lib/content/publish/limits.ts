@@ -115,7 +115,7 @@ export function checkInstagram(spec: PublishSpec): LimitIssue[] {
   const out = [...mediaIssues("instagram", spec), ...maskIssues(spec)];
   if (spec.format === "feed") {
     if (spec.caption.trim().length > LIMITS.igCaption) out.push({ code: "ig_caption", message: `Подпись длиннее ${LIMITS.igCaption} знаков.` });
-    if (spec.postFormat === "carousel" && spec.media.length < LIMITS.igCarouselMin && spec.media.length > 0) out.push({ code: "ig_carousel_min", message: "В карусели нужно минимум 2 кадра." });
+    if (spec.postFormat === "carousel" && spec.media.length < LIMITS.igCarouselMin && spec.media.length > 1) out.push({ code: "ig_carousel_min", message: "В карусели нужно минимум 2 кадра." });
     if (spec.postFormat === "carousel" && spec.media.length > LIMITS.igCarouselMax) out.push({ code: "ig_carousel_max", message: "В карусели Instagram не больше 10 кадров." });
     if (spec.postFormat === "reel") {
       const v = spec.media[0];

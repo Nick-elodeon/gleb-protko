@@ -56,11 +56,11 @@ export function gateMaterial(m: GateMaterialLike, consents: readonly ConsentLike
     const guardian = consents.some((c) => c.scope === "photo_organic" && c.guardian && c.basis !== "verbal_logged" && validNow(c, now));
     if (!guardian) return block("minors_no_guardian");
   }
+  // owner 13.12: «это все наши материалы, все можно» — an own post never waits for the people mark or the shoot consent;
+  // ads keep the personal-consent rule below, and minors / health data / rights above still block everywhere
+  if (purpose === "organic") return { ok: true };
   if (m.peopleState === "unknown") return block("people_unknown");
   if (m.peopleState === "none") return { ok: true };
-  if (purpose === "organic") {
-    return consents.some((c) => c.scope === "photo_organic" && validNow(c, now)) ? { ok: true } : block("people_no_consent");
-  }
   // paid ads: a person's own written / online consent; a verbal mark never counts.
   const personal = consents.some((c) => c.scope === "photo_paid_ads" && c.contactId && (c.basis === "written_form" || c.basis === "online_checkbox") && validNow(c, now));
   if (!personal) return block("people_no_personal_consent");

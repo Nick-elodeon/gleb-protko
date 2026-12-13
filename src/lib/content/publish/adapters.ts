@@ -75,7 +75,8 @@ const instagram: PublishAdapter = {
         await unit(() => ig.createContainer(conn, { kind: kindOf(spec.media[i]), url: spec.media[i].url, story: true }));
       }
     } else if (remote.length === 0) {
-      if (spec.postFormat === "carousel") {
+      // a carousel of ONE slide (a single «Пост» built in the carousel editor) goes out as one photo: Instagram needs 2+ items for a carousel
+      if (spec.postFormat === "carousel" && spec.media.length > 1) {
         const children: string[] = [];
         for (const [i, m] of spec.media.slice(0, 10).entries()) {
           children.push(m.kind === "video"

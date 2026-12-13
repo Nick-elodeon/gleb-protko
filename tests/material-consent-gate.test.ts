@@ -35,12 +35,13 @@ describe("gate by purpose (pure)", () => {
   it("no people: both purposes pass; unknown people block; sensitive caption blocks", () => {
     expect(gate().ok).toBe(true);
     expect(gate({}, [], "paid_ads").ok).toBe(true);
-    expect(gate({ peopleState: "unknown" })).toMatchObject({ ok: false, code: "people_unknown" });
+    expect(gate({ peopleState: "unknown" }).ok).toBe(true); // owner 13.12: own posts never wait for the people mark
+    expect(gate({ peopleState: "unknown" }, [], "paid_ads")).toMatchObject({ ok: false, code: "people_unknown" });
     expect(gate({ sensitive: true })).toMatchObject({ ok: false, code: "sensitive" });
   });
   it("people: the quick mark covers organic only; ads need a personal written/online consent", () => {
     const quick = cons({});
-    expect(gate({ peopleState: "present" })).toMatchObject({ ok: false, code: "people_no_consent" });
+    expect(gate({ peopleState: "present" }).ok).toBe(true);
     expect(gate({ peopleState: "present" }, [quick]).ok).toBe(true);
     expect(gate({ peopleState: "present" }, [quick], "paid_ads")).toMatchObject({ ok: false, code: "people_no_personal_consent" });
     const personal = cons({ scope: "photo_paid_ads", basis: "online_checkbox", contactId: "c1" });
@@ -48,8 +49,8 @@ describe("gate by purpose (pure)", () => {
     expect(gate({ peopleState: "present" }, [cons({ scope: "photo_paid_ads", basis: "verbal_logged", contactId: "c1" })], "paid_ads").ok).toBe(false);
   });
   it("revoked or expired consents do not count", () => {
-    expect(gate({ peopleState: "present" }, [cons({ revokedAt: new Date() })]).ok).toBe(false);
-    expect(gate({ peopleState: "present" }, [cons({ validUntil: new Date(Date.now() - 1000) })]).ok).toBe(false);
+    expect(gate({ peopleState: "present" }, [cons({ scope: "photo_paid_ads", basis: "written_form", contactId: "c1", revokedAt: new Date() })], "paid_ads").ok).toBe(false);
+    expect(gate({ peopleState: "present" }, [cons({ scope: "photo_paid_ads", basis: "written_form", contactId: "c1", validUntil: new Date(Date.now() - 1000) })], "paid_ads").ok).toBe(false);
   });
   it("minors: ads and AI never; organic only with a guardian's written consent", () => {
     expect(gate({ minorsPossible: true }, [], "paid_ads")).toMatchObject({ ok: false, code: "minors_ads" });
@@ -65,13 +66,13 @@ describe("gate by purpose (pure)", () => {
 });
 
 describe("publication gate on approval", () => {
-  it("a post with an unchecked photo cannot be approved; after «без людей» it can", async () => {
+  it("an own post with an unchecked photo is approved (owner 13.12); a held photo is not", async () => {
     const posts = await import("@/lib/posts");
-    const m = await mkMaterial({ peopleState: "unknown" });
+    const m = await mkMaterial({ peopleState: "unknown", state: "hold" } as never);
     const post = await posts.createPost({ format: "post", language: "ru", brief: "t", assetIds: [m.assetId] } as never);
     await D().update(S().posts).set({ status: "ready", renderedAssetIds: [m.assetId] } as never).where(eq(S().posts.id, post.id)).catch(() => undefined);
     await expect(C.assertPostMaterialsAllowed(post.id)).rejects.toThrow(/Нельзя использовать материал/);
-    await D().update(S().materialItems).set({ peopleState: "none" }).where(eq(S().materialItems.id, m.id));
+    await D().update(S().materialItems).set({ state: "ready" } as never).where(eq(S().materialItems.id, m.id));
     await expect(C.assertPostMaterialsAllowed(post.id)).resolves.toBeUndefined();
   });
 });

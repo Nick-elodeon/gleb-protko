@@ -7,16 +7,16 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
-import { DateTimeField } from "@/components/ui/date-time-field";
 import { NotConnected } from "@/components/ui/not-connected";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { fmtWhen, tooSoon } from "@/components/content/post-when";
+import { fmtWhen } from "@/components/content/post-when";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
 import { postBuildPhase } from "@/lib/content/post-progress";
 import { SlidePhotoPicker } from "@/components/content/carousel/slide-photo-picker";
+import { EditorWhen } from "@/components/content/series/editor-when";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -40,6 +40,9 @@ export function PostEditor(props: {
   scheduledAt?: string | null; stuck?: boolean; aiReady?: boolean; canApprove?: boolean;
   /** where «Удалить пост» returns to: the page the post was opened from (library with its filters, calendar…) */
   backHref?: string;
+  /** Stage 2: the series this post is one of, and the sticker of a story (a Telegram reminder instead of the API). */
+  series?: { id: string; mode: "rule" | "dates"; freq: "weekly" | "daily" | "weekdays" | null; interval: number; byWeekday: number[]; time: string } | null;
+  storySticker?: { link?: string; note?: string } | null;
 }) {
   const { post } = props;
   const router = useRouter();
@@ -109,16 +112,19 @@ export function PostEditor(props: {
     return !!j;
   }
 
-  async function approve(w: string) {
-    if (post.status === "generating") { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return; }
+  /** true — the server took the approval. */
+  async function approve(w: string): Promise<boolean> {
+    if (post.status === "generating") { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; }
     if (dirtyFrames || dirtyText) {
-      if (!(await save())) return; // the text did not save: do not approve the old one
-      if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return; } // the picture is being redrawn
+      if (!(await save())) return false; // the text did not save: do not approve the old one
+      if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; } // the picture is being redrawn
     }
     // A post that is already planned: take it off the schedule first, then plan it again (new time or «now»).
-    if (planned && !(await call("unschedule", "POST", { action: "unschedule" }))) return;
+    if (planned && !(await call("unschedule", "POST", { action: "unschedule" }))) return false;
     const j = await call("approve", "POST", { action: "approve", when: w });
-    if (j) setMsg({ ok: true, text: j.future ? tl("content.editor.zaplanirovanoNa", { dateStyle: new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) }) : tl("content.editor.publikuyu") });
+    if (!j) return false;
+    setMsg({ ok: true, text: j.future ? tl("content.editor.zaplanirovanoNa", { dateStyle: new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) }) : tl("content.editor.publikuyu") });
+    return true;
   }
 
   async function redo() {
@@ -277,7 +283,7 @@ export function PostEditor(props: {
             {post.status === "generating" && !props.stuck && <p className="text-xs text-muted">{tl("content.editor.snachalaDozhdites")}</p>}
             {!images.length && !working && <p className="text-xs text-muted">{tl("content.editor.publikovatPokaNechegoU")}</p>}
             {needsMontage && canApprove && <p className="text-xs text-muted" data-testid="publish-after-montage">{tl("content.wp3.publishAfterMontage")}</p>}
-            {post.format === "story" && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
+            {post.format === "story" && !props.storySticker && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
             {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok-text" : "text-bad-text")}>{msg.text}</p>}
           </div>
         )}
@@ -417,10 +423,13 @@ export function PostEditor(props: {
         <Dialog open={schedOpen} onClose={() => setSchedOpen(false)} title={tl("content.cw.publishTitle")} description={tl("content.editor.schedDescr")}>
           <div className="space-y-3" data-testid="post-schedule">
             {planned && when && <p className="text-sm font-bold">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
-            <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full" />
-            {when && tooSoon(when) && <p className="text-xs text-muted">{tl("content.editor.vybertiteVremyaPozzhe")}</p>}
-            <button disabled={!when || tooSoon(when) || !images.length || !!busy || working || needsMontage} onClick={async () => { await approve(when!); setSchedOpen(false); }} className="btn-primary w-full" data-testid="post-schedule-at">{when && !tooSoon(when) ? tl("content.editor.planAt", { when: fmtWhen(when) }) : tl("content.editor.zaplanirovat")}</button>
-            <button disabled={!!busy || working || !images.length || needsMontage} onClick={async () => { await approve("slot"); setSchedOpen(false); }} className="btn-ghost w-full" data-testid="post-schedule-slot">{tl("content.editor.vBlizhayshiySlot")}</button>
+            {/* stage 2 «Когда выйдет» inside the one primary flow: Один раз · Несколько дат · Повторять (+ the sticker switch of a story) */}
+            <EditorWhen postId={post.id} story={post.format === "story"} scheduledAt={when} series={props.series ?? null} sticker={props.storySticker ?? null}
+              disabled={!images.length || !!busy || working || needsMontage}
+              prepare={async () => { if (dirtyFrames || dirtyText) { if (!(await save())) return false; if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; } } return true; }}
+              approveOnce={async (w) => { if (await approve(w)) setSchedOpen(false); }}
+              onMessage={(m) => { setMsg(m); if (m.ok) setSchedOpen(false); }} />
+            <button disabled={!!busy || working || !images.length || needsMontage} onClick={async () => { if (await approve("slot")) setSchedOpen(false); }} className="btn-ghost w-full" data-testid="post-schedule-slot">{tl("content.editor.vBlizhayshiySlot")}</button>
             {msg && !msg.ok && <p role="alert" className="text-sm font-semibold text-bad-text">{msg.text}</p>}
           </div>
         </Dialog>

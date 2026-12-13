@@ -116,6 +116,8 @@ export function DayTimeline({ ctx, day, entries, selectedKey, onSelect, onMoveAt
     setTimeout(() => { justDragged.current = false; }, 0);
     const minutes = slotFor(start.from, start.y, event.clientY);
     setLive(null);
+    // Alt / Option held: a copy at the new time, the original stays (stage 2)
+    if (event.altKey && ctx.copyAt) { if (judge(entry, day, minutes).ok) ctx.copyAt(entry, day, minutes); return; }
     if (minutes !== start.from && judge(entry, day, minutes).ok) onMoveAt?.(entry, day, minutes);
   };
   const cancelPointer = () => { press.current = null; setLive((current) => (current?.how === 'pointer' ? null : current)); };

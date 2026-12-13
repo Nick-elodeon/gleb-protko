@@ -5,7 +5,7 @@ import type { Translate } from './calendar-chip';
 export function subLine(t: Translate, entry: Pick<CalendarEntry, 'sub'>): string | null {
   if (!entry.sub) return null;
   if (entry.sub === 'unconfirmed') return t('cal.sub.unconfirmed');
-  return t(entry.sub === 'publishing' ? 'cal.sub.publishing' : 'cal.sub.partial');
+  return t(entry.sub === 'publishing' ? 'cal.sub.publishing' : entry.sub === 'manual' ? 'cal.sub.manual' : 'cal.sub.partial');
 }
 
 /** Why an entry is «not published», in one line with the next step; null when it is not or the server gave no reason. */

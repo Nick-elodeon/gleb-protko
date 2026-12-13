@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import type { PointerEventHandler, KeyboardEventHandler, MouseEventHandler, DragEventHandler, FocusEventHandler } from 'react';
-import { ArrowUpRight, AtSign, Check, CircleCheck, Circle, Clapperboard, Clock, FileText, Image as ImageIcon, Images, Lock, LoaderCircle, Pencil, RectangleVertical, TriangleAlert } from './cal-icons';
+import { ArrowUpRight, AtSign, Check, CircleCheck, Circle, Clapperboard, Clock, FileText, Image as ImageIcon, Images, Lock, LoaderCircle, Pencil, RectangleVertical, Repeat, TriangleAlert } from './cal-icons';
+import { seriesLabel } from '@/components/content/series/series-text';
 import { calText, titleLang, type CalKey, type CalVars } from '@/lib/content/cal/text';
 import type { CalendarEntry, CalendarFormat, CalendarNetwork } from '@/lib/content/cal/types';
 import type { EntryLanguage } from '@/lib/content/cal/text';
@@ -55,6 +56,13 @@ export function StatusDots({ entries, className }: { entries: readonly CalendarE
 /** A network that is switched off for this entry: the chip shows a lock and the preview says what to connect. */
 export const lockedNetwork = (entry: Pick<CalendarEntry, 'accounts'>): boolean => !!entry.accounts?.some((account) => account.state === 'failed' && /CONNECTION|REVOKED/.test(account.reason ?? ''));
 
+/** Stage 2: a post of a series carries ↻; its words («Серия: пн, ср 08:00») are the tooltip and part of the screen-reader name. */
+export function SeriesMark({ entry }: { entry: Pick<CalendarEntry, 'series'> }) {
+  if (!entry.series) return null;
+  const label = seriesLabel(entry.series);
+  return <span className="cal-series" title={label} data-testid="cal-series-mark"><Repeat aria-hidden="true" size={12} strokeWidth={2.2}/><span className="cal-sr">{label}</span></span>;
+}
+
 /** How far a carousel in the making is: a thin brand-coloured bar like the generation window's and the number (never a green bar). The label of the chip says the same in words. */
 function MakingBar({ percent }: { percent: number }) {
   return <span className="cal-gen" aria-hidden="true"><span className="cal-gen-bar"><span style={{ width: `${Math.max(3, percent)}%` }}/></span><span className="cal-gen-pct">{percent}%</span></span>;
@@ -80,7 +88,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
     ? t('cal.a11y.chip.time', { kind: t(kindKey(entry.kind)), title: entry.title, state, time, date })
     : t('cal.a11y.chip', { kind: t(kindKey(entry.kind)), title: entry.title, state, date });
   return <Link
-    href={href} prefetch={false} draggable={false} tabIndex={tabIndex} aria-label={label} aria-description={movable ? t('cal.kb.drag.aria', { title: entry.title }) : undefined} aria-keyshortcuts={movable ? 'Space' : undefined}
+    href={href} prefetch={false} draggable={false} tabIndex={tabIndex} aria-label={entry.series ? `${label}. ${seriesLabel(entry.series)}` : label} title={entry.series ? seriesLabel(entry.series) : undefined} aria-description={movable ? t('cal.kb.drag.aria', { title: entry.title }) : undefined} aria-keyshortcuts={movable ? 'Space' : undefined}
     className="cal-chip" data-variant={variant} data-status={entry.status} data-sub={entry.sub} data-making={percent !== undefined ? '' : undefined} data-cal-entry={entry.key} data-movable={movable ? '' : undefined}
     data-dragging={dragging ? '' : undefined} data-grabbed={grabbed ? '' : undefined} style={brandStyle(entry.brand)}
     onPointerEnter={onEnter ? (event) => { if (event.pointerType === 'mouse') onEnter(entry, event.currentTarget); } : undefined} onPointerLeave={onLeave}
@@ -90,6 +98,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
         <FormatIcon format={entry.format} size={12}/>
         {time ? <span className="cal-chip-time">{time}</span> : null}
         <span className="cal-chip-spacer"/>
+        <SeriesMark entry={entry}/>
         {entry.networks.length ? <span className="cal-nets" aria-hidden="true">{entry.networks.map((network) => <NetworkGlyph key={network} network={network}/>)}</span> : null}
         {lockedNetwork(entry) ? <Lock aria-hidden="true" size={12} className="cal-lock"/> : null}
         <StatusIcon entry={entry}/>
@@ -103,10 +112,12 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
         // eslint-disable-next-line @next/next/no-img-element -- our own small cover from /api/media (?w=160), nothing to optimise
         : <span className="cal-thumb" aria-hidden="true">{cover ? <img src={cover} alt="" loading="lazy" decoding="async"/> : <FormatIcon format={entry.format} size={20}/>}</span>}
       <span className="cal-chip-main">
-        {time ? <span className="cal-chip-time">{time}</span> : null}
+        {/* stage 2: every card says its format, the cover too (owner: «каждая карточка — название и формат») */}
+        {time || cover ? <span className="cal-chip-time">{cover ? <FormatIcon format={entry.format} size={12}/> : null}{time ? <> {time}</> : null}</span> : null}
         <span className="cal-chip-title" lang={titleLang(entry.title)}>{entry.title}</span>
         {percent !== undefined ? <MakingBar percent={percent}/> : null}
       </span>
+      <SeriesMark entry={entry}/>
       {entry.networks.length ? <span className="cal-nets" aria-hidden="true">{entry.networks.map((network) => <NetworkGlyph key={network} network={network}/>)}</span> : null}
       {lockedNetwork(entry) ? <Lock aria-hidden="true" size={12} className="cal-lock"/> : null}
       <StatusIcon entry={entry}/>

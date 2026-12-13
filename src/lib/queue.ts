@@ -95,6 +95,8 @@ export const Q = {
   // SEO «по запросам и топам»: { siteId? } Search Console rows of the connected sites (hourly at :50 — only due sites run: 22 h since the last
   // sync or an unfinished 16-month backfill). Without GOOGLE_SERVICE_ACCOUNT_FILE / the flag nothing is called.
   gscSync: "gsc-sync",
+  // Stage 2 «Повторять»: daily 04:35 Riga — every live series makes its posts of the next 60 days (each approved through approvePost when the series is)
+  seriesExtend: "series-extend",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

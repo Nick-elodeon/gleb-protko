@@ -1,0 +1,55 @@
+"use client";
+/**
+ * «Когда выйдет» in the post page of a photo / story / Reels (stage 2): the picker and its one confirm button «Одобрить и запланировать (n)».
+ * «Один раз» goes the usual way (the editor's own approve); «Несколько дат» / «Повторять» make a series from this post.
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { t as tl } from "@/i18n";
+import { api, errorMessage } from "@/lib/api-client";
+import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, stickerOf, type WhenPlan } from "./when-picker";
+import { seriesLabel } from "./series-text";
+import type { CalendarSeries } from "@/lib/content/cal/types";
+
+export function EditorWhen({ postId, story, scheduledAt, series, sticker, disabled, prepare, approveOnce, onMessage }: {
+  postId: string; story: boolean; scheduledAt: string | null;
+  /** The series this post already belongs to: then only «Один раз» (this post alone) is offered. */
+  series: Omit<CalendarSeries, "date"> | null;
+  sticker: { link?: string; note?: string } | null;
+  disabled: boolean;
+  /** Save unsaved edits first; false = stop. */
+  prepare: () => Promise<boolean>;
+  approveOnce: (when: string) => Promise<void>;
+  onMessage: (m: { ok: boolean; text: string }) => void;
+}) {
+  const router = useRouter();
+  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker));
+  const [busy, setBusy] = useState(false);
+  const check = planCheck(plan);
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!(await prepare())) return;
+      const want = story ? stickerOf(plan.sticker) : null;
+      const spec = planSpec(plan);
+      if (spec) {
+        const r = await api<{ created: number }>(`/api/posts/${postId}/series`, { method: "POST", body: { action: "create", spec, approve: true, ...(story ? { storySticker: want } : {}) } });
+        onMessage({ ok: true, text: tl("series.done", { n: r.created }) });
+        router.refresh();
+        return;
+      }
+      if (story && JSON.stringify(want) !== JSON.stringify(sticker ?? null)) await api(`/api/posts/${postId}`, { method: "PATCH", body: { storySticker: want } });
+      await approveOnce(plan.when!);
+    } catch (e) {
+      onMessage({ ok: false, text: errorMessage(e) });
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="w-full space-y-3" data-testid="editor-when">
+      {series && <p className="text-sm" data-testid="in-series">{tl("series.inSeries", { label: seriesLabel(series) })}</p>}
+      <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!series} story={story} disabled={disabled || busy} />
+      <button type="button" className="btn-primary w-full sm:w-auto" disabled={disabled || busy || !check.n || !!check.problem} onClick={() => void go()} data-testid="editor-plan">{confirmLabel(check.n)}</button>
+    </div>
+  );
+}

@@ -41,11 +41,18 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
   const deliveryRows = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
   const undated = planOn ? await db().select({ n: sql<number>`count(*)::int` }).from(I).where(and(inArray(I.business, biz), inArray(I.status, ["new"]), sql`${I.plannedAt} is null`, sql`${I.source} <> 'threads'`)) : [{ n: 0 }];
 
+  // stage 2: the series of the posts on screen (↻ and «Серия: пн, ср 08:00») and the sticker stories that wait to be put out by hand
+  const seriesIds = [...new Set(postRows.map((p) => p.seriesId).filter((x): x is string => !!x))];
+  const seriesRows = seriesIds.length ? await db().select().from(schema.postSeries).where(inArray(schema.postSeries.id, seriesIds)) : [];
+  const seriesById = new Map(seriesRows.map((r) => [r.id, r]));
+  const waiting = await (await import("@/lib/content/series/sticker")).waitingManual(postRows.filter((p) => p.storySticker).map((p) => p.id));
   const posts: PostSource[] = postRows.map((p) => ({
     id: p.id, business: p.business, format: p.format as PostSource["format"], status: p.status, scheduledAt: p.scheduledAt, publishedAt: p.publishedAt, caption: p.caption, brief: p.brief,
     cover: p.coverAssetId, error: p.error, ideaId: p.ideaId,
     flag: reelNeedsMontage(p) ? "needs_montage" : p.format === "carousel" && p.status === "ready" && (p.quality as { pass?: boolean } | null)?.pass === false ? "needs_fix" : undefined,
     canApprove: can(s, "approval.decide", { type: "post", business: p.business, authorId: s.role === "owner" ? null : p.createdBy }),
+    ...(p.seriesId && seriesById.get(p.seriesId) && !seriesById.get(p.seriesId)!.deletedAt ? { series: (() => { const r = seriesById.get(p.seriesId!)!; return { id: r.id, mode: r.mode, freq: r.freq, interval: r.interval, byWeekday: r.byWeekday, time: r.time, date: p.seriesDate ?? "" }; })() } : {}),
+    ...(waiting.has(p.id) ? { manualWait: true } : {}),
   }));
   const ideas: IdeaSource[] = ideaRows.flatMap((i) => i.plannedAt ? [{
     id: i.id, business: i.business, source: i.source, format: i.format, status: i.status, plannedAt: i.plannedAt, title: i.title, hook: i.hook, postId: i.postId, details: i.details,

@@ -14,10 +14,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage, ApiError } from "@/lib/api-client";
-import { DateTimeField } from "@/components/ui/date-time-field";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
-import { fmtWhen, tooSoon } from "@/components/content/post-when";
+import { fmtWhen } from "@/components/content/post-when";
+import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
@@ -36,7 +36,7 @@ type Slide = ViewerSlide & { copy: { headline: string; body: string; kicker?: st
 type Version = { version: number; source: string; instruction: string | null; createdAt: string; headline: string; slides: number; outputAssetIds: string[] };
 type Detail = {
   manualTaskId: string | null; manualReason: string | null;
-  post: { id: string; business: "polar" | "homestory"; status: string; caption: string; hashtags: string[]; language: string; currentVersion: number; error: string | null; outputAssetIds: string[]; brief: string; scheduledAt: string | null; format: CanvasFormat; quality: { pass: boolean; blocks: Issue[]; warns: Issue[] } | null };
+  post: { id: string; business: "polar" | "homestory"; status: string; caption: string; hashtags: string[]; language: string; currentVersion: number; error: string | null; outputAssetIds: string[]; brief: string; scheduledAt: string | null; format: CanvasFormat; seriesId?: string | null; storySticker?: { link?: string; note?: string } | null; quality: { pass: boolean; blocks: Issue[]; warns: Issue[] } | null };
   composition: { slides: Slide[] } | null;
   urls: Record<string, string>; progress: GenProgress; ratings: { slide: number; sentiment: string; reasons: string[] }[];
   alts: string[]; notes: (string | null)[]; sources?: ("photo" | "ai" | "design")[];
@@ -602,8 +602,27 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
         onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
       <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt}
-        onPlan={async (when, channels, fmt) => {
+        seriesId={p.seriesId ?? null} sticker={p.storySticker ?? null}
+        onPlan={async (plan, channels, fmt) => {
+          // stage 2: «Несколько дат» / «Повторять» — this post is the first of a series, each date its own post, approved once here
+          const spec = planSpec(plan);
+          const sticker = fmt === "story" ? stickerOf(plan.sticker) : null;
+          if (spec) {
+            setBusy(true); setErr(null); setMsg(null);
+            try {
+              const r = await api<{ created: number; seriesId: string }>(`/api/posts/${postId}/series`, { method: "POST", body: { action: "create", spec, approve: true, channels, format: fmt, storySticker: sticker } });
+              const first = planCheck(plan).first?.toISOString() ?? null;
+              setMsg(t("series.done", { n: r.created })); await load(); router.refresh();
+              writeMoment(postId, p.currentVersion, { kind: "approved", when: first }); setMoment({ kind: "approved", when: first }); setPublishOpen(false);
+            } catch (e) { setErr(errorMessage(e)); }
+            setBusy(false);
+            return;
+          }
+          const when = plan.when!;
           if (planned && !(await postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")))) return;
+          if (JSON.stringify(sticker) !== JSON.stringify(p.storySticker ?? null)) {
+            try { await api(`/api/posts/${postId}`, { method: "PATCH", body: { storySticker: sticker } }); } catch (e) { setErr(errorMessage(e)); return; }
+          }
           if (await postCall("POST", { action: "approve", when, channels, format: fmt }, t("content.carouselPanel.zaplanirovano"))) {
             writeMoment(postId, p.currentVersion, { kind: "approved", when }); setMoment({ kind: "approved", when }); setPublishOpen(false);
           }
@@ -645,11 +664,14 @@ type Target = { network: "instagram" | "facebook" | "threads"; channel: string; 
  * package and why), feed or stories (a Stories 9:16 carousel: only stories), date and time. «Запланировать» approves the version and
  * queues one delivery per ticked account (panel: deliveries and «Решения»). Nothing goes out before the chosen time.
  */
-function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, onPlan }: {
+function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, seriesId, sticker, onPlan }: {
   open: boolean; onClose: () => void; postId: string; busy: boolean; blocked: boolean; planned: boolean; scheduledAt: string | null;
-  onPlan: (when: string, channels: string[], format: "feed" | "story") => Promise<void>;
+  seriesId: string | null; sticker: { link?: string; note?: string } | null;
+  onPlan: (plan: WhenPlan, channels: string[], format: "feed" | "story") => Promise<void>;
 }) {
-  const [when, setWhen] = useState<string | null>(scheduledAt);
+  // «Когда выйдет»: Один раз · Несколько дат · Повторять (stage 2); a post that already is one of a series is planned once
+  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker));
+  const check = planCheck(plan);
   const [format, setFormat] = useState<"feed" | "story">("feed");
   const [data, setData] = useState<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -695,9 +717,8 @@ function PublishDialog({ open, onClose, postId, busy, blocked, planned, schedule
             ))}
           </div>
         </div>
-        <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy} className="w-full" />
-        {when && tooSoon(when) && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
-        <button className="btn-primary w-full" disabled={busy || !when || tooSoon(when) || blocked || !picked.size} onClick={() => when && void onPlan(when, [...picked], format)} data-testid="cw-plan">{t("content.editor.zaplanirovat")}</button>
+        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} disabled={busy} />
+        <button className="btn-primary w-full" disabled={busy || !check.n || !!check.problem || blocked || !picked.size} onClick={() => void onPlan(plan, [...picked], format)} data-testid="cw-plan">{confirmLabel(check.n)}</button>
         <p className="text-xs text-muted">{t("content.cw.publishNote")}</p>
       </div>
     </Dialog>

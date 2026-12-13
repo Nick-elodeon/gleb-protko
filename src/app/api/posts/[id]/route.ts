@@ -16,6 +16,7 @@ import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { MetaAudioSchema } from "@/lib/content/publish/meta-audio";
 import { businessPhotoRows } from "@/lib/pool/business-photos";
+import { StickerSchema } from "@/lib/content/series/schema";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,8 @@ const Patch = z.object({
   music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
   /** Instagram sound for a Reel (Audio API, `content/publish/meta-audio.ts`); null removes it. Does not re-render the video. */
   metaAudio: MetaAudioSchema.nullable().optional(),
+  /** Stage 2: a story that needs an Instagram sticker — reminded in Telegram at its time instead of the API (null = an ordinary story). */
+  storySticker: StickerSchema.nullable().optional(),
   videoOptions: z.object({
     removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional(),
     musicAssetId: z.string().uuid().nullish(),
@@ -55,14 +58,15 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
     const fresh = [...new Set(body.frames.map((f) => f.assetId).filter((x): x is string => !!x && !known.has(x)))];
     if (fresh.length) {
       const ok = new Set((await businessPhotoRows(post.business, 5000)).map((r) => r.a.id));
-      if (fresh.some((x) => !ok.has(x))) throw new HttpError(400, "Это фото не из материалов этого бизнеса.");
+      if (fresh.some((x) => !ok.has(x))) throw new HttpError(400, "Это фото не из «Фото и видео» этого бизнеса.");
     }
   }
   if (body.metaAudio && post.format !== "reel") throw new HttpError(400, "Музыку Instagram можно добавить только к Reels: к фото и каруселям её добавляют в самом приложении.");
-  if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
-  if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания», тогда можно менять картинки");
-  if (body.scheduledAt !== undefined && ["approved", "scheduled"].includes(post.status)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания и выберите новое время");
-  if (body.scheduledAt && new Date(body.scheduledAt).getTime() < Date.now() - 120_000) throw new HttpError(400, "Это время уже прошло. Выберите время позже");
+  if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже выходит или вышел — менять его нельзя.");
+  if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания» — тогда можно менять слайды и фото.");
+  if (body.storySticker !== undefined && ["approved", "scheduled"].includes(post.status) && JSON.stringify(body.storySticker) !== JSON.stringify(post.storySticker)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания — тогда можно включить или выключить стикер.");
+  if (body.scheduledAt !== undefined && ["approved", "scheduled"].includes(post.status)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания и выберите новое время.");
+  if (body.scheduledAt && new Date(body.scheduledAt).getTime() < Date.now() - 120_000) throw new HttpError(400, "Это время уже прошло. Выберите время позже.");
   // The form sends the options it knows: what it does not send (the AI cut, the music) stays as it was.
   let videoOptions = body.videoOptions ? { ...(post.videoOptions ?? {}), ...body.videoOptions } as NonNullable<typeof post.videoOptions> : undefined;
   if (body.metaAudio !== undefined && post.format === "reel") {
@@ -144,7 +148,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "approve": {
       // Publishing is a decision (rights of «Решения»), not an editing right: nobody approves their own request.
       const cur = await getPost(id);
-      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Публиковать может владелец или руководитель с правом утверждения.");
+      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Одобрить и запланировать пост может владелец или руководитель, которому можно одобрять посты.");
       const when = a.when === "now" || a.when === "slot" ? a.when : new Date(a.when);
       const r = await approvePost(id, when, actor, { channels: a.channels, format: a.format, userId: s.userId });
       return json({ ok: true, at: r.at, future: r.future, deliveries: r.deliveries });
@@ -152,7 +156,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "reschedule": {
       // moving a live post is the approver's right, like approving it
       const cur = await getPost(id);
-      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Переносить опубликованное в расписании может владелец или руководитель с правом утверждения.");
+      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Перенести запланированный пост может владелец или руководитель, которому можно одобрять посты.");
       const r = await reschedulePost(id, new Date(a.when), actor);
       return json({ ok: true, at: r.at, deliveries: r.deliveries });
     }
@@ -162,20 +166,20 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "reject": {
       const cur = await getPost(id);
-      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права отклонять публикации.");
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "У вас нет права отклонять посты.");
       await rejectPost(id, actor);
       return json({ ok: true });
     }
     case "unschedule": {
       const cur = await getPost(id);
       assertBiz(s, cur.business);
-      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права снимать публикации с расписания.");
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "У вас нет права снимать посты с расписания.");
       await unschedulePost(id, actor);
       return json({ ok: true, status: "ready" });
     }
     case "montage": {
       const cur = await getPost(id);
-      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права на монтаж.");
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "У вас нет права на монтаж.");
       const m = await ensureProjectForPost(id, s.userId);
       // SA MG7: a plan Reels idea opens the montage with the genre of its hook type already chosen (?genre=, one tap to confirm)
       const genre = cur.ideaId ? await ideaGenre(cur.ideaId).catch(() => null) : null;
@@ -183,7 +187,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "regenerate": {
       const cur = await getPost(id);
-      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост уже в расписании или вышел. Сначала снимите его с расписания.");
       // Reels: the AI redo changes only the texts and the cover. Captions, cuts, length and music are the montage: open it instead.
       // owner 13.12: «переведи подпись на латышский» is about the post TEXT, not the montage: the caption is rewritten in that language
       const aboutCaption = /подпис|описани|текст поста|caption of the post|apraksts|paraksts/iu.test(a.instruction) && !/титр|субтитр|монтаж|плашк|кадр|музык|звук|склейк|обреж|обрез|вырез/iu.test(a.instruction);
@@ -209,7 +213,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "render": {
       const cur = await getPost(id);
-      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост уже в расписании или вышел. Сначала снимите его с расписания.");
       await stopQueued(cur.status, "пост пересобирается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.renderPost, { postId: id });
@@ -217,7 +221,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "pick_cover": {
       const cur = await getPost(id);
-      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост уже в расписании или вышел. Сначала снимите его с расписания.");
       if (!(cur.videoOptions?.coverOptions ?? []).some((o) => o.assetId === a.assetId)) throw new HttpError(400, "Такого варианта обложки у поста нет.");
       await db().update(schema.posts).set({ coverAssetId: a.assetId, updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await logEvent(id, "edited", "Выбрана другая обложка", actor);
@@ -225,7 +229,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "to_draft": {
       const cur = await getPost(id);
-      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост уже в расписании или вышел. Сначала снимите его с расписания.");
       await stopQueued(cur.status, "пост возвращён в черновик");
       await db().update(schema.posts).set({ status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await logEvent(id, "edited", "Генерация остановлена, правка вручную", actor);
@@ -233,12 +237,12 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "mark_published": {
       const cur = await getPost(id);
-      if (cur.status === "published") throw new HttpError(409, "Пост уже отмечен как опубликованный");
-      if (cur.status === "publishing") throw new HttpError(409, "Пост сейчас публикуется автоматически: дождитесь результата");
-      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права отмечать публикации.");
+      if (cur.status === "published") throw new HttpError(409, "Пост уже отмечен как вышедший.");
+      if (cur.status === "publishing") throw new HttpError(409, "Пост сейчас выходит сам — дождитесь результата.");
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "У вас нет права отмечать посты вышедшими.");
       const ds = await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id));
-      if (ds.some((d) => d.status === "unknown")) throw new HttpError(409, "Итог автоматической публикации неизвестен: сначала сверьте её (владелец).");
-      if (ds.some((d) => d.status === "queued" && !d.channel.startsWith("manual"))) throw new HttpError(409, "Автоматическая публикация ещё в очереди: отмените её или дождитесь.");
+      if (ds.some((d) => d.status === "unknown")) throw new HttpError(409, "Непонятно, вышел ли пост сам. Сначала владелец должен это проверить в Instagram.");
+      if (ds.some((d) => d.status === "queued" && !d.channel.startsWith("manual"))) throw new HttpError(409, "Пост ещё ждёт автоматической выкладки: снимите его с расписания или дождитесь.");
       const manual = ds.filter((d) => d.status === "queued" && d.channel.startsWith("manual"));
       if (manual.length) {
         for (const d of manual) await markManualPublished(d.id, { permalink: a.url || null }, { userId: s.userId, name: actor });
@@ -264,7 +268,8 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   const { id } = await params;
   const post = await getPost(id);
   assertBiz(s, post.business);
-  if (["publishing", "published", "scheduled"].includes(post.status)) throw new HttpError(409, "Сначала отмени публикацию");
+  if (post.status === "scheduled") throw new HttpError(409, "Пост в расписании. Сначала снимите его с расписания, потом удалите.");
+  if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже выходит или вышел — удалить его нельзя.");
   if (post.status === "approved") { await cancelQueued(id, "пост удалён"); await cancelPublishJobs(id); }
   // the idea behind the post goes back to the plan, so the daily job can draft it again
   await db().update(schema.contentIdeas).set({ postId: null, status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.postId, id));

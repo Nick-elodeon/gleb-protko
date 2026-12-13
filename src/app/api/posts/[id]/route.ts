@@ -185,7 +185,11 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
       // Reels: the AI redo changes only the texts and the cover. Captions, cuts, length and music are the montage: open it instead.
-      if (cur.format === "reel" && VIDEO_CHANGE_RE.test(a.instruction)) {
+      // owner 13.12: «переведи подпись на латышский» is about the post TEXT, not the montage: the caption is rewritten in that language
+      const aboutCaption = /подпис|описани|текст поста|caption of the post|apraksts|paraksts/iu.test(a.instruction) && !/титр|субтитр|монтаж|плашк|кадр|музык|звук|склейк|обреж|обрез|вырез/iu.test(a.instruction);
+      const askedLang = /латыш|latv|\blv\b/iu.test(a.instruction) ? "lv" : /русск|\bru\b/iu.test(a.instruction) ? "ru" : /англ|engl|\ben\b/iu.test(a.instruction) ? "en" : null;
+      if (aboutCaption && askedLang && askedLang !== cur.language) await db().update(schema.posts).set({ language: askedLang, updatedAt: new Date() }).where(eq(schema.posts.id, id));
+      if (cur.format === "reel" && !aboutCaption && VIDEO_CHANGE_RE.test(a.instruction)) {
         const m = await ensureProjectForPost(id, s.userId);
         // «титры на латышском»: the captions of the montage are translated into a new version right away, the montage is untouched
         const lang = /латыш|latv|lv\b/iu.test(a.instruction) ? "lv" : /русск|\bru\b/iu.test(a.instruction) ? "ru" : /англ|engl|\ben\b/iu.test(a.instruction) ? "en" : null;

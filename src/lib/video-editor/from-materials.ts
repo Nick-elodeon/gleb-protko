@@ -53,8 +53,9 @@ import { saveSpeech, storedCloudSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 import { roughSignals } from "./intent";
 import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
-import { clipTable, CLIP_TABLE_RULE, hearingLine, judgeSpeech, listenPlan, LISTEN, rememberHearing, resolveRoles, speakersRule, speakingSegments, unheard, type ClipRole, type Hearing, type HearReason } from "./listen";
+import { clipTable, CLIP_TABLE_RULE, hearingLine, judgeSpeech, knownHearing, listenPlan, LISTEN, rememberHearing, resolveRoles, speakersRule, speakingSegments, unheard, type ClipRole, type Hearing, type HearReason } from "./listen";
 import { cachedSpeech } from "./speech-cache";
+import { densestStretch, majorityLanguage, settleShortPlan, shortTarget, type ShortOutcome } from "./short-plan";
 
 export const FROM_MATERIALS = {
   /** a main video + up to 9 b-roll (owner 09.12: «основное + 7–8 подсъёмов») */
@@ -245,6 +246,11 @@ export type DeviceWord = { text: string; start: number; end: number };
 export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean; speechConsent?: boolean;
   /** the language people speak in the clips («Язык речи»): whisper skips its own detection pass (a second model load per clip) */
   speechLanguage?: Lang;
+  /**
+   * true: «Язык видео» is the brand default the person never touched (live 13.12: Russian speech forced to LV → a poor transcript → 12 s
+   * chosen → a failed build). The language the clips are heard in wins: the screen's listening, else the talking clips of this build.
+   */
+  speechLanguageAuto?: boolean;
   /** words recognised on the person's computer (Whisper in the browser, as in Social Assist): per material id; the server then skips its own slow recognition */
   deviceWords?: Record<string, DeviceWord[]>;
   /**
@@ -424,7 +430,9 @@ type Clip = { m: MaterialItem; name: string;
   /** the engine its words came from (the captions' engine, said in the journal) */
   wordsEngine?: string;
   /** recognised in this build with the brand's full engine plan (the captions engine was tried already) */
-  triedFull?: boolean };
+  triedFull?: boolean;
+  /** recognised without a forced language («Язык видео» untouched, nothing heard before): whisper only — the cloud captions pass still runs */
+  triedAuto?: boolean };
 
 const PICK_SCHEMA = {
   type: "object", additionalProperties: false, required: ["title", "summary", "genre", "segments", "broll"],
@@ -930,8 +938,14 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const lostNotes = orig.lost;
   if (lostNotes.length) { picked = orig.keep; log(`left out (file lost on the server): ${lostNotes.length}`); }
   // which clips are listened to (owner 13.12): stored / cached / device words cost nothing; new sound up to LISTEN.maxAudioSec per build
-  const speechLang = input.speechLanguage ?? null;
   const rowsNow = picked as PickedRow[];
+  // «Язык видео» left at the brand default: the language the screen's listening heard (no forced language there) wins; nothing heard yet →
+  // recognised without a forced language and decided from the talking clips below. The person's own pick is never overridden.
+  const autoLang = input.speechLanguageAuto === true;
+  const screenLang = autoLang ? majorityLanguage(rowsNow.map((r) => { const h = knownHearing(r.a.id, null); return h?.speaking ? { language: h.language, words: h.words } : { language: null, words: 0 }; })) : null;
+  let heardLang: Lang | undefined = autoLang ? screenLang ?? undefined : input.speechLanguage;
+  if (autoLang) log(screenLang ? `speech language: ${screenLang} — heard on the screen («Язык видео» untouched, brand default ${input.speechLanguage ?? "—"})` : `speech language: not known yet («Язык видео» untouched, brand default ${input.speechLanguage ?? "—"}) — recognised without a forced language`);
+  const speechLang = heardLang ?? null;
   const forced = rowsNow.map((r) => (multi ? input.roles?.[r.m.id] : undefined));
   const storedOf = multi ? await storedSpeech(rowsNow.slice(1).map((r) => r.a.id), speechLang).catch(() => new Map<string, { words: LocalWord[]; language: string }>()) : new Map<string, { words: LocalWord[]; language: string }>();
   // cloud words kept from an earlier build (asset_speech_cloud): the captions engine's words, preferred over whisper's
@@ -982,7 +996,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     };
     const recogniseDraft = async (pcm16: Float32Array) => {
       const { recogniseMainOnServer } = await import("./main-speech");
-      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l), signal: ctl.signal })).words;
+      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: heardLang, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l), signal: ctl.signal })).words;
     };
     /** «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none */
     const mainSpeech = async (mc: Clip) => {
@@ -992,7 +1006,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const audible = !!mc.pcm && speechLevel(mc.pcm).p95Db > SILENT_DB;
       if (!mc.words.length && mc.pcm && (mc.spans.length || audible)) {
         const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`), onProgress: onSpeechProgress, signal: ctl.signal });
+        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: heardLang, userId: s.userId, log: (l) => log(`main speech: ${l}`), onProgress: onSpeechProgress, signal: ctl.signal });
+        if (!heardLang) mc.triedAuto = true;
         mc.words = r.words;
         speechFailed = r.failed;
         mc.heardFailed = !!r.failed;
@@ -1016,7 +1031,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const t0 = Date.now();
       try {
         const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: c.pcm, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} speech: ${l}`), signal: ctl.signal });
+        const r = await recogniseMainOnServer({ pcm: c.pcm, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: heardLang, userId: s.userId, log: (l) => log(`clip ${k + 1} speech: ${l}`), signal: ctl.signal });
+        if (!heardLang) c.triedAuto = true;
         c.words = r.words;
         c.heardFailed = !!r.failed;
         c.wordsEngine = r.engine;
@@ -1127,7 +1143,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         eachLimit(others, LISTEN.parallel, async ({ c, k }) => { await otherSpeech(c, k); heard(); }),
       ]);
       if (speechMissed && !others.some(({ c }) => c.words.length)) onStage("speech", "речь не распозналась");
-    } else if (main === null) await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`), (l) => log(`speech: ${l}`));
+    } else if (main === null) await recogniseClips(clips, heardLang, (n, of) => onStage("speech", `на сервере ${n}/${of}`), (l) => log(`speech: ${l}`));
     // the roles (owner 13.12): what was heard decides, the person's tap wins; «не резать» / no main video: as before
     let roles: ClipRole[] = clips.map((_, k) => (main === null || k === main ? "speaking" : "broll"));
     const hearings: Array<Hearing | null> = clips.map(() => null);
@@ -1147,6 +1163,13 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       log(`roles: speaking ${roles.flatMap((r, k) => (r === "speaking" ? [`c${k + 1}`] : [])).join(", ")}; b-roll ${roles.flatMap((r, k) => (r === "broll" ? [`c${k + 1}`] : [])).join(", ") || "none"}`);
     }
     const speakers = new Set(roles.flatMap((r, k) => (r === "speaking" ? [k] : [])));
+    // «Язык видео» untouched and not heard before: the majority language of the talking clips (their hearings, else their words) is the
+    // speech language from here on (the cloud captions, the text fix, the draft's words)
+    if (autoLang && !heardLang) {
+      const det = majorityLanguage([...speakers].map((k) => hearings[k] ? { language: hearings[k]!.language, words: hearings[k]!.words } : { language: detectLanguage(clips[k].words.map((w) => w.raw ?? w.text)), words: clips[k].words.length }));
+      if (det) { heardLang = det; log(`speech language: ${det} — detected in the talking clips («Язык видео» untouched, brand default ${input.speechLanguage ?? "—"})`); }
+      else { heardLang = input.speechLanguage; log(`speech language: not detected — the brand default ${input.speechLanguage ?? "auto"} stays`); }
+    }
     // «не резать» with several talking clips: all of them whole, one after another — up to the same 10 min as one whole video
     if (keepWhole && speakers.size > 1) {
       const sum = [...speakers].reduce((n, k) => n + clips[k].probe.duration, 0);
@@ -1156,10 +1179,10 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // owner 13.12: the captions of EVERY talking piece come from the best engine, as the main clip's — a talking clip whose words are
     // whisper's (stored at upload, from this device) is recognised by the cloud engine now (where the brand's flags allow it), in parallel,
     // within what is left of the build's sound limit; no cloud engine / over the limit / a cloud failure → the whisper words stay (said)
-    if (plan) {
+    if (plan || autoLang) {
       const whisperWords = (c: Clip) => !c.wordsEngine || /whisper/iu.test(c.wordsEngine);
-      const up = [...speakers].filter((k) => { const c = clips[k]; return c.words.length > 0 && !!c.pcm && !c.triedFull && whisperWords(c); });
-      let room = Math.max(0, LISTEN.maxAudioSec - plan.seconds);
+      const up = [...speakers].filter((k) => { const c = clips[k]; return c.words.length > 0 && !!c.pcm && (!c.triedFull || (!!c.triedAuto && !!heardLang)) && whisperWords(c); });
+      let room = Math.max(0, LISTEN.maxAudioSec - (plan?.seconds ?? 0));
       const go = up.filter((k) => { const d = clips[k].probe.duration; if (d > room) { log(`clip ${k + 1} captions: cloud skipped — over ${LISTEN.maxAudioSec / 60} min of new sound in this build; whisper words stay`); return false; } room -= d; return true; });
       let upN = 0;
       if (go.length) onStage("speech", t("montage.build.captionsNote", { n: 1, of: go.length }), 0);
@@ -1168,7 +1191,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         const t0 = Date.now();
         try {
           const { recogniseMainOnServer } = await import("./main-speech");
-          const r = await recogniseMainOnServer({ pcm: c.pcm!, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`clip ${k + 1} captions: ${l}`), signal: ctl.signal, mode: "cloudOnly" });
+          const r = await recogniseMainOnServer({ pcm: c.pcm!, assetId: c.assetId, materialId: c.m.id }, { business: input.business, language: heardLang, userId: s.userId, log: (l) => log(`clip ${k + 1} captions: ${l}`), signal: ctl.signal, mode: "cloudOnly" });
           if (r.noCloud) log(`clip ${k + 1} captions: no cloud engine for this brand / language — whisper words stay`);
           else if (r.words.length) { c.words = r.words; c.wordsEngine = r.engine ?? "cloud"; log(`clip ${k + 1} captions: ${r.words.length} words via ${r.via} ${r.engine ?? ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`); }
           else log(`clip ${k + 1} captions: the cloud gave nothing${r.failed ? ` (${r.failed})` : ""} — whisper words stay`);
@@ -1186,7 +1209,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const fixT0 = Date.now();
     if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
     await eachLimit(heardClips, 3, async (c) => {
-      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage, { soft: captionsOnly });
+      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request, heardLang, { soft: captionsOnly });
       onStage("speech", `проверяю текст ${++fixedN}/${heardClips.length}`);
     });
     if (heardClips.length) log(`text fix: ${((Date.now() - fixT0) / 1000).toFixed(1)} s`);
@@ -1203,6 +1226,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
     let picks: { title: string; summary: string; genre?: string; segments: ClipSeg[]; broll?: BrollSeg[] };
     let framesSent = 0;
+    /** the ONE extra director call of a short plan (text only: the transcripts, the first answer, «add pieces up to ~N s») */
+    let reaskDirector: ((instruction: string) => Promise<typeof picks | null>) | null = null;
     if (captionsOnly) picks = { title: (picked[0]?.a.originalName ?? clips[0].name).replace(/\.[^.]+$/u, "") || "video", summary: "", segments: [], broll: [] };
     else try {
       onStage("choose");
@@ -1241,6 +1266,20 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       costCents += r.costCents;
       if (r.stopReason === "max_tokens") throw new HttpError(502, "Ответ ИИ оборвался. Запустите ещё раз.");
       try { picks = JSON.parse(r.text); } catch { throw new HttpError(502, "ИИ вернул ответ не по схеме. Запустите ещё раз."); }
+      const textOnly = content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text" && !b.text.startsWith("Кадры клипа"));
+      const first = r.text;
+      reaskDirector = async (instruction) => {
+        const r2 = await askJson({
+          agentKey: CLAUDE_MONTAGE_AGENT, tier: "main", feature: "montage", system: pickSystem(input.language),
+          messages: [{ role: "user", content: [...textOnly, { type: "text", text: `Кадры в этом запросе не показаны — выбирай по расшифровкам.\nТвой прошлый выбор:\n${first.slice(0, 8000)}\n\n${instruction}` }] }],
+          maxTokens: 16_000, timeoutMs: 180_000, untrusted: true, schema: PICK_SCHEMA as unknown as Record<string, unknown>,
+          entity: { type: "material", id: clips[0].m.id }, business: input.business, createdBy: s.userId, dataClasses: ["C1"],
+          logInput: { mode: "pick-more", clips: clips.length },
+        } as Parameters<typeof askJson>[0]);
+        costCents += r2.costCents;
+        if (r2.stopReason === "max_tokens") return null;
+        try { return JSON.parse(r2.text) as typeof picks; } catch { return null; }
+      };
     } catch (e) {
       if (e instanceof AiUnavailable) throw new HttpError(503, e.message || "ИИ сейчас недоступен (ключ, бюджет или пауза).");
       throw e;
@@ -1249,23 +1288,40 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     }
     log(captionsOnly ? "director: not asked («Только титры»)" : `director: ${((Date.now() - chooseT0) / 1000).toFixed(1)} s`);
     log(`director: ${picks.segments?.length ?? 0} segment(s) [${(picks.segments ?? []).map((x) => `c${x.clip + 1} ${x.start}–${x.end}`).join(", ").slice(0, 160)}], ${picks.broll?.length ?? 0} b-roll [${(picks.broll ?? []).map((x) => `c${x.clip + 1}@${x.at}`).join(", ").slice(0, 120)}], genre ${picks.genre ?? "—"}`);
-    // b-roll pieces the director put among the cut (a main video's cut takes only its own pieces): they become b-roll, never vanish
-    const stray = main !== null && !keepWhole ? strayBroll(picks.segments ?? [], speakers) : [];
-    if (stray.length) log(`director put ${stray.length} b-roll piece(s) into the cut: used as b-roll`);
-    const withStray = stray.length ? { ...picks, broll: [...(picks.broll ?? []), ...stray] } : picks;
     // pieces start and end on phrase edges; with words the phrases are word-exact (never inside a word), without them by loudness
     // with a main video every piece of the cut is from it (the b-roll only lies over it as layers)
     // «не резать»: the main video whole — no pieces, no pauses cut; b-roll only from the other videos
     // every b-roll the cleaning leaves out is said in the journal (10.12: «b-roll after cleaning 2» — the c5 one vanished without a word)
     const dropLog = (b: { clip: number; at: number }, why: string) => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} left out: ${why}`);
-    const cut = keepWhole ? wholeCut(speakers.size ? [...speakers] : main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
-      : assembleCut(main !== null ? { ...withStray, segments: speakingSegments(withStray.segments ?? [], speakers) } : withStray, clips.map((c, k) => ({ duration: c.probe.duration, words: speakers.has(k) ? c.words : [], spans: c.spans })), dropLog, undefined,
+    // b-roll pieces the director put among the cut (a main video's cut takes only its own pieces): they become b-roll, never vanish
+    const strayOf = (p: typeof picks) => (main !== null && !keepWhole ? strayBroll(p.segments ?? [], speakers) : []);
+    const cutClips = clips.map((c, k) => ({ duration: c.probe.duration, words: speakers.has(k) ? c.words : [], spans: c.spans }));
+    const cutOf = (p: typeof picks, onDrop?: typeof dropLog) => {
+      const st = strayOf(p);
+      const ws = st.length ? { ...p, broll: [...(p.broll ?? []), ...st] } : p;
+      return assembleCut(main !== null ? { ...ws, segments: speakingSegments(ws.segments ?? [], speakers) } : ws, cutClips, onDrop, undefined,
         { speaker: main !== null, brollGiven: main !== null && roles.includes("broll") });
+    };
+    // a short plan is never a failure the person sees (live 13.12: the build failed on a 12.56 s plan of a 4:19 talk): asked once more →
+    // ≥ 5 s accepted with a note → else the densest talking stretch (no AI). A short main video (a 12 s talk + b-roll) gives a short reel.
+    let shortOutcome: ShortOutcome = "ok";
+    if (!keepWhole) {
+      const talkSec = [...speakers].reduce((n, k) => n + clips[k].probe.duration, 0);
+      const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, talkSec * 0.5)) : FROM_MATERIALS.minOut;
+      const target = shortTarget(main !== null ? talkSec : clips.reduce((n, c) => n + c.probe.duration, 0), minOut);
+      const from = speakers.size ? speakers : new Set([main ?? 0]);
+      const settled = await settleShortPlan({
+        picks, cutOf: (p) => cutOf(p), minOut, target, log,
+        reask: async (instruction) => (reaskDirector ? reaskDirector(instruction) : null),
+        fallback: () => { const seg = densestStretch(cutClips, from, target); return seg ? { ...picks, segments: [seg], broll: [] } : null; },
+      });
+      picks = settled.picks;
+      shortOutcome = settled.outcome;
+    }
+    const stray = strayOf(picks);
+    if (stray.length) log(`director put ${stray.length} b-roll piece(s) into the cut: used as b-roll`);
+    const cut = keepWhole ? wholeCut(speakers.size ? [...speakers] : main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog) : cutOf(picks, dropLog);
     for (const n of cut.faceNotes) log(`b-roll: ${n}`);
-    // a short main video (a 12 s talk + b-roll) gives a short reel: not an error
-    const talkSec = [...speakers].reduce((n, k) => n + clips[k].probe.duration, 0);
-    const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, talkSec * 0.5)) : FROM_MATERIALS.minOut;
-    if (!keepWhole && cut.chosenSec < minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
     const { segments } = cut;
     log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll candidates ${cut.candidates.length} of ${(picks.broll?.length ?? 0) + stray.length}`);
     const tight = cut.seconds;
@@ -1329,7 +1385,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const draft = await draftSpeech(out, (pcm16) => recogniseDraft(pcm16));
       log(`draft speech (second try on the rendered draft): ${draft.length} words`);
       if (draft.length) {
-        outWords = await fixRecognition(draft, input.business, clips[main ?? 0].m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage);
+        outWords = await fixRecognition(draft, input.business, clips[main ?? 0].m.id, s.userId, (n) => { costCents += n; }, input.request, heardLang);
         speechMissed = false;
       }
     }
@@ -1391,7 +1447,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxWholeSeconds).toFixed(3);
     const kept = words.filter((w) => w.end <= duration);
     // the speech language from the words themselves; the captions are put into the asked language right away
-    const speechLanguage = detectLanguage(kept.map((w) => w.raw ?? w.text)) ?? input.language;
+    const speechLanguage = detectLanguage(kept.map((w) => w.raw ?? w.text)) ?? heardLang ?? input.language;
     // never a silent empty result: no words → the project says whether there was no voice or recognition failed (start screen + «Титры»)
     const speech = speechOutcome({ words: kept.length, hasAudio: [...speakers].some((k) => clips[k].probe.hasAudio), voiced: clips.some((c, k) => c.voiced && speakers.has(k)) });
     const savedInserts = inserts.filter((x) => x.end <= duration + 0.5);
@@ -1402,7 +1458,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       note: `Сборка: ${captionsOnly ? "только титры" : keepWhole ? (segments.length > 1 ? `целиком, ${segments.length} видео подряд` : "целиком, без нарезки") : `${segments.length} кусков`}, подсъёмов ${savedInserts.length}, слов ${kept.length}${speech === "ok" ? "" : speech === "no_speech" ? ", речи нет" : ", речь не распозналась"}`,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
       doc: {
-        speechLanguage, ...(input.speechLanguage ? { speechLanguageConfirmed: true } : {}), duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
+        speechLanguage, ...(input.speechLanguage && !autoLang ? { speechLanguageConfirmed: true } : {}), duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
         ...(savedInserts.length ? { inserts: savedInserts } : {}),
         ...(keepWhole ? { keepWhole: true } : {}), ...(speech !== "ok" ? { buildSpeech: speech } : {}), buildLog: journal.lines.slice(0, 80),
         sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
@@ -1420,6 +1476,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       : speech === "no_speech" ? " В ролике не нашлось речи — титры не из чего сделать." : "";
     captionNote += brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
     for (const n of lostNotes) captionNote += ` ${n}`;
+    if (shortOutcome === "short") captionNote += ` ${t("montage.build.shortNote", { sec: Math.round(tight) })}`;
+    else if (shortOutcome === "fallback") captionNote += ` ${t("montage.build.fallbackNote", { sec: Math.round(tight) })}`;
     // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
     let translated = false;

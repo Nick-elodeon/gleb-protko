@@ -500,3 +500,17 @@ describe("manual mode (no accounts)", () => {
     expect(igFx.calls).toBe(0);
   });
 });
+
+describe("owner 13.12: a soft-deleted post is never published", () => {
+  it("approved, then deleted (deleted_at): the job, the sweep and a direct run publish nothing", async () => {
+    const p = await mkPost();
+    await approve(p.id);
+    await dbm.db().update(dbm.schema.posts).set({ deletedAt: new Date() }).where(eq(dbm.schema.posts.id, p.id));
+    expect(await del.enqueueDue(new Date(Date.now() + 86_400_000))).toBe(0);
+    const [d] = await deliveries(p.id);
+    expect((await del.runDelivery(d.id)).status).not.toBe("published");
+    await posts.publishPost(p.id);
+    expect(igFx.calls).toBe(0);
+    expect((await post(p.id)).status).not.toBe("published");
+  });
+});

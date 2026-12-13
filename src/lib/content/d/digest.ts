@@ -15,6 +15,7 @@ import type { Business, Post } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import * as tgm from "@/lib/telegram";
 import { FORMAT_LABEL, logEvent, nextSlot, sendPreview } from "@/lib/posts";
+import { livePost } from "@/lib/content/live-posts";
 
 const BRAND: Record<Business, string> = { homestory: "HomeStory", polar: "Polar" };
 const WAITING = ["draft", "ready", "pending_approval"] as const;
@@ -70,16 +71,16 @@ export async function runEveningDigest(now = new Date()): Promise<DigestResult> 
   const res: DigestResult = { chats: chats.length, previews: 0, notReady: 0, moved: 0, empty: [] };
   if (!chats.length) return res;
   // missed posts first (they land in the coming slots and may join tomorrow)
-  const missed = await db().select().from(schema.posts).where(and(inArray(schema.posts.status, [...WAITING]), lt(schema.posts.scheduledAt, now)));
+  const missed = await db().select().from(schema.posts).where(and(inArray(schema.posts.status, [...WAITING]), livePost(), lt(schema.posts.scheduledAt, now)));
   for (const p of missed) if (await moveMissed(p, now)) res.moved++;
 
   const tomorrow = rigaDay(now, 1);
   const posts = await db().select().from(schema.posts)
-    .where(and(inArray(schema.posts.status, [...WAITING, "scheduled", "approved"]), gte(schema.posts.scheduledAt, tomorrow.start), lt(schema.posts.scheduledAt, tomorrow.end)))
+    .where(and(inArray(schema.posts.status, [...WAITING, "scheduled", "approved"]), livePost(), gte(schema.posts.scheduledAt, tomorrow.start), lt(schema.posts.scheduledAt, tomorrow.end)))
     .orderBy(asc(schema.posts.scheduledAt));
   const week = rigaDay(now, 7);
   const ahead = await db().select({ business: schema.posts.business }).from(schema.posts)
-    .where(and(inArray(schema.posts.status, [...WAITING, "scheduled", "approved"]), gte(schema.posts.scheduledAt, now), lt(schema.posts.scheduledAt, week.end)));
+    .where(and(inArray(schema.posts.status, [...WAITING, "scheduled", "approved"]), livePost(), gte(schema.posts.scheduledAt, now), lt(schema.posts.scheduledAt, week.end)));
   const ideasAhead = await db().select({ business: schema.contentIdeas.business }).from(schema.contentIdeas)
     .where(and(eq(schema.contentIdeas.status, "planned"), gte(schema.contentIdeas.plannedAt, now), lt(schema.contentIdeas.plannedAt, week.end)));
   for (const b of ["homestory", "polar"] as Business[]) {
@@ -118,10 +119,10 @@ export async function runSlotReminders(now = new Date()): Promise<{ reminded: nu
   const out = { reminded: 0, moved: 0 };
   const chats = await ownerChats();
   if (!chats.length) return out;
-  const missed = await db().select().from(schema.posts).where(and(inArray(schema.posts.status, [...WAITING]), lt(schema.posts.scheduledAt, now)));
+  const missed = await db().select().from(schema.posts).where(and(inArray(schema.posts.status, [...WAITING]), livePost(), lt(schema.posts.scheduledAt, now)));
   for (const p of missed) if (await moveMissed(p, now)) out.moved++;
   const soon = await db().select().from(schema.posts)
-    .where(and(inArray(schema.posts.status, ["ready", "pending_approval"]), gte(schema.posts.scheduledAt, now), lt(schema.posts.scheduledAt, new Date(now.getTime() + 3 * H))));
+    .where(and(inArray(schema.posts.status, ["ready", "pending_approval"]), livePost(), gte(schema.posts.scheduledAt, now), lt(schema.posts.scheduledAt, new Date(now.getTime() + 3 * H))));
   if (!soon.length) return out;
   const done = await db().select({ postId: schema.postEvents.postId }).from(schema.postEvents)
     .where(and(inArray(schema.postEvents.postId, soon.map((p) => p.id)), eq(schema.postEvents.type, "slot_reminder")));

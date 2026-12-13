@@ -508,5 +508,7 @@
   "montage.roles.makeMain": "сделать основным?",
   "montage.roles.understood": "Понял так: основа — {main}; картинка — {broll}{moments}",
   "montage.roles.understoodNone": "нет",
-  "montage.roles.understoodMoments": "; моменты: {moments}"
+  "montage.roles.understoodMoments": "; моменты: {moments}",
+  "montage.build.shortNote": "Ролик вышел коротким ({sec} с): в записи нашлось немного подходящих мест. Его можно дополнить в редакторе.",
+  "montage.build.fallbackNote": "Взят самый насыщенный речью отрывок ({sec} с). Поправьте куски в редакторе, если нужно другое место."
 }

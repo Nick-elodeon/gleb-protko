@@ -8,7 +8,13 @@ export type Item = {
   id: string; business: "polar" | "homestory"; format: Fmt; status: string; shown: string; brief: string; caption: string; language: string; preset: string | null;
   hasOutput: boolean; deletable: boolean; progress: number | null; at: string; updatedAt: string; tagIds: string[]; favorite: boolean; thumb: string | null;
   assetCount: number; ideaTitle: string | null; insights: { views: number; reach: number; saves: number; shares: number } | null;
+  archived: boolean;
+  /** Reels: poster frame, length, the montage project and the MP4 to download (owner 13.12). */
+  video: { poster: string; durationSec: number | null; projectId: string | null; download: string | null } | null;
 };
+
+/** «0:42» */
+export const clipLength = (sec: number | null | undefined) => (sec && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60) % 60).padStart(2, "0")}` : "");
 export type Tag = { id: string; business: "polar" | "homestory"; name: string; color: string | null; n: number };
 export type Best = { id: string; business: "polar" | "homestory"; format: Fmt; brief: string; caption: string; score: number | null; reason: string; thumbAssetId: string | null };
 export type Resp = { items: Item[]; total: number; counts: Record<string, number>; tags: Tag[] };
@@ -49,7 +55,7 @@ export function formatLabel(f: Fmt): string {
 }
 
 /** Адрес библиотеки с текущими фильтрами: его же карточка получает как `returnTo`, чтобы «Назад» вернул на те же фильтры. */
-export function libraryUrl(f: { q: string; status: string; format: string; fav: boolean; tag: string; sort: LibrarySort }): string {
+export function libraryUrl(f: { q: string; status: string; format: string; fav: boolean; tag: string; sort: LibrarySort; archived?: boolean }): string {
   const p = new URLSearchParams();
   if (f.q.trim()) p.set("q", f.q.trim());
   if (f.status) p.set("status", f.status);
@@ -57,6 +63,7 @@ export function libraryUrl(f: { q: string; status: string; format: string; fav: 
   if (f.fav) p.set("fav", "1");
   if (f.tag) p.set("tag", f.tag);
   if (f.sort !== "new") p.set("sort", f.sort);
+  if (f.archived) p.set("archived", "1");
   const s = p.toString();
   return `/content/library${s ? `?${s}` : ""}`;
 }

@@ -24,6 +24,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { realiseHref } from "@/lib/content/d/realise-pure";
 import { t } from "@/i18n";
+import { livePost } from "@/lib/content/live-posts";
 
 export const dynamic = "force-dynamic";
 /** Where a home composer request came from (posts.origin). */
@@ -123,7 +124,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const adBiz = session ? session.businesses.filter((b) => can(session, "content.write", { business: b, type: "post" })) : [];
   const adDrafts = flags["content.ad_drafts"] && session && adBiz.length ? await listAdDrafts(session, adBiz) : [];
   const adPosts = flags["content.ad_drafts"] && adBiz.length ? await db().select({ id: schema.posts.id, business: schema.posts.business, brief: schema.posts.brief, caption: schema.posts.caption })
-    .from(schema.posts).where(inArray(schema.posts.business, adBiz)).orderBy(desc(schema.posts.createdAt)).limit(20) : [];
+    .from(schema.posts).where(and(inArray(schema.posts.business, adBiz), livePost())).orderBy(desc(schema.posts.createdAt)).limit(20) : [];
   // the brand the link or the header chose; without one (header «Все») the studio takes the brand last picked there (P2-20)
   const linkBiz = prop?.business ?? again?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? null;
   return (

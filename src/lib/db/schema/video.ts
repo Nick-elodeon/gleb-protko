@@ -34,6 +34,8 @@ export const videoProjects = pgTable("video_projects", {
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
+  /** Library «Удалить» (0049, owner 13.12): soft delete with «Отменить»; the project leaves every list, its materials stay. */
+  deletedAt: ts("deleted_at"),
 }, (t) => [index("video_projects_business_idx").on(t.business, t.updatedAt), index("video_projects_post_idx").on(t.postId)]);
 export type VideoProject = typeof videoProjects.$inferSelect;
 

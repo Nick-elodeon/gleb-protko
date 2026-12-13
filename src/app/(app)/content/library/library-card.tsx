@@ -5,9 +5,10 @@ import clsx from "clsx";
 import { t } from "@/i18n";
 import { Icon } from "@/components/ui";
 import { StatusPill } from "@/components/ui/status-pill";
-import { canMakeAnother } from "@/lib/content/d/library-status";
+import { canMakeAnother, cardActions } from "@/lib/content/d/library-status";
+import { CardMenu, type MenuItem } from "./card-menu";
 import { withReturnTo } from "@/lib/ui/return-to";
-import { bizName, formatLabel, statusLabel, statusTone, titleOf, type Item, type Layout } from "./library-types";
+import { bizName, clipLength, formatLabel, statusLabel, statusTone, titleOf, type Item, type Layout } from "./library-types";
 
 const dm = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" });
 
@@ -57,26 +58,49 @@ function ExpandableBrief({ item }: { item: Item }) {
 
 export type CardProps = {
   item: Item; layout: Layout; selecting: boolean; picked: boolean; canWrite: boolean; busy: boolean; returnTo: string; tagNames: string[]; percent: number | null;
-  onPick: () => void; onFavorite: () => void; onDelete: () => void; onAnother: () => void;
+  onPick: () => void; onFavorite: () => void; onDelete: () => void; onAnother: () => void; onArchive: (on: boolean) => void;
 };
 
-export function LibraryCard({ item, layout, selecting, picked, canWrite, busy, returnTo, tagNames, percent, onPick, onFavorite, onDelete, onAnother }: CardProps) {
+/** The «⋯» items of a post card: what the card can do for this person (published → «В архив» only, never «Удалить»). */
+export function postMenu(item: Item, o: { canWrite: boolean; href: string; another: boolean; returnTo: string; onAnother: () => void; onArchive: (on: boolean) => void; onDelete: () => void }): MenuItem[] {
+  const editHref = item.format === "carousel" && item.hasOutput ? withReturnTo(`/content/posts/${item.id}/editor`, o.returnTo)
+    : item.video?.projectId ? withReturnTo(`/content/video/${item.video.projectId}`, o.returnTo) : null;
+  const download = item.video?.download ?? (item.format === "carousel" && item.hasOutput && o.canWrite ? `/api/content/carousel/${item.id}/export?kind=zip` : null);
+  const acts = cardActions({ canWrite: o.canWrite, deletable: item.deletable, archived: item.archived, canEdit: !!editHref, canDuplicate: o.another, canDownload: !!download });
+  return acts.map((a): MenuItem => {
+    switch (a) {
+      case "open": return { key: a, label: t("content.libMenu.open"), href: o.href };
+      case "edit": return { key: a, label: item.format === "reel" ? t("content.libMenu.openMontage") : t("content.libMenu.openEditor"), href: editHref! };
+      case "duplicate": return { key: a, label: t("content.libraryView.sdelatEschyoOdnuTakuyu"), onSelect: o.onAnother };
+      case "download": return { key: a, label: item.video?.download ? t("content.libMenu.download") : t("content.libMenu.downloadZip"), href: download!, download: true };
+      case "archive": return { key: a, label: t("content.libMenu.archive"), onSelect: () => o.onArchive(true) };
+      case "unarchive": return { key: a, label: t("content.libMenu.unarchive"), onSelect: () => o.onArchive(false) };
+      case "delete": return { key: a, label: t("content.libMenu.delete"), onSelect: o.onDelete, danger: true };
+    }
+  });
+}
+
+export function LibraryCard({ item, layout, selecting, picked, canWrite, busy, returnTo, tagNames, percent, onPick, onFavorite, onDelete, onAnother, onArchive }: CardProps) {
   const title = titleOf(item);
   const href = withReturnTo(`/content/posts/${item.id}`, returnTo);
   const generating = item.shown === "generating";
   const failedToCreate = item.shown === "creation_failed";
   const another = canMakeAnother({ format: item.format, status: item.status, shown: item.shown, brief: item.brief, hasOutput: item.hasOutput });
+  const menu = postMenu(item, { canWrite, href, another, returnTo, onAnother, onArchive, onDelete });
+  const len = clipLength(item.video?.durationSec);
   return (
     <article data-selected={picked} data-view={layout} data-testid="library-card"
-      className={clsx("card overflow-hidden", layout === "list" && "flex flex-row items-stretch", picked && "border-primary ring-2 ring-primary/20")}>
-      <div className={clsx("relative bg-stone-2", layout === "grid" ? "aspect-square" : "w-28 shrink-0 sm:w-36")}>
+      className={clsx("card relative", layout === "list" && "flex flex-row items-stretch", picked && "border-primary ring-2 ring-primary/20")}>
+      <div className={clsx("relative overflow-hidden bg-stone-2", layout === "grid" ? "aspect-square rounded-t-[inherit]" : "w-28 shrink-0 rounded-l-[inherit] sm:w-36")}>
         {generating && !item.thumb ? <div className="flex h-full items-center justify-center"><BuildProgress percent={percent ?? item.progress} compact /></div>
           : failedToCreate && !item.thumb ? <div className="flex h-full items-center justify-center px-2 text-center text-xs text-bad-text">{t("content.libraryView.karuselNeSozdalas")}</div>
-          : <Thumb src={item.thumb ? `/api/files/${item.thumb}` : null} format={item.format} />}
+          : <Thumb src={item.thumb ? `/api/files/${item.thumb}` : item.video?.poster ?? null} format={item.format} />}
         {selecting && canWrite && <label className="absolute left-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90"><input type="checkbox" className="h-5 w-5" checked={picked} disabled={busy} onChange={onPick} aria-label={`${t("content.libraryView.vybratPost")}: ${title}`} /></label>}
         <Link href={href} className="absolute inset-0" aria-label={`${t("content.libraryView.otkryt")}: ${title}`} tabIndex={selecting ? -1 : 0} onClick={(e) => { if (selecting) { e.preventDefault(); if (canWrite) onPick(); } }} />
-        {item.assetCount > 1 && <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-ink/70 px-2 py-0.5 text-micro font-semibold text-white">{t("content.libraryView.slaydov", { n: item.assetCount })}</span>}
+        {len && <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-ink/70 px-2 py-0.5 text-micro font-semibold tabular-nums text-white" aria-label={t("content.libMenu.duration", { len })} data-testid="video-duration">▶ {len}</span>}
+        {item.format !== "reel" && item.assetCount > 1 && <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-ink/70 px-2 py-0.5 text-micro font-semibold text-white">{t("content.libraryView.slaydov", { n: item.assetCount })}</span>}
       </div>
+      {!selecting && <div className="absolute right-2 top-2 z-10"><CardMenu items={menu} title={title} disabled={busy} /></div>}
       <div className="min-w-0 flex-1 space-y-1 p-2.5 text-sm">
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><span translate="no">{bizName(item.business)}</span><span>·</span><span>{formatLabel(item.format)}</span><span className="ml-auto">{dm.format(new Date(item.at))}</span></span>
         <Link href={href} className="line-clamp-2 block font-semibold leading-snug hover:underline" translate="no" tabIndex={selecting ? -1 : 0} onClick={(e) => { if (selecting) { e.preventDefault(); if (canWrite) onPick(); } }}>{title}</Link>
@@ -91,7 +115,6 @@ export function LibraryCard({ item, layout, selecting, picked, canWrite, busy, r
           <span className="ml-auto flex items-center gap-1">
             <button type="button" className={clsx("flex h-8 w-8 items-center justify-center rounded-full text-lg", item.favorite ? "text-warn-text" : "text-muted hover:text-ink")} disabled={busy} aria-pressed={item.favorite}
               aria-label={`${item.favorite ? t("content.libraryView.ubratIzIzbrannogo") : t("content.libraryView.dobavitVIzbrannoe")}: ${title}`} title={item.favorite ? t("content.libraryView.ubratIzIzbrannogo") : t("content.libraryView.dobavitVIzbrannoe")} onClick={onFavorite}>{item.favorite ? "★" : "☆"}</button>
-            {canWrite && item.deletable && <button type="button" className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:text-bad-text" disabled={busy} aria-label={`${t("content.libraryView.udalit")}: ${title}`} title={t("content.libraryView.udalit")} onClick={onDelete}><Icon name="trash" className="h-4 w-4" /></button>}
           </span>
         </div>
       </div>

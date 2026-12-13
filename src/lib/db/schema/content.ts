@@ -62,6 +62,10 @@ export const posts = pgTable("posts", {
   approvedBy: uuid("approved_by"),
   /** Home composer request id (0041): one person + one business + one request = at most one carousel (race-safe, ON CONFLICT). */
   launchKey: text("launch_key"),
+  /** Library «В архив» (0049, owner 13.12): hidden from the Library list, kept everywhere else; null = in the Library. */
+  archivedAt: ts("archived_at"),
+  /** Library «Удалить» (0049): soft delete with «Отменить»; hidden from the Library. Only never-published drafts get it. */
+  deletedAt: ts("deleted_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [

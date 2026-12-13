@@ -26,6 +26,7 @@ import { emit, withTx, userActor } from "./mutate";
 import { UserError } from "./crm/errors";
 import { languageLeak } from "./content/language-guard";
 import { isMachineReel, reelNeedsMontage, needsMontageText } from "./content/reel-state";
+import { livePost } from "@/lib/content/live-posts";
 
 // ------------------------------------------------------------------ brand
 
@@ -414,7 +415,7 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
   const pool = slots.length ? slots : brand.postingSlots;
   const taken = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
     // a planned time of a draft/ready/pending post is a held slot too (the owner chose it; approving «в слот» must not stack on it)
-    .where(and(inArray(schema.posts.status, ["scheduled", "approved", "draft", "ready", "pending_approval"]), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
+    .where(and(inArray(schema.posts.status, ["scheduled", "approved", "draft", "ready", "pending_approval"]), livePost(), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
   const takenSet = new Set(taken.map((t) => t.at?.toISOString()));
   // Правила Глеба («не в субботу», тихие часы) действуют и на «Да» → «в слот»: запрещённое время пропускаем.
   const rules = await (await import("@/lib/ai/loop/lessons")).constraintsFor(business, "content.slot").catch(() => []);
@@ -633,6 +634,6 @@ export async function upcoming(days = 14) {
   const now = new Date();
   const until = new Date(now.getTime() + days * 86_400_000);
   return db().select().from(schema.posts)
-    .where(and(inArray(schema.posts.status, ["scheduled", "approved"]), gte(schema.posts.scheduledAt, now), lte(schema.posts.scheduledAt, until)))
+    .where(and(inArray(schema.posts.status, ["scheduled", "approved"]), livePost(), gte(schema.posts.scheduledAt, now), lte(schema.posts.scheduledAt, until)))
     .orderBy(schema.posts.scheduledAt);
 }

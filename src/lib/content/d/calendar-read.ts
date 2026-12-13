@@ -15,6 +15,7 @@ import { dayKeyInZone } from "@/lib/content/cal/zone";
 import { currentLocale } from "@/i18n";
 import { genreForHook } from "@/lib/montage/genre-guide";
 import type { CalendarResponse, CalendarSlot } from "@/lib/content/cal/types";
+import { livePost } from "@/lib/content/live-posts";
 
 const POST_STATUSES = ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"] as const;
 const IDEA_TAKE = 1000, POST_TAKE = 1500;
@@ -33,7 +34,7 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
   const planOn = (await loadFeatureFlags())["content.plan"] === true;
   const P = schema.posts, I = schema.contentIdeas;
 
-  const postRows = await db().select().from(P).where(and(inArray(P.business, biz), inArray(P.status, [...POST_STATUSES]),
+  const postRows = await db().select().from(P).where(and(inArray(P.business, biz), livePost(), inArray(P.status, [...POST_STATUSES]),
     or(and(gte(P.scheduledAt, range.from), lt(P.scheduledAt, range.to)), and(gte(P.publishedAt, range.from), lt(P.publishedAt, range.to))))).limit(POST_TAKE);
   const ideaRows = planOn ? await db().select().from(I).where(and(ne(I.status, "dropped"), gte(I.plannedAt, range.from), lt(I.plannedAt, range.to), or(inArray(I.business, biz), sql`${I.business} is null`))).limit(IDEA_TAKE) : [];
   const ids = postRows.map((p) => p.id);

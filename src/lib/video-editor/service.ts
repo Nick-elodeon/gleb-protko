@@ -69,7 +69,7 @@ const sees = (s: Session, business: Business) => s.businesses.includes(business)
 export async function getProject(s: Session, id: string): Promise<VideoProject> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw NOT_FOUND();
   const [p] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, id));
-  if (!p || !sees(s, p.business)) throw NOT_FOUND();
+  if (!p || p.deletedAt || !sees(s, p.business)) throw NOT_FOUND();
   return p;
 }
 const writable = async (s: Session, id: string) => {
@@ -83,7 +83,7 @@ export async function listProjects(s: Session, opts: { business?: Business | nul
   const biz = s.businesses.filter((b) => !opts.business || b === opts.business);
   if (!biz.length || !can(s, "nav.marketing")) return [];
   const rows = await db().select().from(schema.videoProjects)
-    .where(and(sql`${schema.videoProjects.business} in ${biz}`, opts.includeArchived ? undefined : sql`${schema.videoProjects.status} <> 'archived'`))
+    .where(and(sql`${schema.videoProjects.business} in ${biz}`, isNull(schema.videoProjects.deletedAt), opts.includeArchived ? undefined : sql`${schema.videoProjects.status} <> 'archived'`))
     .orderBy(desc(schema.videoProjects.updatedAt)).limit(100);
   return rows;
 }
@@ -223,6 +223,37 @@ export async function archiveProject(s: Session, id: string, archived: boolean):
     await tx.update(schema.videoProjects).set({ status: archived ? "archived" : "draft", updatedAt: new Date() }).where(eq(schema.videoProjects.id, id));
     await mutate(tx, { entityType: "video_project", entityId: id, actor: userActor(s.userId), changes: { status: [p.status, archived ? "archived" : "draft"] } });
   });
+}
+
+/**
+ * Library «Удалить» (owner 13.12): soft delete — the project leaves every list and the editor, «Отменить» brings it back.
+ * The footage (pool materials, the exported MP4 asset) is never touched. A project of a published / scheduled post is not deleted.
+ */
+export async function deleteProject(s: Session, id: string, deleted: boolean): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw NOT_FOUND();
+  const [p] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, id));
+  if (!p || !sees(s, p.business) || (!deleted && !p.deletedAt) || (deleted && p.deletedAt)) throw NOT_FOUND();
+  assertCan(s, "content.write", { business: p.business }, "Недостаточно прав для монтажа видео.");
+  if (deleted && p.postId) {
+    const [post] = await db().select({ status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, p.postId));
+    if (post && isLocked(post.status)) throw new HttpError(409, t("content.libMenu.videoLocked"));
+  }
+  const at = deleted ? new Date() : null;
+  await db().transaction(async (tx) => {
+    await tx.update(schema.videoProjects).set({ deletedAt: at }).where(eq(schema.videoProjects.id, id));
+    await mutate(tx, { entityType: "video_project", entityId: id, action: deleted ? "delete" : "update", actor: userActor(s.userId), changes: { deletedAt: [deleted ? null : "set", at ? at.toISOString() : null] } });
+  });
+}
+
+/** Library «Дублировать»: a new project of the same business from the current version of this one (no post link, no export). */
+export async function duplicateProject(s: Session, id: string): Promise<{ id: string }> {
+  const p = await getProject(s, id);
+  const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, id), eq(schema.videoVersions.version, p.currentVersion)));
+  if (!v) throw new HttpError(409, t("content.libMenu.noVersion"));
+  const copy = await createProject(s, { business: p.business, title: t("content.libMenu.copyTitle", { title: p.title }).slice(0, 120), language: (p.speechLanguage as "lv" | "ru" | "en" | null) ?? undefined, doc: v.doc,
+    note: t("content.libMenu.copyNote") });
+  if (p.sourceName) await db().update(schema.videoProjects).set({ sourceName: p.sourceName, sourceBytes: p.sourceBytes }).where(eq(schema.videoProjects.id, copy.id));
+  return { id: copy.id };
 }
 
 // ------------------------------------------------------------------ link to a Reels post

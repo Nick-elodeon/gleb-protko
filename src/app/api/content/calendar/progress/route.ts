@@ -4,6 +4,7 @@ import { route } from "@/lib/http";
 import { requireSession } from "@/lib/auth";
 import { db, schema } from "@/lib/db";
 import { phaseOf } from "@/lib/content/carousel/pipeline";
+import { livePost } from "@/lib/content/live-posts";
 
 const MAX_IDS = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,7 +17,7 @@ export const GET = route(async (req: Request) => {
   const ids = (new URL(req.url).searchParams.get("ids") ?? "").split(",").map((x) => x.trim()).filter((x) => UUID.test(x)).slice(0, MAX_IDS);
   if (!ids.length) return NextResponse.json({ items: [] });
   const P = schema.posts;
-  const posts = await db().select({ id: P.id, status: P.status, business: P.business }).from(P).where(inArray(P.id, ids));
+  const posts = await db().select({ id: P.id, status: P.status, business: P.business }).from(P).where(and(inArray(P.id, ids), livePost()));
   const mine = posts.filter((p) => s.businesses.includes(p.business));
   const making = mine.filter((p) => p.status === "generating");
   const events = making.length ? await db().select({ postId: schema.postEvents.postId, type: schema.postEvents.type, at: schema.postEvents.createdAt }).from(schema.postEvents)

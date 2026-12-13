@@ -15,6 +15,8 @@ import { cutRange, rangeAt, type TlRef } from "@/lib/video-editor/timeline";
 import { hideCard, removeTimelineItem } from "@/lib/video-editor/editor-ui";
 import { montageInsertAllowed, type GateCode } from "@/lib/pool/gate-text";
 import { mergeWithNext, splitCard } from "@/lib/montage/grouping";
+import { cardEditText, editCardText } from "@/lib/video-editor/word-edit";
+import { cutFrames, parseVideoKey, splitVideoAt } from "@/lib/video-editor/video-row";
 import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
 import { isPunchZoom, MAX_ZOOM, PUNCH_MAX, PUNCH_MIN } from "@/lib/montage/zoom";
 import { t as tl } from "@/i18n";
@@ -56,6 +58,12 @@ export function TimelineToolbar({ ed, setSelected, onGraphicAdded, gfxOpen, setG
         ✂ {markIn === null ? tl("montage.tl.markIn") : `${tl("montage.tl.cutTo")} (${markIn.toFixed(1)}–${ed.t.toFixed(1)})`}
       </button>
       {markIn !== null && <button type="button" className="btn-quiet" onClick={() => setMarkIn(null)}>{tl("montage.tl.cutCancel")}</button>}
+      <button type="button" className="btn-ghost" data-testid="tl-split" title={tl("montage.vrow.splitTip")} onClick={() => {
+        const next = splitVideoAt(proj, ed.t);
+        if (!next) { ed.say(tl("montage.vrow.splitNothing"), "info"); return; }
+        ed.setProj((p) => splitVideoAt(p, ed.t) ?? p);
+        ed.say(tl("montage.vrow.splitDone"), "ok");
+      }}>{tl("montage.vrow.split")}</button>
       <button type="button" className="btn-ghost" data-testid="tl-zoom" title={tl("montage.tl.zoomTip")} onClick={() => { const n = proj.zooms.length; ed.setProj((p) => ({ ...p, zooms: [...p.zooms, { ...rangeAt(ed.t, p.duration, 2.5), scale: 1.04 }] })); setSelected({ kind: "zoom", key: String(n) }); }}>{tl("montage.tl.zoomHere")}</button>
       <button type="button" className="btn-ghost" data-testid="tl-quiet" title={tl("montage.tl.quietTip")} onClick={() => { const next = [...proj.captionOff, at].sort((a, b) => a.start - b.start); ed.setProj((p) => ({ ...p, captionOff: [...p.captionOff, at].sort((a, b) => a.start - b.start) })); setSelected({ kind: "quiet", key: String(next.indexOf(at)) }); }}>{tl("montage.tl.quietHere")}</button>
       {music && <button type="button" className="btn-ghost" data-testid="tl-dip" onClick={() => { const n = (proj.musicDips ?? []).length; ed.setProj((p) => ({ ...p, musicDips: [...(p.musicDips ?? []), { ...rangeAt(ed.t, p.duration, 3), level: 0.2 }] })); setSelected({ kind: "dip", key: String(n) }); }}>{tl("montage.tl.dipHere")}</button>}
@@ -81,6 +89,22 @@ export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected
       {range && <p className="text-xs tabular-nums text-muted">{clock(range.start)} – {clock(range.end)} · {(range.end - range.start).toFixed(1)} {tl("montage.tl.sec")}</p>}
     </>
   );
+  if (selected.kind === "video") {
+    const r = parseVideoKey(selected.key);
+    if (!r) return null;
+    const can = !off && !!cutFrames(proj, r.start, r.end);
+    return (
+      <div className="ed-insp" data-testid="insp-video">
+        {head(tl("montage.vrow.selected"), r)}
+        <p className="text-xs text-muted">{tl("montage.vrow.inspHint")}</p>
+        {!off && <div className="ed-insp-actions">
+          <button type="button" className="btn-ghost" onClick={() => ed.playRange(Math.max(0, r.start - 0.5), Math.min(proj.duration, r.end + 0.5))}>{tl("montage.vrow.listen")}</button>
+          <button type="button" className="btn-danger" disabled={!can} data-testid="video-cut" title={can ? undefined : tl("montage.vrow.cantCut")}
+            onClick={() => { ed.setProj((p) => { const cuts = cutFrames(p, r.start, r.end); return cuts ? { ...p, cuts } : p; }); onClose(); ed.say(tl("montage.tl.cutDone"), "ok"); }}>✂ {tl("montage.vrow.cut")}</button>
+        </div>}
+      </div>
+    );
+  }
   if (selected.kind === "card") {
     const card = proj.cards.find((c) => c.id === selected.key);
     if (!card) return null;
@@ -150,8 +174,14 @@ export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected
  * inspector opens under the picked row (the same as a pick on the timeline), «Сделать титры заново», and the empty state with
  * «Сделать титры» / «Автомонтаж». «Язык видео» / «Язык титров» sit right above «Сделать титры» and «Сделать титры заново» (owner 08.12).
  */
-export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: { ed: Ed; selected: string | null; onSelect: (id: string | null) => void; onRedo: () => void; onMake: () => void; onAuto: () => void }) {
+export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto, editSignal = 0 }: { ed: Ed; selected: string | null; onSelect: (id: string | null) => void; onRedo: () => void; onMake: () => void; onAuto: () => void;
+  /** grows on a double click of a caption block on the timeline: the text field of the open card takes the focus */ editSignal?: number }) {
   const { proj } = ed;
+  // a click on a row opens its card with the text ready to type (owner 13.12: «чтобы тут сразу кликался текст»)
+  const [focusFor, setFocusFor] = useState<string | null>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  useEffect(() => { if (editSignal && selectedRef.current) setFocusFor(selectedRef.current); }, [editSignal]);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (selected) list.current?.querySelector(`[data-card="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" }); }, [selected]);
   // SA: «Сделать титры заново» whenever there are words (also when every card is gone)
@@ -188,10 +218,10 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
         return (
           <Fragment key={`${c.id}:${c.from}:${c.to}`}>
             <button type="button" data-card={c.id} aria-expanded={on} className={`ed-row${on ? " on" : ""}${live ? " live" : ""}${c.hidden ? " off" : ""}`}
-              onClick={() => { onSelect(on ? null : c.id); ed.seekSource(c.start + 0.01); }}>
+              onClick={() => { onSelect(on ? null : c.id); ed.seekSource(c.start + 0.01); if (!on) setFocusFor(c.id); }}>
               <time>{clock(c.start)}</time><span>{proj.words.slice(c.from, c.to + 1).map((w) => w.text).join(" ")}{c.hidden ? ` · ${tl("montage.list.hidden")}` : ""}</span>
             </button>
-            {on && <div className="ed-insp inline" data-testid="row-insp"><CardInspector ed={ed} cardId={c.id} /></div>}
+            {on && <div className="ed-insp inline" data-testid="row-insp"><CardInspector ed={ed} cardId={c.id} autoFocus={focusFor === c.id} onFocused={() => setFocusFor(null)} /></div>}
           </Fragment>
         );
       })}
@@ -199,36 +229,35 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
   );
 }
 
-/** SA cardInsp: the words of the caption (text on blur, accent star, split after a word), its look, merge, reset position, hide. */
-function CardInspector({ ed, cardId }: { ed: Ed; cardId: string }) {
+/**
+ * The caption card: its whole text in one field (owner 13.12: click and rewrite all of it — words, punctuation, a new line for a line
+ * break; Enter or leaving the field saves, Esc cancels; the times of unchanged words stay, new words share the card's time), then the
+ * look, merge, reset position and hide. The word chips (accent star, split after a word) stay behind «По словам».
+ */
+function CardInspector({ ed, cardId, autoFocus, onFocused }: { ed: Ed; cardId: string; autoFocus?: boolean; onFocused?: () => void }) {
   const { proj } = ed;
   const card = proj.cards.find((c) => c.id === cardId)!;
   const off = !ed.canWrite;
+  const [byWord, setByWord] = useState(false);
   const patchWord = (i: number, w: Partial<MontageDoc["words"][number]>) => ed.setProj((p) => ({ ...p, words: p.words.map((x, j) => (j === i ? { ...x, ...w } : x)) }));
   return (
     <>
-      <div className="ed-words">
+      <CardText ed={ed} cardId={cardId} autoFocus={autoFocus} onFocused={onFocused} />
+      <button type="button" className="btn-quiet ed-byword" aria-expanded={byWord} onClick={() => setByWord((v) => !v)} data-testid="card-byword">{byWord ? "▾" : "▸"} {tl("montage.edtext.byWord")}</button>
+      {byWord && <div className="ed-words" data-testid="card-words">
         {proj.words.slice(card.from, card.to + 1).map((w, k) => {
           const i = card.from + k;
           return (
             <Fragment key={`${i}:${w.text}`}>
               <span className={`ed-w${w.emphasis ? " em" : ""}`}>
-                <input defaultValue={w.text} size={Math.max(2, w.text.length)} disabled={off} aria-label={tl("montage.insp.word", { n: i + 1 })}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (!v || v === w.text) return;
-                    patchWord(i, { text: v, raw: w.raw ?? w.text });
-                    // SA learnWord: the correction is remembered for the next recognitions of this business (never for Polar: client speech)
-                    if (ed.project.business !== "polar") { try { saveGlossary(ed.project.business, recordCorrection(loadGlossary(ed.project.business), w.raw ?? w.text, v)); } catch { /* storage off */ } }
-                  }}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = w.text; e.currentTarget.blur(); } }} />
-                <button type="button" className="ed-w-star" disabled={off} title={tl("montage.insp.emphasize")} aria-label={tl("montage.insp.emphasize")} aria-pressed={!!w.emphasis} onClick={() => patchWord(i, { emphasis: !w.emphasis })}>★</button>
+                <span className="ed-w-text" title={w.raw && w.raw !== w.text ? w.raw : undefined}>{w.text}</span>
+                <button type="button" className="ed-w-star" disabled={off} title={tl("montage.insp.emphasize")} aria-label={`${tl("montage.insp.emphasize")}: ${w.text}`} aria-pressed={!!w.emphasis} onClick={() => patchWord(i, { emphasis: !w.emphasis, emphasisSet: true })}>★</button>
               </span>
               {i < card.to && !off && <button type="button" className="ed-w-cut" title={tl("montage.insp.split")} aria-label={tl("montage.insp.split")} onClick={() => ed.setProj((p) => ({ ...p, cards: splitCard(p.words, p.cards, card.id, i) }))}>✂</button>}
             </Fragment>
           );
         })}
-      </div>
+      </div>}
       <label className="block"><span className="label">{tl("montage.insp.look")}</span>
         <select className="input" value={card.look ?? ""} disabled={off} data-testid="insp-card-look"
           onChange={(e) => ed.setProj((p) => ({ ...p, cards: p.cards.map((c) => (c.id === card.id ? { ...c, look: e.target.value || undefined } : c)) }))}>
@@ -243,6 +272,68 @@ function CardInspector({ ed, cardId }: { ed: Ed; cardId: string }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Remembers single-word corrections for the next recognitions of this business (never for Polar: client speech). */
+function learn(ed: Ed, corrections: ReadonlyArray<{ from: string; to: string }>) {
+  if (ed.project.business === "polar" || !corrections.length) return;
+  try {
+    let g = loadGlossary(ed.project.business);
+    for (const c of corrections) g = recordCorrection(g, c.from, c.to);
+    saveGlossary(ed.project.business, g);
+  } catch { /* storage off */ }
+}
+
+/**
+ * Free text of words: one field, Enter (or leaving it) saves, Shift+Enter is a new line (a line break in the caption), Esc cancels.
+ * Used for a caption card and, in «Текст», for a marked stretch of the transcript. One save is one undo step.
+ */
+export function WordsTextField({ value, onSave, disabled, autoFocus, onFocused, label, testId }: {
+  value: string; onSave: (text: string) => void; disabled?: boolean; autoFocus?: boolean; onFocused?: () => void; label: string; testId: string;
+}) {
+  const [v, setV] = useState(value);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const cancel = useRef(false);
+  useEffect(() => { setV(value); }, [value]);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const el = ref.current;
+    if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }
+    onFocused?.();
+  }, [autoFocus, onFocused]);
+  const lines = Math.min(6, Math.max(2, v.split("\n").length + Math.floor(v.length / 42)));
+  return (
+    <textarea ref={ref} className="input ed-text-field" value={v} rows={lines} readOnly={disabled} aria-label={label} data-testid={testId} spellCheck
+      onChange={(e) => setV(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel.current = true; setV(value); e.currentTarget.blur(); }
+      }}
+      onBlur={() => {
+        if (cancel.current) { cancel.current = false; return; }
+        if (!disabled && v !== value) onSave(v);
+      }} />
+  );
+}
+
+function CardText({ ed, cardId, autoFocus, onFocused }: { ed: Ed; cardId: string; autoFocus?: boolean; onFocused?: () => void }) {
+  const card = ed.proj.cards.find((c) => c.id === cardId);
+  if (!card) return null;
+  const value = cardEditText(ed.proj.words, card);
+  return (
+    <div className="ed-card-text">
+      <WordsTextField value={value} disabled={!ed.canWrite} autoFocus={autoFocus} onFocused={onFocused} label={tl("montage.edtext.cardLabel")} testId="card-text"
+        onSave={(text) => {
+          const r = editCardText(ed.proj, cardId, text);
+          if (r.reason === "too_many") { ed.say(tl("montage.edtext.tooMany"), "bad"); return; }
+          if (!r.changed) return;
+          ed.setProj((p) => editCardText(p, cardId, text).doc);
+          learn(ed, r.corrections);
+          if (r.hidden) ed.say(tl("montage.edtext.emptyHidden"), "info");
+        }} />
+      <p className="text-xs text-muted">{tl("montage.edtext.cardHint")}</p>
+    </div>
   );
 }
 

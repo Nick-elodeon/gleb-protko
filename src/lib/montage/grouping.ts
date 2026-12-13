@@ -53,7 +53,10 @@ export function splitCard(words: Word[], cards: Card[], cardId: string, at: numb
   const c = cards[i];
   if (at < c.from || at >= c.to) return cards;
   const first = { ...c, to: at, end: Math.min(words[at].end + TAIL, words[at + 1].start) };
-  const second: Card = { ...c, id: `c${at + 1}`, from: at + 1, start: words[at + 1].start, offset: c.offset ? { ...c.offset } : undefined };
+  // a free text edit can shift word indices: the new card's id must not repeat another card's
+  let id = `c${at + 1}`;
+  for (let k = 2; cards.some(x => x.id === id); k++) id = `c${at + 1}-${k}`;
+  const second: Card = { ...c, id, from: at + 1, start: words[at + 1].start, offset: c.offset ? { ...c.offset } : undefined };
   return [...cards.slice(0, i), first, second, ...cards.slice(i + 1)];
 }
 

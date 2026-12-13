@@ -9,8 +9,10 @@ import { visibleCards } from "@/lib/montage/compose";
 import { wholeWords } from "@/lib/montage/claude/plan";
 import type { MontageDoc, MontageInsert } from "./doc";
 import { clampInsertRange } from "./broll";
+import { cutFrames, parseVideoKey } from "./video-row";
 
-export type TlKind = "anim" | "overlay" | "insert" | "card" | "zoom" | "quiet" | "dip";
+/** `video`: a piece or a marked range of the main clip on the «Видео» row (key: source range «start:end», video-row.ts) */
+export type TlKind = "anim" | "overlay" | "insert" | "card" | "zoom" | "quiet" | "dip" | "video";
 export type TlRef = { kind: TlKind; key: string };
 /** 0 plaques · 1 own material · 2 captions · 3 zooms and caption pauses · 4 music lowered by hand */
 export type TlLane = 0 | 1 | 2 | 3 | 4;
@@ -77,10 +79,11 @@ export function setRange<T extends Doc>(p: T, ref: TlRef, start: number, end: nu
     case "zoom": return { ...p, zooms: p.zooms.map((z, i) => (String(i) === ref.key ? { ...z, start, end } : z)) };
     case "quiet": return { ...p, captionOff: p.captionOff.map((r, i) => (String(i) === ref.key ? { start, end } : r)) };
     case "dip": return { ...p, musicDips: (p.musicDips ?? []).map((d, i) => (String(i) === ref.key ? { ...d, start, end } : d)) };
+    case "video": return p; // the video row trims by its own edges (video-row.ts)
   }
 }
 
-/** Removes a plaque, an insert, a zoom or a caption pause (captions are removed in «Текст и вырезы», not here). */
+/** Removes a plaque, an insert, a zoom or a caption pause, or cuts the marked video frames (captions are removed in «Текст и вырезы», not here). */
 export function removeItem<T extends Doc>(p: T, ref: TlRef): T {
   switch (ref.kind) {
     case "anim": return { ...p, anims: (p.anims ?? []).filter((a) => a.name !== ref.key) };
@@ -90,6 +93,12 @@ export function removeItem<T extends Doc>(p: T, ref: TlRef): T {
     case "quiet": return { ...p, captionOff: p.captionOff.filter((_, i) => String(i) !== ref.key) };
     case "dip": return { ...p, musicDips: (p.musicDips ?? []).filter((_, i) => String(i) !== ref.key) };
     case "card": return p;
+    case "video": {
+      // the marked frames are cut out (frame accurate, not by words); nothing happens when the whole clip would go
+      const r = parseVideoKey(ref.key);
+      const cuts = r ? cutFrames(p, r.start, r.end) : null;
+      return cuts ? { ...p, cuts } : p;
+    }
   }
 }
 

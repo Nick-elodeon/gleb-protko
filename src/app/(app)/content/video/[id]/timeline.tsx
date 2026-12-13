@@ -7,7 +7,7 @@
  * view follows the playhead; it fits the clip until the person zooms by hand. Keyboard on a focused item: ←/→ move 0.1 s (Shift
  * 1 s), Alt+←/→ right edge, Alt+Shift+←/→ left edge, Enter selects. A drag is one history step (`onLive` while dragging, `onCommit`).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import type { MontageProject } from "@/lib/montage/types";
 import type { TimeMap } from "@/lib/montage/time-map";
@@ -16,6 +16,8 @@ import type { MontageDoc } from "@/lib/video-editor/doc";
 import { dragRange, itemsOf, setRange, sourceRangeForOutput, type TlItem, type TlLane, type TlRef } from "@/lib/video-editor/timeline";
 import { fitPps, itemKeyMove, nudgeItem, tickStep, TL_ZOOM_MAX, TL_ZOOM_MIN } from "@/lib/video-editor/editor-ui";
 import { t as tl } from "@/i18n";
+import type { DecodedAudio } from "@/lib/video-editor/client/media";
+import { VideoRow } from "./timeline-video";
 
 const SNAP_PX = 7;
 const LANES: Array<{ id: TlLane; name: () => string; empty: () => string }> = [
@@ -48,10 +50,15 @@ type Props = {
   onAddInsert?: () => void;
   /** SA MG8: removes a punch zoom with one tap (the × on its block) */
   onRemovePunch?: (r: TlRef) => void;
+  /** a double click on a caption block: its text opens for editing in the side pane */
+  onEditCard?: (r: TlRef) => void;
+  /** the source for the thumbnails of the «Видео» row (the player's own URL) and the decoded sound for its wave */
+  videoUrl?: string | null;
+  audio?: DecodedAudio | null;
 };
 type Drag = { item: TlItem; mode: "move" | "l" | "r"; x0: number; before: MontageDoc };
 
-export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, onLive, onCommit, onChange, canWrite, tools, onAddGraphic, onAddInsert, onRemovePunch }: Props) {
+export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, onLive, onCommit, onChange, canWrite, tools, onAddGraphic, onAddInsert, onRemovePunch, onEditCard, videoUrl, audio }: Props) {
   const [pps, setPps] = useState(60);
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -71,7 +78,7 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
   const userZoom = useRef(false);
   // the lane names are inside the scroller (sticky on the left, so they stay level with the lanes when it scrolls): the clip gets the rest
   const names = useRef<HTMLDivElement>(null);
-  const visibleW = () => { const el = scroller.current; return el ? el.clientWidth - (names.current?.offsetWidth ?? 0) : 0; };
+  const visibleW = useCallback(() => { const el = scroller.current; return el ? el.clientWidth - (names.current?.offsetWidth ?? 0) : 0; }, []);
   const fit = (floor?: number) => { const w = visibleW(); if (!w || !outDur) return; setPps(fitPps(w, outDur, floor)); };
   const fitRef = useRef(fit);
   fitRef.current = fit;
@@ -160,13 +167,15 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
       <div className="tl-body">
         <div className="tl-scroll" ref={scroller} data-testid="timeline-scroll">
           <div className="tl-rows">
-          <div className="tl-names" ref={names}><div className="tl-corner" aria-hidden="true" />{lanes.map((l) => <div key={l.id} className="tl-name"><span>{l.name()}</span></div>)}</div>
+          <div className="tl-names" ref={names}><div className="tl-corner" aria-hidden="true" /><div className="tl-name tl-name-video"><span>{tl("montage.vrow.lane")}</span></div>{lanes.map((l) => <div key={l.id} className="tl-name"><span>{l.name()}</span></div>)}</div>
           <div className="tl-canvas" style={{ width }} data-pps={Math.round(pps)} onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect(null); }}>
             <div className="tl-ruler" data-testid="timeline-ruler"
               onPointerDown={(e) => { scrub(e); try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* gone */ } }}
               onPointerMove={(e) => { if (e.buttons === 1) scrub(e); }}>
               {ticks.map((x) => <span key={x} style={{ left: x * pps }}>{x}{tl("montage.tl.sec")}</span>)}
             </div>
+            <VideoRow doc={doc} timeMap={timeMap} pps={pps} scroller={scroller} visibleW={visibleW} selected={selected} onSelect={onSelect} onSeekOutput={onSeekOutput}
+              onLive={onLive} onCommit={onCommit} canWrite={canWrite} videoUrl={videoUrl} audio={audio} />
             {lanes.map((l) => {
               const mine = items.filter((i) => i.lane === l.id);
               const add = canWrite ? (l.id === 0 ? onAddGraphic : l.id === 1 ? onAddInsert : undefined) : undefined;
@@ -191,7 +200,7 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
                         onBlur={() => { focusKey.current = null; }}
                         onPointerDown={(e) => { if (i.locked || !canWrite) { e.stopPropagation(); onSelect(i.ref); onSeekOutput(i.start + 0.05); return; } begin(e, i, "move"); }}
                         onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-                        onDoubleClick={() => onSeekOutput(i.start + 0.05)}
+                        onDoubleClick={() => { onSeekOutput(i.start + 0.05); if (i.ref.kind === "card" && canWrite) onEditCard?.(i.ref); }}
                         onKeyDown={(e) => onItemKey(e, i)}>
                         {!i.locked && canWrite && <i className="h l" onPointerDown={(e) => begin(e, i, "l")} onPointerMove={move} onPointerUp={end} />}
                         {i.punch && onRemovePunch && canWrite && <button type="button" className="tl-x" data-testid="tl-punch-remove" aria-label={tl("montage.tl.punchRemove")} title={tl("montage.tl.punchRemove")}

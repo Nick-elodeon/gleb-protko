@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
-import { cutWords, fixCaptionWord, omitCaptionWords, restoreCut, setCuts, setWordEmphasis, showCaptionWords, withWords } from "@/lib/video-editor/engine";
+import { cutWords, omitCaptionWords, restoreCut, setCuts, setWordEmphasis, showCaptionWords, withWords } from "@/lib/video-editor/engine";
 import { wordsFromPaste } from "@/lib/video-editor/transcript";
 import { wavForTranscription } from "@/lib/video-editor/client/media";
 import { applySuggestions, buildCleanup, CLEANUP_KIND_LABEL, suggestionSummary, type CleanupSuggestion } from "@/lib/video-editor/cleanup";
@@ -11,6 +11,10 @@ import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import type { Ed } from "./ed";
 import { clock, newCutId } from "./util";
+import { replaceWords, wordsText } from "@/lib/video-editor/word-edit";
+import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
+import { t as tl } from "@/i18n";
+import { WordsTextField } from "./timeline-tools";
 
 type Lang = "lv" | "ru" | "en";
 const CUT_ERRORS: Record<string, string> = {
@@ -21,7 +25,7 @@ const CUT_ERRORS: Record<string, string> = {
 export function TranscriptPanel({ ed }: { ed: Ed }) {
   const { proj, mp } = ed;
   const [sel, setSel] = useState<{ a: number; b: number } | null>(null);
-  const [fixing, setFixing] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<{ a: number; b: number } | null>(null);
   const hasWords = proj.words.length > 0;
   const omitted = useMemo(() => new Set(proj.captionOmittedWordIds ?? []), [proj.captionOmittedWordIds]);
   const cutIds = useMemo(() => new Set((proj.cuts ?? []).flatMap((c) => c.wordIds ?? [])), [proj.cuts]);
@@ -51,7 +55,19 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
     const n = proj.words[i + d];
     if (n) setSel({ a: sel.a, b: n.id });
   };
-  const one = range && range.words.length === 1 ? range.words[0] : null;
+  // «Изменить текст» (owner 13.12): the marked words as one text, rewritten freely; times of unchanged words stay
+  const span = range && range.words.length ? { a: proj.words.findIndex((w) => w.id === range.words[0].id), b: proj.words.findIndex((w) => w.id === range.words.at(-1)!.id) } : null;
+  const saveText = (a: number, b: number, text: string) => {
+    const r = replaceWords(proj, a, b, text);
+    if (r.reason === "empty") { ed.say(tl("montage.edtext.emptyRange"), "info"); return; }
+    if (r.reason === "too_many") { ed.say(tl("montage.edtext.tooMany"), "bad"); return; }
+    setFixing(null); setSel(null);
+    if (!r.changed) return;
+    ed.setProj((p) => replaceWords(p, a, b, text).doc);
+    if (ed.project.business !== "polar" && r.corrections.length) {
+      try { let g = loadGlossary(ed.project.business); for (const c of r.corrections) g = recordCorrection(g, c.from, c.to); saveGlossary(ed.project.business, g); } catch { /* storage off */ }
+    }
+  };
 
   return (
     <div className="space-y-4" data-testid="transcript-panel">
@@ -74,7 +90,7 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
         {ed.canWrite && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="btn-danger min-h-[44px]" disabled={!sel} onClick={doCut} data-testid="cut-btn">Вырезать выбранное</button>
-            <button type="button" className="btn-ghost min-h-[44px]" disabled={!one} onClick={() => setFixing(one ? one.text : null)} data-testid="fix-btn">Исправить титр</button>
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={!span || span.a < 0 || span.b < span.a} onClick={() => span && setFixing(span)} data-testid="fix-btn">{tl("montage.edtext.rangeEdit")}</button>
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!sel} onClick={() => { if (!range) return; const allOmitted = range.ids.every((i) => omitted.has(i)); ed.setProj((p) => (allOmitted ? showCaptionWords(toProject(p), range.ids) : omitCaptionWords(toProject(p), range.ids)) as MontageDoc); }}>
               {range && range.ids.every((i) => omitted.has(i)) ? "Показать в титрах" : "Скрыть из титров"}
             </button>
@@ -89,13 +105,12 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
             </span>
           </div>
         )}
-        {fixing !== null && one && (
-          <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); ed.setProj((p) => fixCaptionWord(toProject(p), one.id, fixing) as MontageDoc); setFixing(null); }}>
-            <label className="sr-only" htmlFor="fixw">Текст слова в титрах</label>
-            <input id="fixw" className="input !w-48" value={fixing} onChange={(e) => setFixing(e.target.value)} autoFocus data-testid="fix-input" />
-            <button className="btn-primary min-h-[44px]" type="submit">Применить</button>
-            <span className="text-xs text-muted">Меняется только текст в титрах — звук остаётся как был.</span>
-          </form>
+        {fixing && fixing.b < proj.words.length && (
+          <div className="mt-2 space-y-1" data-testid="fix-form">
+            <WordsTextField value={wordsText(proj.words, fixing.a, fixing.b)} autoFocus label={tl("montage.edtext.rangeLabel")} testId="fix-input" onSave={(text) => saveText(fixing.a, fixing.b, text)} />
+            <p className="text-xs text-muted">{tl("montage.edtext.rangeHint")}</p>
+            <button type="button" className="btn-quiet min-h-[40px]" onMouseDown={(e) => e.preventDefault()} onClick={() => setFixing(null)}>{tl("montage.edtext.close")}</button>
+          </div>
         )}
       </section>
 

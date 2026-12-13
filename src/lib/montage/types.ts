@@ -5,7 +5,9 @@ import type { CutRange } from './time-map';
 /** `raw` is what speech recognition heard; `text` is what is shown. They differ once a word is corrected. */
 export type Word = { id: number; text: string; start: number; end: number; emphasis?: boolean; raw?: string;
   /** The person set the emphasis by hand (the rules for numbers and brand terms no longer change it). */
-  emphasisSet?: boolean };
+  emphasisSet?: boolean;
+  /** A forced line break after this word inside its caption card (typed as a new line in the card text). */
+  br?: boolean };
 
 export type GroupMode =
   | { kind: 'word' }

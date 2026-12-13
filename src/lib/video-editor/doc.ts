@@ -17,7 +17,7 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/u);
 const color = z.string().max(64);
 const text = (max: number) => z.string().max(max);
 
-const Word = z.object({ id: z.number().int().min(0), text: text(80), start: t, end: t, emphasis: z.boolean().optional(), raw: text(80).optional(), emphasisSet: z.boolean().optional() });
+const Word = z.object({ id: z.number().int().min(0), text: text(80), start: t, end: t, emphasis: z.boolean().optional(), raw: text(80).optional(), emphasisSet: z.boolean().optional(), br: z.boolean().optional() });
 const Card = z.object({
   id: text(24), from: z.number().int().min(0), to: z.number().int().min(0), start: t, end: t,
   look: text(24).optional(), offset: z.object({ x: num.min(-1).max(1), y: num.min(-1).max(1) }).optional(), hidden: z.boolean().optional(),
@@ -135,6 +135,8 @@ export const MontageDocSchema = z.object({
     key: text(40).optional(),
   })).optional(),
   cuts: z.array(Cut).max(500).optional(),
+  /** Split points of the main video set on the timeline («Разрезать здесь», source seconds): they only divide the «Видео» row into pieces. */
+  videoSplits: z.array(t).max(300).optional(),
   captionOmittedWordIds: z.array(z.number().int()).max(3000).optional(),
   words: z.array(Word).max(3000),
   cards: z.array(Card).max(3000),

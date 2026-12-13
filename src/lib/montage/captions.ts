@@ -27,6 +27,8 @@ export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look:
       if (cur.length && curW + space + w > maxWidth) { lines.push({ words: cur, width: curW }); cur = []; curW = 0; }
       cur.push({ index: card.from + i, text: t, x: curW ? curW + space : 0, w });
       curW = curW ? curW + space + w : w;
+      // a line break the person typed in the card text
+      if (words[card.from + i]?.br && i < texts.length - 1) { lines.push({ words: cur, width: curW }); cur = []; curW = 0; }
     });
     if (cur.length) lines.push({ words: cur, width: curW });
     if (lines.length <= look.maxLines || attempt === 5) {

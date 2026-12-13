@@ -802,6 +802,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const tlSel: TlRef | null = selAnimLive ? { kind: "anim", key: selAnimLive } : tlSelRaw?.kind === "anim" ? null : tlSelRaw;
   const tlSelRef = useRef(tlSel);
   tlSelRef.current = tlSel;
+  /** a double click on a caption block of the timeline opens its text for editing (the counter focuses the field) */
+  const [editCard, setEditCard] = useState(0);
   const pickTl = useCallback((r: TlRef | null) => {
     setTlSel(r);
     setSelAnim(r?.kind === "anim" ? r.key : null);
@@ -1020,6 +1022,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           const sel = tlSelRef.current;
           if (!sel || !canWrite) break;
           e.preventDefault();
+          if (sel.kind === "video") {
+            // marked frames of the main clip are cut (own material is fitted to the new cuts as for any cut)
+            const now = histRef.current.present;
+            if (removeTimelineItem(now, sel) === now) { say(tl("montage.vrow.cantCut"), "info"); break; }
+            setProj((p) => removeTimelineItem(p, sel));
+            setTlSel(null);
+            break;
+          }
           setHist((h) => commit(h, removeTimelineItem(h.present, sel)));
           if (sel.kind !== "card") { setTlSel(null); setSelAnim(null); }
           break;
@@ -1029,7 +1039,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, canWrite, seekSource, seekOutput]);
+  }, [toggle, canWrite, seekSource, seekOutput, setProj, say]);
 
   // ---- full-viewport edit mode (SA `.ed[data-mode=edit]`): the page under it does not scroll; «←» leads back to the list
   const shellRef = useRef<HTMLDivElement>(null);
@@ -1292,7 +1302,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
               <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
                 {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}
-                {x.id === "captions" && <><CaptionsOnlyStatus ed={ed} onText={() => openTab("text")} /><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
+                {x.id === "captions" && <><CaptionsOnlyStatus ed={ed} onText={() => openTab("text")} /><CaptionList ed={ed} editSignal={editCard} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
                   onRedo={redoCaptions} onMake={() => void startCaptionsOnly()} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
                 {x.id === "plaques" && <PlaquesPanel ed={ed} />}
                 {x.id === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
@@ -1308,8 +1318,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         <footer className="ed-bottom" data-testid="ed-bottom">
           <Timeline doc={proj} mp={mp} map={map} t={t} selected={tlSel} canWrite={canWrite}
             onSelect={pickTl} onSeekOutput={seekOutput}
-            onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))}
+            onLive={(d) => setHist((h) => setLive(h, d))}
+            // a drag that changed the cuts (a video piece trimmed) fits own material to them, in the same undo step
+            onCommit={(before) => setHist((h) => commitSince(h.present.cuts !== before.cuts && h.present.inserts?.length ? setLive(h, { ...h.present, inserts: fitInsertsToCuts(h.present.inserts, h.present.cuts) }) : h, before))}
             onChange={(d) => setHist((h) => commit(h, d))}
+            videoUrl={url} audio={audio} onEditCard={(r) => { pickTl(r); setEditCard((n) => n + 1); }}
             onAddGraphic={() => setGfxOpen(true)} onAddInsert={() => setPicker(true)}
             onRemovePunch={(r) => { setProj((p) => removeTimelineItem(p, r)); if (tlSel?.kind === "zoom") pickTl(null); }}
             tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />

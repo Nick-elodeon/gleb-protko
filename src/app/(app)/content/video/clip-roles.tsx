@@ -11,6 +11,7 @@ import { api } from "@/lib/api-client";
 import { listenOnce } from "./listen-poll";
 import type { ScreenHearing } from "@/lib/video-editor/listen";
 import type { ItemRole } from "@/lib/video-editor/new-video";
+import { majorityLanguage } from "@/lib/video-editor/short-plan";
 
 type Lang = "lv" | "ru" | "en";
 export type Listening = { heard: Record<string, ScreenHearing>; done: number; total: number; busy: boolean };
@@ -45,6 +46,14 @@ export function useListening(business: string, materialIds: readonly string[], l
     const heard = fresh ? state.heard : {};
     return { heard, done: fresh ? state.done : 0, total: materialIds.length, busy: !!(fresh && state.retrying) || Object.values(heard).some((c) => c.state === "listening") };
   }, [fresh, state, materialIds.length]);
+}
+
+/**
+ * The language people speak in these clips, from the server's listening (the talking ones, weighted by their words); null until it is known.
+ * «Язык видео» the person did not touch follows it (live 13.12: Russian speech, LV forced by the brand default → a 12 s plan).
+ */
+export function heardLanguage(heard: Record<string, ScreenHearing>, ids: readonly string[]): Lang | null {
+  return majorityLanguage(ids.map((id) => heard[id]).filter((h): h is ScreenHearing => !!h && h.state === "speaking").map((h) => ({ language: h.language, words: h.words })));
 }
 
 /** The label of one clip (what the system decided, or the person's own pick). */

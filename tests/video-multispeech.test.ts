@@ -14,18 +14,20 @@ import { judgeSpeech, listenPlan, resolveRoles, speakersRule, speakingSegments, 
 import { itemRole, flipRole, pickMain, rolesForBuild, type NewItem } from "@/lib/video-editor/new-video";
 import { cutArgs, PIECE_LOUDNORM } from "@/lib/video-editor/proxy";
 import { strayBroll } from "@/lib/video-editor/build-rules";
+import { t } from "@/i18n";
 
 useTestEnv();
 
 type Picks = { title: string; summary: string; genre: string; segments: Array<Record<string, unknown>>; broll: Array<Record<string, unknown>> };
-const ai = { picks: null as Picks | null, calls: 0, prompts: [] as string[] };
+/** `queue`: answers of the next director calls, in order (then `picks`) — the short-plan re-ask */
+const ai = { picks: null as Picks | null, queue: [] as Picks[], calls: 0, prompts: [] as string[] };
 vi.mock("@/lib/ai", async (orig) => ({
   ...(await orig<typeof import("@/lib/ai")>()),
   aiReadyFor: vi.fn(async () => null),
   askJson: vi.fn(async (req: { messages: Array<{ content: Array<{ type: string; text?: string }> }> }) => {
     ai.calls++;
     ai.prompts.push(req.messages.flatMap((m) => m.content).filter((b) => b.type === "text").map((b) => b.text).join("\n"));
-    return { text: JSON.stringify(ai.picks), costCents: 1, stopReason: "end_turn", aiRunId: "00000000-0000-4000-8000-00000000a001" };
+    return { text: JSON.stringify(ai.queue.length ? ai.queue.shift() : ai.picks), costCents: 1, stopReason: "end_turn", aiRunId: "00000000-0000-4000-8000-00000000a001" };
   }),
 }));
 type W = { text: string; start: number; end: number };
@@ -119,7 +121,7 @@ beforeEach(async () => {
   (await import("@/lib/video-editor/speech-cache")).clearSpeechCache();
   await D().insert(S().users).values([{ id: OWNER, email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }] as never);
   await flags.setFeatureFlag("content.video", true);
-  ai.picks = null; ai.calls = 0; ai.prompts = []; speech.byMaterial.clear(); speech.cloud.clear(); speech.calls = []; speech.modes = [];
+  ai.picks = null; ai.queue = []; ai.calls = 0; ai.prompts = []; speech.byMaterial.clear(); speech.cloud.clear(); speech.calls = []; speech.modes = [];
 });
 
 // ------------------------------------------------------------------ pure rules
@@ -392,5 +394,93 @@ describe("облачные слова: хранятся по видео и яз�
     expect(speech.modes).toEqual([`${v.materialId}:decide`]);
     const route = readFileSync("src/lib/video-editor/listen.ts", "utf8");
     expect(route).toMatch(/mode: "decide"/u);
+  });
+});
+
+// ------------------------------------------------------------------ live 13.12: a short plan and a forced wrong language
+
+describe("короткий план — никогда не ошибка; язык речи — услышанный, если «Язык видео» не трогали (живой баг 13.12)", () => {
+  type Seg = Picks["segments"][number];
+  const seg = (clip: number, start: number, end: number): Seg => ({ clip, start, end, why: "", keepFace: false, interview: false, fragment: false });
+  const picks = (segments: Picks["segments"]): Picks => ({ title: "Just 180 sec", summary: "Тест", genre: "talking_head", segments, broll: [] });
+  const input = (ids: string[], mainId: string, extra: Partial<import("@/lib/video-editor/from-materials").FromMaterialsInput> = {}) =>
+    ({ business: "polar" as const, materialIds: ids, mainId, language: "lv" as const, speechLanguage: "lv" as const, request: "Just 180 sec: mans pirmais mēģinājums", aiConsent: true, plaques: false, ...extra });
+  const RU: W[] = [
+    { text: "Привет,", start: 0.7, end: 1.1 }, { text: "мы", start: 1.2, end: 1.4 }, { text: "команда", start: 1.5, end: 2.3 }, { text: "Polar.", start: 2.4, end: 2.9 },
+    { text: "Мы", start: 4.2, end: 4.4 }, { text: "обязательно", start: 4.5, end: 5.0 }, { text: "придём", start: 5.1, end: 5.7 }, { text: "снова.", start: 5.8, end: 6.4 },
+  ];
+  async function two(words: W[] = LOBBY) {
+    const talk = await material(TALK1, "IMG_2573.MP4"), broll = await material(SILENT, "IMG_2448.MOV");
+    speech.byMaterial.set(talk.materialId, words);
+    return { talk, broll };
+  }
+  const journal = async (projectId: string, version: number) => {
+    const [v] = await D().select().from(S().videoVersions).where(and(eq(S().videoVersions.projectId, projectId), eq(S().videoVersions.version, version)));
+    return v.doc as { buildLog?: string[]; speechLanguage?: string; speechLanguageConfirmed?: boolean };
+  };
+
+  it("план короче цели → режиссёра спрашивают ещё раз («добавь куски до ~N с») по расшифровкам; второй ответ длиннее — собирается он, без ошибки", async () => {
+    const { talk, broll } = await two();
+    ai.queue = [picks([seg(0, 0.6, 3.0)]), picks([seg(0, 0.6, 6.5)])];
+    const r = await fm.buildFromMaterials(owner(), input([talk.materialId, broll.materialId], talk.materialId), () => undefined);
+    expect(ai.calls).toBe(2);
+    expect(ai.prompts[1]).toMatch(/примерно \d+ с/u);
+    expect(ai.prompts[1]).toContain("Labdien, mēs esam Polar komanda.");
+    const chosen = r.segments.reduce((n, x) => n + x.end - x.start, 0);
+    expect(chosen).toBeGreaterThanOrEqual(4.5);
+    expect(r.summary).not.toMatch(/ИИ/u);
+    const log = ((await journal(r.projectId, r.version)).buildLog ?? []).join("\n");
+    expect(log).toMatch(/under \d+(\.\d+)? s — asked once more to add pieces up to ~\d+ s/u);
+    expect(log).toMatch(/director \(second ask\): 1 segment\(s\)/u);
+  }, 300_000);
+
+  it("< 5 с и после второго вопроса → самый плотный по речи отрывок (без ИИ): черновик есть всегда", async () => {
+    const { talk, broll } = await two();
+    ai.queue = [picks([seg(0, 0.6, 1.2)]), picks([])];
+    const r = await fm.buildFromMaterials(owner(), input([talk.materialId, broll.materialId], talk.materialId), () => undefined);
+    expect(ai.calls).toBe(2);
+    expect(r.segments.length).toBeGreaterThan(0);
+    expect(r.segments.every((x) => x.clip === 0)).toBe(true);
+    expect(r.segments.reduce((n, x) => n + x.end - x.start, 0)).toBeGreaterThanOrEqual(5);
+    expect(r.summary).toContain(t("montage.build.fallbackNote", { sec: Math.round(r.seconds) }));
+    const log = ((await journal(r.projectId, r.version)).buildLog ?? []).join("\n");
+    expect(log).toMatch(/fallback \(no AI\): the densest talking stretch c1 /u);
+  }, 300_000);
+
+  it("«Язык видео» не трогали (LV по умолчанию бренда), говорят по-русски → распознаётся без навязанного языка, язык речи — ru; нажатие человека — побеждает", async () => {
+    const { talk, broll } = await two(RU);
+    ai.picks = picks([seg(0, 0.6, 6.5)]);
+    const ms = await import("@/lib/video-editor/main-speech");
+    const sf = await import("@/lib/video-editor/speech-fix");
+    vi.mocked(ms.recogniseMainOnServer).mockClear(); vi.mocked(sf.fixSpeechText).mockClear();
+    const r = await fm.buildFromMaterials(owner(), input([talk.materialId, broll.materialId], talk.materialId, { speechLanguageAuto: true }), () => undefined);
+    const full = vi.mocked(ms.recogniseMainOnServer).mock.calls.filter((c) => (c[1] as { mode?: string }).mode !== "cloudOnly");
+    expect(full.length).toBeGreaterThan(0);
+    expect(full.every((c) => (c[1] as { language?: string }).language === undefined)).toBe(true);
+    expect(vi.mocked(sf.fixSpeechText).mock.calls.every((c) => (c[1] as { speechLanguage?: string }).speechLanguage === "ru")).toBe(true);
+    const doc = await journal(r.projectId, r.version);
+    expect((doc.buildLog ?? []).join("\n")).toMatch(/speech language: ru — detected in the talking clips \(«Язык видео» untouched, brand default lv\)/u);
+    expect(doc.speechLanguageConfirmed).toBeUndefined();
+
+    // the screen already heard it (listening without a forced language): the build recognises in that language at once
+    (await import("@/lib/video-editor/speech-cache")).clearSpeechCache();
+    const { rememberHearing, judgeSpeech } = await import("@/lib/video-editor/listen");
+    rememberHearing(talk.id, null, judgeSpeech({ words: RU, duration: 10, voiced: true, language: null }));
+    vi.mocked(ms.recogniseMainOnServer).mockClear();
+    const r2 = await fm.buildFromMaterials(owner(), input([talk.materialId, broll.materialId], talk.materialId, { speechLanguageAuto: true }), () => undefined);
+    expect(vi.mocked(ms.recogniseMainOnServer).mock.calls.some((c) => (c[1] as { language?: string }).language === "ru")).toBe(true);
+    expect(((await journal(r2.projectId, r2.version)).buildLog ?? []).join("\n")).toMatch(/speech language: ru — heard on the screen/u);
+
+    // the person's own «LV»: never overridden
+    vi.mocked(ms.recogniseMainOnServer).mockClear();
+    const r3 = await fm.buildFromMaterials(owner(), input([talk.materialId, broll.materialId], talk.materialId), () => undefined);
+    expect(vi.mocked(ms.recogniseMainOnServer).mock.calls.every((c) => (c[1] as { language?: string }).language === "lv")).toBe(true);
+    expect((await journal(r3.projectId, r3.version)).speechLanguageConfirmed).toBe(true);
+  }, 300_000);
+
+  it("в сборке больше нет «ИИ выбрал слишком мало»", () => {
+    const src = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
+    expect(src).not.toMatch(/слишком мало/u);
+    expect(src).not.toMatch(/ИИ выбрал/u);
   });
 });

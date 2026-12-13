@@ -21,7 +21,7 @@ import { flipRole, itemRole, pickMain, serverPercent, type ItemRole, type Materi
 import type { ClipRole } from "@/lib/video-editor/listen";
 import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
 import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
-import { RoleChip, useListening } from "../../../video/clip-roles";
+import { heardLanguage, RoleChip, useListening } from "../../../video/clip-roles";
 
 export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
 export type RealiseVideo = VideoMaterial;
@@ -56,6 +56,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   const [format, setFormat] = useState<RealiseFormat>(format0);
   const [language, setLanguageRaw] = useState<RealiseLang>(lang0);
   const [speech, setSpeech] = useState<RealiseLang>(speech0);
+  /** the person tapped «Язык видео» (wins); untouched → it follows the language heard in the talking clips (live 13.12: RU speech, LV forced) */
+  const [speechMine, setSpeechMine] = useState(false);
   const [request, setRequestRaw] = useState(requests[lang0]);
   const [edited, setEdited] = useState(false);
   const usable = useMemo(() => new Set(videos.filter((v) => !v.lost).map((v) => v.id)), [videos]);
@@ -82,15 +84,16 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
       const stored = readLangPair(idea.business ?? "")?.speech;
       const sp = d?.speech ?? stored;
       if (sp === "lv" || sp === "ru" || sp === "en") setSpeech(sp);
+      if (d?.speechMine) setSpeechMine(true);
     } catch { /* storage off */ }
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
   }, []);
   useEffect(() => {
     if (!restored) return;
-    const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: null, edited, speech, roles: mineRoles };
+    const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: null, edited, speech, ...(speechMine ? { speechMine: true } : {}), roles: mineRoles };
     try { sessionStorage.setItem(realiseDraftKey(idea.id), JSON.stringify(d)); } catch { /* storage off */ }
-  }, [restored, idea.id, format, request, language, photoPick, picked, mineRoles, edited, speech]);
+  }, [restored, idea.id, format, request, language, photoPick, picked, mineRoles, edited, speech, speechMine]);
 
   const setLanguage = (l: RealiseLang) => { setLanguageRaw(l); if (!edited) setRequestRaw(requests[l]); };
   const setRequest = (v: string) => { setRequestRaw(v); setEdited(true); };
@@ -99,7 +102,13 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   // ---- every picked video is listened to on the server (owner 13.12): talks → spoken pieces and captions, silent → b-roll; one tap turns it
   //      over. The main video (first in the build) is derived, the same rule as «Новый ролик».
   const pickedItems = useMemo(() => picked.map((id) => videos.find((v) => v.id === id)).filter((v): v is RealiseVideo => !!v), [picked, videos]);
-  const listening = useListening(idea.business ?? "", format === "reel" ? picked : [], speech, format === "reel" && picked.length > 1);
+  // untouched «Язык видео»: listened without a forced language, and the language heard preselects it (the person's tap wins)
+  const listening = useListening(idea.business ?? "", format === "reel" ? picked : [], speechMine ? speech : null, format === "reel" && picked.length > 1);
+  const heardLang = heardLanguage(listening.heard, picked);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the untouched pick follows what listening heard, once per change
+    if (!speechMine && heardLang && heardLang !== speech) setSpeech(heardLang);
+  }, [speechMine, heardLang, speech]);
   const roleOf = (id: string): ItemRole => itemRole(listening.heard[id] ?? null, mineRoles[id]);
   const main = pickMain(pickedItems.map(asItem), (i) => roleOf(i.key));
   const flip = (id: string) => {
@@ -138,7 +147,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
       const ordered = main ? [main, ...picked.filter((x) => x !== main)] : picked;
       const r = await api<{ state: RealiseState }>("/api/content/plan/realise", { method: "POST", body: {
         id: idea.id, format, request, language,
-        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, roles: Object.fromEntries(Object.entries(mineRoles).filter(([k]) => picked.includes(k))) } : { assetIds: photoPick }),
+        ...(format === "reel" ? { materialIds: ordered, mainId: main, speechLanguage: speech, ...(speechMine ? {} : { speechLanguageAuto: true }), roles: Object.fromEntries(Object.entries(mineRoles).filter(([k]) => picked.includes(k))) } : { assetIds: photoPick }),
       } });
       // the pair is remembered for this business, as «Новый ролик» does (its «Язык видео» opens with it next time)
       if (format === "reel" && idea.business) saveLangPair(idea.business, { speech, captions: language });
@@ -212,7 +221,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               // «Язык видео»: the language spoken in the main video (its speech is recognised in it), apart from the captions' language
               <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t("montage.langs.video")} data-testid="realise-speech-lang">
                 <span className="label mb-0 mr-1">{t("montage.langs.video")}</span>
-                {LANGS.map((l) => <button key={l} type="button" role="radio" aria-checked={speech === l} onClick={() => setSpeech(l)} data-testid={`realise-speech-${l}`} className={clsx("chip min-h-[36px] border px-3", speech === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
+                {LANGS.map((l) => <button key={l} type="button" role="radio" aria-checked={speech === l} onClick={() => { setSpeech(l); setSpeechMine(true); }} data-testid={`realise-speech-${l}`} className={clsx("chip min-h-[36px] border px-3", speech === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">

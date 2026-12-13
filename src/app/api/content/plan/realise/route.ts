@@ -20,6 +20,8 @@ const Body = z.object({
   request: z.string().max(4000),
   language: Lang.optional(),
   speechLanguage: Lang.optional(),
+  /** true: «Язык видео» is the untouched default — the language heard in the clips wins (live 13.12) */
+  speechLanguageAuto: z.boolean().optional(),
   assetIds: z.array(z.string().uuid()).max(20).default([]),
   materialIds: z.array(z.string().uuid()).max(20).default([]),
   mainId: z.string().uuid().nullish(),

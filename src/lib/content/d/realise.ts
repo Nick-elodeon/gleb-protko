@@ -29,6 +29,8 @@ export type RealiseInput = {
   assetIds?: string[];
   /** Reels: pool video materials (material ids), the main one (with speech) among them; the others are b-roll */
   materialIds?: string[]; mainId?: string | null; speechLanguage?: RealiseLang;
+  /** «Язык видео» left at the default (the person never tapped it): the language heard in the clips wins (live 13.12) */
+  speechLanguageAuto?: boolean;
   /** owner 13.12: the person's taps on the clips (material id → talks / only the picture); the rest are decided by listening */
   roles?: Record<string, "speaking" | "broll">;
 };
@@ -219,6 +221,7 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
       // (whether to cut, only captions, graphics). Consent as the start screen sends it (owner decision 3cc234a).
       const jobId = mod.startFromMaterials(s, {
         business, materialIds: mod.mainFirst(materialIds, mainId), mainId, language, ...(input.speechLanguage ? { speechLanguage: input.speechLanguage } : {}),
+        ...(input.speechLanguageAuto || !input.speechLanguage ? { speechLanguageAuto: true } : {}),
         request: request.slice(0, 2000), aiConsent: true, speechConsent: true,
         ...(input.roles ? { roles: Object.fromEntries(Object.entries(input.roles).filter(([k]) => materialIds.includes(k))) } : {}),
       });

@@ -10,6 +10,8 @@ const Body = z.object({
   materialIds: z.array(z.string().uuid()).min(1).max(FROM_MATERIALS.maxClips),
   language: z.enum(["lv", "ru", "en"]),
   speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
+  /** true: «Язык видео» is the untouched brand default — the language heard in the clips wins (live 13.12) */
+  speechLanguageAuto: z.boolean().optional(),
   /** the task for the AI director; «Только титры» has none */
   request: z.string().trim().max(2000).default(""),
   /** the person confirmed the frames and the speech of these videos may be shown to the AI */

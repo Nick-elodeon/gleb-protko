@@ -38,7 +38,7 @@ import {
   openWhenFinished, serverPercent, uploadPercent, type ItemRole, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import type { ClipRole } from "@/lib/video-editor/listen";
-import { RoleChip, useListening } from "./clip-roles";
+import { heardLanguage, RoleChip, useListening } from "./clip-roles";
 import { intentChipClass } from "./intent-chip";
 import { intentParts, mergeSignals, resolveIntent, roughSignals, type IntentOverrides, type IntentPart, type IntentSignals } from "@/lib/video-editor/intent";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
@@ -104,7 +104,9 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [business, setBusinessRaw] = useState<BizId>(businesses[0].id);
   const brandLang = (b: string) => languages?.[b] ?? "ru";
   const [pair, setPairRaw] = useState<LangPair>(() => defaultPair(null, brandLang(businesses[0].id)));
-  const setPair = (p: LangPair) => { setPairRaw(p); saveLangPair(business, p); };
+  /** «Язык видео» chosen by the person (a tap, the link, the text): wins; untouched → it follows the language heard in the clips (live 13.12) */
+  const [speechMine, setSpeechMine] = useState(false);
+  const setPair = (p: LangPair) => { if (p.speech !== pair.speech) setSpeechMine(true); setPairRaw(p); saveLangPair(business, p); };
   const [items, setItems] = useState<NewItem[]>(initialItems);
   /** the person's taps on the clips (item key → talks / only the picture); every other clip is what the server heard (owner 13.12) */
   const [mineRoles, setMineRoles] = useState<Record<string, ClipRole>>({});
@@ -132,7 +134,13 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   // every pool video is listened to on the server (stored words at once, the rest in the background: «Слушаю видео 3/7…»)
   const listenIds = useMemo(() => items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId), [items]);
   // one video alone needs no listening here (it is the main one; «Только титры» may never need the server's words)
-  const listening = useListening(business, listenIds, pair.speech, items.length > 1);
+  // untouched «Язык видео»: listened without a forced language; the language heard preselects it (the person's own pick wins)
+  const listening = useListening(business, listenIds, speechMine ? pair.speech : null, items.length > 1);
+  const heardLang = heardLanguage(listening.heard, listenIds);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the untouched pick follows what listening heard, once per change
+    if (!speechMine && heardLang) setPairRaw((p) => (p.speech === heardLang ? p : { ...p, speech: heardLang }));
+  }, [speechMine, heardLang]);
   const heardOf = (it: NewItem) => (it.kind === "material" ? listening.heard[it.materialId] ?? null : null);
   const roleOf = (it: NewItem): ItemRole => itemRole(heardOf(it), mineRoles[it.key]);
   // the main video is DERIVED (lead 09.12: a list with videos always has one): the one the person said talks, else the one heard talking most
@@ -153,7 +161,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const intent = resolveIntent({ ...signals, captionLang: null, speechLang: null }, { brollCount: others.length, mainSec: mainItem?.duration ?? null }, pair, overrides);
 
   const setBusiness = useCallback((b: BizId, remember = true) => {
-    setBusinessRaw(b); setSavedPick(null);
+    setBusinessRaw(b); setSavedPick(null); setSpeechMine(false);
     // one pair per business (P1-2): the last pick of THIS business, else its brand language; never the previous business's pair
     setPairRaw(defaultPair(readLangPair(b), brandLang(b)));
     // a video of another business never goes into this one's reel
@@ -196,6 +204,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         if (pre?.capLang || pre?.speechLang) {
           const bb = b ?? businesses[0].id, base = defaultPair(readLangPair(bb), brandLang(bb));
           setPairRaw({ speech: pre.speechLang ?? base.speech, captions: pre.capLang ?? pre.speechLang ?? base.captions });
+          if (pre.speechLang) setSpeechMine(true);
         }
         // the link is used once: a reload keeps the person's changes (sessionStorage), not the link's prefill
         for (const k of ["asset", "biz", "lang", "capLang", "speechLang", "brief", "mode"]) u.searchParams.delete(k);
@@ -256,6 +265,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     if (!c && !sp) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the pair follows the text once per change of what the text says
     setPairRaw((p) => ({ speech: sp ?? p.speech, captions: c ?? p.captions }));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a language the text names is the person's own pick
+    if (sp) setSpeechMine(true);
   }, [signals.captionLang, signals.speechLang]);
 
   // ---- files from this device
@@ -414,7 +425,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const ordered = (montageOrder(list, main) as MaterialItem[]).filter((x) => x.kind === "material" && usedKeys.has(x.key));
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
         business, materialIds: ordered.map((x) => x.materialId), mainId: ordered[0].materialId, roles: rolesForBuild(ordered, mineRoles),
-        language: pair.captions, speechLanguage: pair.speech, request, keepWhole: intent.whole, plaques: intent.plaques, captions: intent.captions,
+        language: pair.captions, speechLanguage: pair.speech, ...(speechMine ? {} : { speechLanguageAuto: true }), request, keepWhole: intent.whole, plaques: intent.plaques, captions: intent.captions,
         // owner decision 3cc234a (unchanged): the montage sends the consent as before
         aiConsent: true, speechConsent: true,
       } });
@@ -466,7 +477,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const m = list.find((x) => x.key === mainItem.key);
       if (!m || m.kind !== "material") throw new Error(t("montage.start.wp1.notStored", { name: mainItem.name }));
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
-        business, materialIds: [m.materialId], mainId: m.materialId, language: pair.captions, speechLanguage: pair.speech, keepWhole: true, captionsOnly: true,
+        business, materialIds: [m.materialId], mainId: m.materialId, language: pair.captions, speechLanguage: pair.speech, ...(speechMine ? {} : { speechLanguageAuto: true }), keepWhole: true, captionsOnly: true,
         // owner decision 3cc234a (unchanged): the consent as the montage sends it (no frame goes to the AI on this path)
         aiConsent: true, speechConsent: true,
       } });

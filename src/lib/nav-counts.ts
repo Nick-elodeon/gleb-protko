@@ -5,6 +5,7 @@ import { getSession, type Session } from "@/lib/auth";
 import { decisionsCount, readyApprovalCounts } from "@/lib/decisions/feed";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import type { Counts } from "@/components/nav-config";
+import { livePost } from "@/lib/content/live-posts";
 
 type Biz = ("polar" | "homestory")[];
 
@@ -22,7 +23,7 @@ export async function navCounts(biz: Biz, session?: Session | null): Promise<Cou
     db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), or(gt(schema.conversations.unread, 0), isNotNull(schema.conversations.slaDueAt)), eq(schema.conversations.status, "open"))),
     db().select({ n }).from(schema.tasks).where(and(eq(schema.tasks.done, false), taskScope)),
     db().select({ n }).from(schema.tasks).where(and(eq(schema.tasks.done, false), lt(schema.tasks.dueAt, new Date()), taskScope)),
-    db().select({ n }).from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz))),
+    db().select({ n }).from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz), livePost())),
     biz.includes("homestory") ? db().select({ n }).from(schema.orders).where(eq(schema.orders.stage, "new")) : Promise.resolve([{ n: 0 }]),
     outboxCount(biz),
     s && !v2 ? decisionsCount(s, { business }).catch(() => undefined) : Promise.resolve(undefined),

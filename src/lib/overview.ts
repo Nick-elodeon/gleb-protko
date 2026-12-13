@@ -8,6 +8,7 @@ import { toCents } from "./money";
 import { dayAdd, systemTotals } from "./ads/repo";
 import { newPeopleIdsBetween } from "./numbers/leads";
 import { owed } from "./numbers/debt";
+import { livePost } from "@/lib/content/live-posts";
 
 const n = sql<number>`count(*)::int`;
 
@@ -67,7 +68,7 @@ export async function attention(biz: Business[]) {
     db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), eq(schema.conversations.status, "open"), gt(schema.conversations.unread, 0))),
     db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), eq(schema.conversations.status, "open"), gt(schema.conversations.unread, 0), isNotNull(schema.conversations.slaDueAt), lt(schema.conversations.slaDueAt, now))),
     db().select({ n }).from(schema.tasks).where(and(eq(schema.tasks.done, false), lt(schema.tasks.dueAt, now), sql`(${schema.tasks.business} is null or ${schema.tasks.business} in ${biz})`)),
-    db().select({ n }).from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz))),
+    db().select({ n }).from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz), livePost())),
     // «Новые заявки» = new PEOPLE (contact or first deal, any channel), the one definition of `lib/numbers/leads.ts`; a count of deals gave 0 for a contact without a deal
     newPeopleCount(biz, since, now),
     biz.includes("homestory")

@@ -34,6 +34,7 @@ import {
   channelNetwork, FINAL, IN_FLIGHT, isManualChannel, isNetwork, manualChannel, MetaApiError, MetaNetworkError, PublishFailure,
   type Auth, type DeliveryFormat, type LimitIssue, type MediaItem, type Network, type PublishHooks, type PublishSpec,
 } from "./types";
+import { isDeletedPost } from "@/lib/content/live-posts";
 
 const D = schema.publicationDeliveries;
 export type Delivery = typeof D.$inferSelect;
@@ -202,7 +203,7 @@ export type EnsureResult = { created: Delivery[]; updated: Delivery[]; blocked: 
  */
 export async function ensureDeliveries(postId: string, opts: { channels: readonly string[]; format?: DeliveryFormat; at: Date; approvalId?: string | null }): Promise<EnsureResult> {
   const [probe] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
-  if (!probe) throw new Error("Пост не найден.");
+  if (!probe || isDeletedPost(probe)) throw new Error("Пост не найден.");
   const targets = await resolveTargets(probe, opts.channels, opts.format ?? defaultFormat(probe));
   const result: EnsureResult = { created: [], updated: [], blocked: [] };
   await withTx(async (tx) => {
@@ -368,7 +369,7 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
   };
   try {
     const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, d.postId));
-    if (!post || !network) return await fail("no_post", "Пост или сеть не найдены.");
+    if (!post || isDeletedPost(post) || !network) return await fail("no_post", "Пост или сеть не найдены.");
     if (!["approved", "scheduled", "publishing"].includes(post.status)) return await fail("post_state", `Пост сейчас «${post.status}»: публикация отменена.`);
     // 1. the approved version must still be the post as it is now
     if (postFingerprint(post) !== d.requestHash) {
@@ -665,8 +666,8 @@ export async function enqueueDue(now = new Date()): Promise<number> {
   const minute = Math.floor(now.getTime() / 60_000);
   let n = 0;
   for (const postId of ids) {
-    const [p] = await db().select({ s: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
-    if (!p || !["approved", "scheduled"].includes(p.s)) continue; // `publishing` has a runner; others are not publishable
+    const [p] = await db().select({ s: schema.posts.status, deletedAt: schema.posts.deletedAt }).from(schema.posts).where(eq(schema.posts.id, postId));
+    if (!p || isDeletedPost(p) || !["approved", "scheduled"].includes(p.s)) continue; // `publishing` has a runner; others are not publishable
     await enqueue(Q.publishPost, { postId }, { singletonKey: `publish:${postId}:due:${minute}` });
     n++;
   }

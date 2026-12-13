@@ -25,6 +25,7 @@ import {
   MAX_OCCASION_LEAD, type IdeaDraft, type OccasionHint, type PlanIdeaOut, type Rubric, type Slot, type Biz, type PillarKey,
 } from "./pure";
 import { writeIdeaEngineRows } from "./idea-engine";
+import { livePost } from "@/lib/content/live-posts";
 
 const hhmm = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
@@ -62,7 +63,7 @@ export async function planWindow(business: Business, from: string, days: number)
   const start = parseRigaLocal(from), end = parseRigaLocal(addDaysYmd(from, days));
 
   const posts = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
-    .where(and(eq(schema.posts.business, business), isNotNull(schema.posts.scheduledAt), gte(schema.posts.scheduledAt, start), lt(schema.posts.scheduledAt, end), ne(schema.posts.status, "rejected")));
+    .where(and(eq(schema.posts.business, business), livePost(), isNotNull(schema.posts.scheduledAt), gte(schema.posts.scheduledAt, start), lt(schema.posts.scheduledAt, end), ne(schema.posts.status, "rejected")));
   // Threads posts (source `threads`: the Threads week and the children of a unified plan) have their own rhythm: they never take an Instagram slot.
   const planned = await db().select({ at: schema.contentIdeas.plannedAt }).from(schema.contentIdeas)
     .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"]), ne(schema.contentIdeas.source, "threads")));

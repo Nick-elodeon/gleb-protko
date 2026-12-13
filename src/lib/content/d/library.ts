@@ -82,6 +82,9 @@ export type OrganizeOp =
   | { op: "delete" } | { op: "restore" }
   | { op: "archive" } | { op: "unarchive" };
 
+/** A plan idea's link to a post, kept in the delete record so «Отменить» can restore it. */
+type IdeaLink = { id: string; status: string; used: boolean };
+
 /** Statuses of a delivery that mean the post is (or may be) out on a network: such a post is never deleted, only archived. */
 const LIVE_DELIVERY = ["published", "unknown", "preparing", "media_ready", "submitting"] as const;
 
@@ -132,12 +135,23 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
     });
     return { changed: ids.length, skipped: posts.length - ids.length, changedIds: ids };
   }
-  // «Отменить» of a delete: the soft-deleted post comes back as it was (tags, favourites and versions were never touched).
+  // «Отменить» of a delete: the soft-deleted post comes back as it was (tags, favourites and versions were never touched);
+  // the plan idea it was made from is linked again — from the link kept in the delete record — unless it was realised anew meanwhile.
   if (o.op === "restore") {
     const ids = posts.filter((p) => p.deletedAt).map((p) => p.id);
+    const AL = schema.auditLog, I = schema.contentIdeas;
     if (ids.length) await withTx(async (tx) => {
       await tx.update(schema.posts).set({ deletedAt: null }).where(inArray(schema.posts.id, ids));
-      for (const id of ids) await mutate(tx, { entityType: "post", entityId: id, actor: userActor(s.userId), changes: { deletedAt: ["set", null] } });
+      for (const id of ids) {
+        const [rec] = await tx.select({ changes: AL.changes }).from(AL).where(and(eq(AL.entityType, "post"), eq(AL.entityId, id), eq(AL.action, "delete"))).orderBy(desc(AL.createdAt)).limit(1);
+        const links = ((rec?.changes as Record<string, [unknown, unknown]> | undefined)?.ideas?.[0] ?? []) as IdeaLink[];
+        const relinked: string[] = [];
+        for (const l of Array.isArray(links) ? links : []) {
+          const [back] = await tx.update(I).set({ postId: id, status: l.status as never, used: l.used, updatedAt: new Date() }).where(and(eq(I.id, l.id), isNull(I.postId))).returning({ id: I.id });
+          if (back) relinked.push(back.id);
+        }
+        await mutate(tx, { entityType: "post", entityId: id, actor: userActor(s.userId), changes: { deletedAt: ["set", null], ...(relinked.length ? { ideas: [null, relinked] } : {}) } });
+      }
     });
     return { changed: ids.length, skipped: posts.length - ids.length, changedIds: ids };
   }
@@ -152,10 +166,21 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
   if (!deletable.length) throw new UserError("Удалять можно только черновики, отклонённые и неудавшиеся посты: у выбранных другой статус.", 409);
   const ids = deletable.map((p) => p.id);
   const at = new Date();
+  const I = schema.contentIdeas;
   await withTx(async (tx) => {
     await tx.update(schema.posts).set({ deletedAt: at }).where(inArray(schema.posts.id, ids));
-    for (const p of deletable) await mutate(tx, { entityType: "post", entityId: p.id, action: "delete", actor: userActor(s.userId), changes: { status: [p.status, p.status], deletedAt: [null, at.toISOString()] } });
+    // the plan idea goes back to «В плане» with «Реализовать»; its previous link is kept in the delete record for «Отменить»
+    const ideas = await tx.select({ id: I.id, postId: I.postId, status: I.status, used: I.used }).from(I).where(inArray(I.postId, ids));
+    if (ideas.length) await tx.update(I).set({ postId: null, status: "planned", used: false, updatedAt: at }).where(inArray(I.id, ideas.map((i) => i.id)));
+    for (const p of deletable) {
+      const mine: IdeaLink[] = ideas.filter((i) => i.postId === p.id).map((i) => ({ id: i.id, status: i.status, used: i.used }));
+      await mutate(tx, { entityType: "post", entityId: p.id, action: "delete", actor: userActor(s.userId),
+        changes: { status: [p.status, p.status], deletedAt: [null, at.toISOString()], ...(mine.length ? { ideas: [mine, null] } : {}) } });
+    }
   });
+  // a deleted post is never published: any queued publish job of it is cancelled (the publisher also skips deleted posts)
+  const { cancelPublishJobs } = await import("@/lib/content/publish/deliveries");
+  for (const id of ids) await cancelPublishJobs(id).catch(() => undefined);
   return { changed: ids.length, skipped, changedIds: ids, note: skipped ? "Опубликованные, запланированные и ждущие согласования посты не удаляются." : undefined };
 }
 

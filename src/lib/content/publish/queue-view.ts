@@ -7,6 +7,7 @@ import { db, schema } from "@/lib/db";
 import type { Business, Post } from "@/lib/db/schema";
 import { namedPostTitle } from "@/lib/content/post-title";
 import { channelNetwork, FORMAT_WORD, isManualChannel, NETWORK_LABEL, type DeliveryFormat } from "./types";
+import { livePost } from "@/lib/content/live-posts";
 
 type Del = typeof schema.publicationDeliveries.$inferSelect;
 export type QueueGroup = "attention" | "publishing" | "scheduled" | "ready" | "review" | "published";
@@ -115,7 +116,7 @@ export function groupByDay<T extends { scheduledAt: string | null }>(items: T[],
 export async function loadQueue(businesses: Business[], now = new Date()): Promise<Queue> {
   if (!businesses.length) return buildQueue([], [], now);
   const since = new Date(now.getTime() - 30 * 86_400_000);
-  const posts = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, businesses),
+  const posts = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, businesses), livePost(),
     inArray(schema.posts.status, ["ready", "pending_approval", "approved", "scheduled", "publishing", "failed", "published", "draft", "generating"]),
     or(gte(schema.posts.updatedAt, since), inArray(schema.posts.status, ["approved", "scheduled", "publishing", "failed", "pending_approval", "ready"])))).orderBy(desc(schema.posts.updatedAt)).limit(300);
   const ids = posts.map((p) => p.id);
@@ -169,7 +170,7 @@ export type ResultsSummary = ReturnType<typeof summarize>;
 export async function loadResults(businesses: Business[], days: ResultsPeriod, now = new Date()): Promise<ResultsSummary> {
   if (!businesses.length) return summarize([], [], { now, days });
   const since = new Date(now.getTime() - 2 * days * DAY);
-  const posts = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, businesses), gte(schema.posts.updatedAt, since)));
+  const posts = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, businesses), livePost(), gte(schema.posts.updatedAt, since)));
   const ids = posts.map((p) => p.id);
   const ds = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
   return summarize(posts, ds, { now, days });

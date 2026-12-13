@@ -140,3 +140,46 @@ describe("video cards: poster, duration, project delete / undo / duplicate", () 
     await expect(svc.deleteProject(owner, p.id, true)).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe("owner 13.12: a deleted post is gone from Content; its plan idea goes back to «В плане» and «Отменить» relinks it", () => {
+  it("calendar, queue, Today overview and the review counts no longer show it; undo brings it back", async () => {
+    const lib = await import("@/lib/content/d/library");
+    const { readCalendar } = await import("@/lib/content/d/calendar-read");
+    const { loadQueue } = await import("@/lib/content/publish/queue-view");
+    const { contentOverview } = await import("@/lib/content/home-overview");
+    const at = new Date(Date.now() + 2 * 86_400_000);
+    const [p] = await D().insert(S().posts).values({ format: "carousel", business: "polar", status: "failed", brief: "Ziemas sauna", scheduledAt: at }).returning();
+    const range = { from: new Date(Date.now() - 86_400_000), to: new Date(Date.now() + 7 * 86_400_000) };
+    const seen = async () => ({
+      cal: JSON.stringify(await readCalendar(owner, ["polar"], range)).includes(p.id),
+      queue: JSON.stringify(await loadQueue(["polar"])).includes(p.id),
+      today: JSON.stringify(await contentOverview(owner, "all")).includes(p.id),
+    });
+    expect(await seen()).toEqual({ cal: true, queue: true, today: true });
+    await lib.organize(owner, [p.id], { op: "delete" });
+    expect(await seen()).toEqual({ cal: false, queue: false, today: false });
+    await lib.organize(owner, [p.id], { op: "restore" });
+    expect(await seen()).toEqual({ cal: true, queue: true, today: true });
+  });
+  it("delete: the idea is «В плане» again (no post, «Реализовать» available); undo relinks it with its old status", async () => {
+    const lib = await import("@/lib/content/d/library");
+    const p = await mkPost();
+    const [idea] = await D().insert(S().contentIdeas).values({ title: "Blackout", format: "carousel", pillar: "education", business: "polar", status: "in_work" as never, postId: p.id }).returning();
+    await lib.organize(owner, [p.id], { op: "delete" });
+    let [i] = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.id, idea.id));
+    expect(i).toMatchObject({ postId: null, status: "planned", used: false });
+    await lib.organize(owner, [p.id], { op: "restore" });
+    [i] = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.id, idea.id));
+    expect(i).toMatchObject({ postId: p.id, status: "in_work" });
+  });
+  it("undo does not steal an idea that was realised again in the meantime", async () => {
+    const lib = await import("@/lib/content/d/library");
+    const p = await mkPost(), q = await mkPost();
+    const [idea] = await D().insert(S().contentIdeas).values({ title: "X", format: "carousel", pillar: "education", business: "polar", status: "in_work" as never, postId: p.id }).returning();
+    await lib.organize(owner, [p.id], { op: "delete" });
+    await D().update(S().contentIdeas).set({ postId: q.id, status: "in_work" as never }).where(eq(S().contentIdeas.id, idea.id));
+    await lib.organize(owner, [p.id], { op: "restore" });
+    const [i] = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.id, idea.id));
+    expect(i.postId).toBe(q.id);
+  });
+});

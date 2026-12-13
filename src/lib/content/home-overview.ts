@@ -9,6 +9,7 @@ import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import type { Session } from "@/lib/auth";
 import { notThreadsFeedRow } from "./d/threads-sql";
+import { livePost } from "@/lib/content/live-posts";
 
 const item = z.object({
   id: z.string().min(1), business: z.enum(["polar", "homestory"]), format: z.string(), title: z.string().min(1), status: z.string().min(1),
@@ -32,7 +33,7 @@ export async function contentOverview(s: Session, only: Business | "all", now = 
   const biz = (only === "all" ? s.businesses : s.businesses.filter((b) => b === only));
   if (!biz.length) return { reviewCount: 0, ideaCount: 0, scheduledCount: 0, published: { week: 0, prevWeek: 0 }, upcoming: [], recent: [] };
   const P = schema.posts, I = schema.contentIdeas;
-  const inBiz = inArray(P.business, biz);
+  const inBiz = and(inArray(P.business, biz), livePost())!;
   const count = sql<number>`count(*)::int`;
   const weekAgo = new Date(now.getTime() - 7 * DAY), twoWeeksAgo = new Date(now.getTime() - 14 * DAY);
   const [[review], [scheduled], [week], [prevWeek], [ideas], upcomingRows, recentRows] = await Promise.all([

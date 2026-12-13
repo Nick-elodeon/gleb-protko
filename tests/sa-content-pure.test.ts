@@ -62,7 +62,8 @@ describe("Threads layout v1 (SA THR-FMT)", () => {
 describe("carousel memory (SA CAROUSEL_MEMORY_V1 + brand block)", () => {
   it("the craft memory goes first, the panel's stricter rules after it; no real brand, no digits in examples, gate-safe", () => {
     expect(INSTRUCTIONS.startsWith(CAROUSEL_MEMORY)).toBe(true);
-    expect(INSTRUCTIONS).toContain("ПРАВИЛА ПАНЕЛИ");
+    expect(INSTRUCTIONS).toContain("PANEL DATA MAP"); // the panel's own rules follow the craft memory: data map + the owner's standing rules
+    expect(INSTRUCTIONS).toContain("Постоянные правила владельца");
     expect(CAROUSEL_MEMORY).toContain("The eight cover types");
     expect(CAROUSEL_MEMORY).not.toMatch(/social assist|euroled|homestory|polar/iu);
     const examples = CAROUSEL_MEMORY.slice(CAROUSEL_MEMORY.indexOf("## 2."), CAROUSEL_MEMORY.indexOf("## 3.")) + CAROUSEL_MEMORY.slice(CAROUSEL_MEMORY.indexOf("## 6."), CAROUSEL_MEMORY.indexOf("## 7."));

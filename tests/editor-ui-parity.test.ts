@@ -420,7 +420,7 @@ describe("re-check fixes N1–N5", () => {
     expect(removeTimelineItem(d, { kind: "zoom", key: "1" }).removedPunches).toBeUndefined(); // a smooth zoom is not remembered
     expect(removeTimelineItem(d, { kind: "card", key: "c0" }).cards[0].hidden).toBe(true);
     expect(dropRemovedPunches([{ start: 3.1, end: 3.7, scale: 1.12, snap: true }], after.removedPunches!)).toEqual([]);
-    expect(editor).toContain("p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? [])");
+    expect(readFileSync("src/lib/video-editor/editor-ui.ts", "utf8")).toContain("p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? [])"); // the logic moved out of editor.tsx
     expect(readFileSync("src/lib/video-editor/doc.ts", "utf8")).toMatch(/removedPunches: z\.array\(z\.object\(\{ start: t, end: t \}\)\)/);
     void parseDoc;
   });

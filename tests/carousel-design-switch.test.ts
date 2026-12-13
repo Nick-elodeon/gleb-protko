@@ -125,7 +125,7 @@ describe("the person changes what is behind one slide", () => {
     await ver.setSlideSource(id, 4, "design", actor(ownerId));
     l = (await build.currentLayers(id))!;
     expect(l[3]!.backgroundAssetId).toBeNull(); expect(l[2]!.backgroundAssetId).toBe(photo);
-    await expect(ver.setSlideSource(id, 4, "brand-photo", actor(ownerId))).rejects.toThrow(/нет подходящего фото/);
+    await expect(ver.setSlideSource(id, 4, "brand-photo", actor(ownerId))).rejects.toThrow(/нет подходящего по теме фото/);
     const st = await import("@/lib/storage");
     const key = `pool/2026/12/${Math.random()}.png`; await st.putObject(key, PNG, "image/png");
     const [a] = await D().insert(S().assets).values({ kind: "image", storageKey: key, mime: "image/png", bytes: 10, dataClass: "C2", visibility: "private" }).returning();

@@ -80,6 +80,27 @@ async function video(business: "polar" | "homestory" | null = "polar") {
 }
 const reload = async (id: string) => ideas.getIdea(owner, id);
 
+describe("Реализовать: идея без бизнеса", () => {
+  it("выбор бизнеса: только доступные; выбор сохраняется на идее, дальше материалы именно этого бизнеса", async () => {
+    const IB = await import("@/lib/content/d/idea-business");
+    const { businessPhotoRows } = await import("@/lib/pool/business-photos");
+    const i = await idea();
+    await D().update(S().contentIdeas).set({ business: null }).where(eq(S().contentIdeas.id, i.id));
+    expect((await reload(i.id)).business).toBeNull();
+    expect(IB.ideaBusinessChoices(owner)).toEqual(["polar", "homestory"]);
+    expect(IB.ideaBusinessChoices(hsOnly)).toEqual(["homestory"]);
+    const pPolar = await photo("polar"), pHs = await photo("homestory");
+    await expect(IB.chooseIdeaBusiness(hsOnly, i.id, "polar")).rejects.toThrow();
+    await expect(IB.chooseIdeaBusiness(owner, i.id, "other")).rejects.toThrow();
+    const chosen = await IB.chooseIdeaBusiness(owner, i.id, "polar");
+    expect(chosen.business).toBe("polar");
+    expect((await reload(i.id)).business).toBe("polar");
+    const rows = (await businessPhotoRows("polar")).map(({ a }) => a.id);
+    expect(rows).toContain(pPolar);
+    expect(rows).not.toContain(pHs);
+  });
+});
+
 describe("Реализовать: карусель", () => {
   it("идея → один запрос → карусель с фото идеи, связана с планом в обе стороны, идея «в работе», день идеи; повтор не делает второй", async () => {
     const i = await idea();

@@ -116,10 +116,10 @@ describe("video-propose: тишина 10 минут", () => {
   });
 
   it("слишком длинное, тяжёлое, особое видео не собирается: честная причина, предложения нет", async () => {
-    const long = await video({ seconds: 95 });
-    const big = await video({ bytes: 200 * 1024 * 1024 });
+    const long = await video({ seconds: 200 });
+    const big = await video({ bytes: 310 * 1024 * 1024 });
     const sens = await video({ sensitive: true });
-    expect((await pv.proposeVideoFromPool((await batch([long.m.id], T0)).id)).skipped).toMatch(/60/);
+    expect((await pv.proposeVideoFromPool((await batch([long.m.id], T0)).id)).skipped).toMatch(/180|3 мин/);
     expect((await pv.proposeVideoFromPool((await batch([big.m.id], T0)).id)).skipped).toMatch(/МБ/);
     expect((await pv.proposeVideoFromPool((await batch([sens.m.id], T0)).id)).created).toBe(0);
     expect(await proposals()).toHaveLength(0);

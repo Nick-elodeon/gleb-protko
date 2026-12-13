@@ -20,6 +20,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { returnLabel, safeReturnTo } from "@/lib/ui/return-to";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
+import { canOpenPost } from "@/lib/content/post-access";
 import { chipOf } from "@/lib/content/publish/queue-view";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 import { RetryPost } from "@/components/content/retry-post";
@@ -39,6 +40,8 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!post) notFound();
+  // a post of a business the person cannot open does not exist for them (the editor page asks the same)
+  if (!canOpenPost(await getSession(), post)) notFound();
   const [outputs, sources, events, cover] = await Promise.all([
     getAssets(post.outputAssetIds),
     getAssets(post.sourceAssetIds),

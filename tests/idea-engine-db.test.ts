@@ -108,11 +108,14 @@ async function seedLeader() {
   return { idea, leader: l };
 }
 
+// a relative future week (the plan starts today when the chosen day is past, so a fixed date rots): the first Monday after tomorrow
+const PLAN_FROM = (() => { const d = new Date(Date.now() + 2 * 86400_000); while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+
 async function runPlan(o: { ie?: boolean; judgeDown?: boolean } = {}) {
   const pl = await import("@/lib/content/d/plan");
   const f = model(o);
   client.setFixtureClient(f.client);
-  const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from: "2026-12-07", ie: o.ie ?? true, networks: ["instagram", "facebook", "threads"] });
+  const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from: PLAN_FROM, ie: o.ie ?? true, networks: ["instagram", "facebook", "threads"] });
   const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.userId });
   return { done, f };
 }
@@ -179,7 +182,7 @@ describe("unified plan (idea engine) on the panel plan", () => {
       const t = (c.details as { threads: Record<string, any> }).threads;
       expect(Object.keys(t).sort()).toEqual(expect.arrayContaining(["weekStart", "planKey", "origin", "kind", "hook", "text", "topicTag"]));
       expect(t.origin).toBe("plan");
-      expect(t.weekStart).toBe("2026-12-07");
+      expect(t.weekStart).toBe(PLAN_FROM);
       expect(t.planKey).toMatch(/^plan-\d+$/);
       expect(t.slot).toBeUndefined();
       expect(t.text).not.toMatch(/https?:|#/);

@@ -229,11 +229,14 @@ describe("ideaFacts privacy", () => {
 
 // ------------------------------------------------------------------ plan with the generator → ideas with alternatives
 
+// a relative future week (the plan starts today when the chosen day is past, so a fixed date rots): the first Monday after tomorrow
+const PLAN_FROM = (() => { const d = new Date(Date.now() + 2 * 86400_000); while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+
 async function planWithGenerator() {
   const pl = await import("@/lib/content/d/plan");
   const f = fixture((params) => (JSON.stringify(params.tools ?? []).includes("candidates") ? generatorReply(params) : { ideas: [] }));
   client.setFixtureClient(f.client);
-  const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from: "2026-12-07" });
+  const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from: PLAN_FROM });
   const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.userId });
   return { done, f };
 }

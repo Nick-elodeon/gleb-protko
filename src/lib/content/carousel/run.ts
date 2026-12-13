@@ -10,7 +10,7 @@
  * (`jobStillWanted`) and `assertRunAlive` are the guards.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, gt, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { withCancel, RunCancelled } from "@/lib/ai/cancel";
 
@@ -28,16 +28,21 @@ async function settleWithin(prev: Promise<unknown>, ms: number): Promise<boolean
   try { return await Promise.race([prev.then(() => true, () => true), timeout]); } finally { clearTimeout(timer); }
 }
 
-type Run = { postId: string; since: Date; signal: AbortSignal };
+/** `sinceId`: the event that opened the run. JS dates are truncated to milliseconds, so «after» is compared in the database, on the event row itself (microseconds). */
+type Run = { postId: string; since: Date; sinceId?: string; signal: AbortSignal };
+
+/** `created_at` strictly after that of event `eventId` (exact database time); without an id, the millisecond date (`gte`, as before). */
+const afterEvent = (since: Date, eventId?: string): SQL =>
+  eventId ? gt(schema.postEvents.createdAt, sql`(select ${schema.postEvents.createdAt} from ${schema.postEvents} where ${schema.postEvents.id} = ${eventId})`) : gte(schema.postEvents.createdAt, since);
 const scope = new AsyncLocalStorage<Run>();
 /** Runs alive in this process, by post (a new run waits for the old one). */
 const alive = new Map<string, Promise<unknown>>();
 
 type Tx = Pick<ReturnType<typeof db>, "select">;
 /** «Остановить» was pressed after this run started. */
-export async function cancelledSince(postId: string, since: Date, tx: Tx = db()): Promise<boolean> {
+export async function cancelledSince(postId: string, since: Date, tx: Tx = db(), sinceId?: string): Promise<boolean> {
   const [row] = await tx.select({ id: schema.postEvents.id }).from(schema.postEvents)
-    .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, CANCEL_EVENT), gte(schema.postEvents.createdAt, since))).limit(1);
+    .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, CANCEL_EVENT), afterEvent(since, sinceId))).limit(1);
   return Boolean(row);
 }
 
@@ -54,7 +59,7 @@ export async function assertRunAlive(postId: string, tx: Tx): Promise<void> {
 export async function runSuperseded(postId: string, tx: Tx = db()): Promise<boolean> {
   const run = currentRun();
   if (!run || run.postId !== postId) return false;
-  return run.signal.aborted || await cancelledSince(postId, run.since, tx);
+  return run.signal.aborted || await cancelledSince(postId, run.since, tx, run.sinceId);
 }
 
 /**
@@ -70,17 +75,18 @@ export async function carouselRun<T>(postId: string, fn: (since: Date) => Promis
     // a queued job that was stopped or replaced before it started does nothing (no brief, no paid call)
     const skipped = skip ? await skip() : null;
     if (skipped !== null) return skipped;
-    const [ev] = await db().insert(schema.postEvents).values({ postId, type: "carousel.brief", message: "", actor: "system" }).returning({ at: schema.postEvents.createdAt });
+    const [ev] = await db().insert(schema.postEvents).values({ postId, type: "carousel.brief", message: "", actor: "system" }).returning({ at: schema.postEvents.createdAt, id: schema.postEvents.id });
     const since = ev!.at;
+    const sinceId = ev!.id;
     const ac = new AbortController();
     let checking = false;
     const timer = setInterval(() => {
       if (checking || ac.signal.aborted) return;
       checking = true;
-      cancelledSince(postId, since).then((c) => { if (c) ac.abort(); }).catch(() => undefined).finally(() => { checking = false; });
+      cancelledSince(postId, since, db(), sinceId).then((c) => { if (c) ac.abort(); }).catch(() => undefined).finally(() => { checking = false; });
     }, WATCH_MS);
     try {
-      return await scope.run({ postId, since, signal: ac.signal }, () => withCancel(ac.signal, () => fn(since), since));
+      return await scope.run({ postId, since, sinceId, signal: ac.signal }, () => withCancel(ac.signal, () => fn(since), since));
     } finally { clearInterval(timer); }
   })();
   alive.set(postId, p);
@@ -90,16 +96,16 @@ export async function carouselRun<T>(postId: string, fn: (since: Date) => Promis
 export const QUEUED_EVENT = "carousel.queued";
 /** The job with `token` is still the one to run: it is the latest queued for the post and nobody pressed «Остановить» since. */
 export async function jobStillWanted(postId: string, token: string): Promise<boolean> {
-  const [q] = await db().select({ message: schema.postEvents.message, at: schema.postEvents.createdAt }).from(schema.postEvents)
+  const [q] = await db().select({ message: schema.postEvents.message, at: schema.postEvents.createdAt, id: schema.postEvents.id }).from(schema.postEvents)
     .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, QUEUED_EVENT))).orderBy(desc(schema.postEvents.createdAt)).limit(1);
   if (!q || q.message !== token) return false;
-  return !(await cancelledSince(postId, q.at));
+  return !(await cancelledSince(postId, q.at, db(), q.id));
 }
 
 /** A new job was queued after this run started («Создать заново»): the post's status now belongs to it. */
-export async function queuedSince(postId: string, since: Date): Promise<boolean> {
+export async function queuedSince(postId: string, since: Date, sinceId?: string): Promise<boolean> {
   const [row] = await db().select({ id: schema.postEvents.id }).from(schema.postEvents)
-    .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, QUEUED_EVENT), gte(schema.postEvents.createdAt, since))).limit(1);
+    .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, QUEUED_EVENT), afterEvent(since, sinceId))).limit(1);
   return Boolean(row);
 }
 

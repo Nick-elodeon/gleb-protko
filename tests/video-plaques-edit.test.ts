@@ -206,6 +206,6 @@ describe("песочница анимаций", () => {
   });
   it("страница песочницы подключает новую версию скрипта", () => {
     const html = readFileSync(path.resolve(__dirname, "../public/montage-sandbox/index.html"), "utf8");
-    expect(html).toContain("runtime.js?v=20261201a");
+    expect(html).toContain("runtime.js?v=20261207p");
   });
 });

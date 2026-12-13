@@ -121,7 +121,7 @@ async function runGeneration(postId: string, actor: Actor, o: { instruction?: st
     if (isRunCancelled(e) || await runSuperseded(postId).catch(() => false)) {
       // a cancel that came between the start and the status write must not leave the post «generating» (unless a new job owns it)
       const run = currentRun();
-      if (run && !(await queuedSince(postId, run.since))) await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
+      if (run && !(await queuedSince(postId, run.since, run.sinceId))) await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
       return { mode: "ai", version: p.currentVersion, error: "cancelled" };
     }
     const msg = e instanceof UserError ? e.message : "Не удалось собрать карусель: " + ((e as Error).message || "ошибка").slice(0, 200);

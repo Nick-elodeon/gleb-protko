@@ -2,12 +2,17 @@ import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
+type Idea = Awaited<ReturnType<typeof import("@/lib/content/d/ideas").getIdea>>;
+import type { Business } from "@/lib/db/schema";
 import { getIdea, ideaAssets, ideaView } from "@/lib/content/d/ideas";
 import { ideaRequest, realiseState } from "@/lib/content/d/realise";
 import { isRealiseFormat, suggestRealisePhotos, suggestRealiseVideos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
 import { ideaLanguageOf } from "@/lib/content/d/plan-language";
 import { getBrand } from "@/lib/posts";
 import { businessPhotoRows, toMaterialPhoto } from "@/lib/pool/business-photos";
+import { ideaBusinessChoices, chooseIdeaBusiness } from "@/lib/content/d/idea-business";
+import { BIZ_LABEL } from "@/components/ads/google/labels";
+import { ChooseBusiness } from "./choose-business";
 import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-screen";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +28,17 @@ export default async function RealisePage({ params, searchParams }: { params: Pr
   const s = await requireSession("viewer");
   const flags = await loadFeatureFlags();
   if (flags["content.plan"] !== true || !/^[0-9a-f-]{36}$/iu.test(id)) notFound();
-  const idea = await getIdea(s, id).catch(() => null);
-  if (!idea || !idea.business || idea.source === "threads") notFound();
-  const business = idea.business;
+  const found = await getIdea(s, id).catch(() => null);
+  if (!found || found.source === "threads") notFound();
+  let idea: Idea = found;
+  if (!idea.business) {
+    // an idea with no business asks once (only the businesses the person may use; a single one is taken at once), saves the answer on the idea
+    const choices = ideaBusinessChoices(s);
+    if (choices.length === 0) notFound();
+    if (choices.length === 1) idea = await chooseIdeaBusiness(s, idea.id, choices[0]!);
+    else return <ChooseBusiness ideaId={idea.id} title={idea.title} choices={choices.map((b) => ({ id: b, name: BIZ_LABEL[b] }))} />;
+  }
+  const business = idea.business as Business;
   const canWrite = can(s, "content.write", { business });
   const own = ideaLanguageOf(idea.details, idea.title);
   const langs: RealiseLang[] = ["lv", "ru", "en"];

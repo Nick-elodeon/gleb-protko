@@ -21,6 +21,7 @@ import { approvalViews, decidedApprovals, expiredApprovals, failureItems, pendin
 import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
 import { chipOf, dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
+import { groupCounts, type FeedGroup } from "./groups";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
@@ -145,7 +146,8 @@ async function approvalItems(s: Session, f: DecisionFilters, mode: "pending" | "
   const rows = mode === "pending" ? sortApprovals(await pendingApprovalsFor(s, { business: f.business, now }))
     : mode === "decided" ? await decidedApprovals(s, now, { business: f.business }) : await expiredApprovals(s, now, { business: f.business });
   const all = await approvalViews(s, rows, undefined, now);
-  const views = mode === "pending" && f.hideUnmet ? partitionReady(all).ready : all;
+  // hideUnmet: the same cards as the «Сегодня» feed (readyApprovalCounts): decidable now, one card per object
+  const views = mode === "pending" && f.hideUnmet ? dedupeByEntity(partitionReady(all).ready).kept : all;
   return views.map((v): DecisionItem => ({
     id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/?open=${v.id}`,
     entity: { type: "approval", id: v.id }, business: v.business, approval: v, resolvedAt: v.decidedAt ? new Date(v.decidedAt) : null,
@@ -208,7 +210,7 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
   // `hideUnmet` (ui.owner_v2): the SAME definition as the feed on «Сегодня»: approvals that wait AND can be decided now (03-spec §4.3).
   const hide = filters.hideUnmet === true;
   if (hide) {
-    // One number everywhere: «Ждёт вас N» on «Сегодня», the badge of the menu, «ИИ за сутки — ждёт шага N», «Ждут меня» of /decisions.
+    // One number everywhere: «Ждёт вас N» on «Сегодня», the badge of the menu, «ИИ за сутки — ждёт шага N».
     return (await readyApprovalCounts(s, filters.business as Business | undefined)).total;
   }
   const t = schema.tasks, n = schema.notifications;
@@ -231,11 +233,23 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
   return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprCount + fails.length + unsynced;
 }
 
-/** Counts per tab for the tab bar. */
+/**
+ * «Ждут меня» (header «✓ N», its sheet, the tab of /decisions): round 2 (13.12) — the header said «8 Ждут меня» and its sheet listed 11 rows.
+ * The number IS the rows of the list, split into groups (groups.ts): «Посты ждут одобрения», other decisions, «Задачи».
+ * `hideUnmet` (ui.owner_v2): decidable approvals only, one per object — the cards of «Сегодня».
+ */
+export async function mineSummary(s: Session, filters: DecisionFilters = {}): Promise<{ total: number; groups: Record<FeedGroup, number>; items: DecisionItem[] }> {
+  const items = await decisionsFeed(s, "mine", filters);
+  return { total: items.length, groups: groupCounts(items.map(groupKey)), items };
+}
+/** What groups.ts needs of a feed item. */
+export const groupKey = (i: Pick<DecisionItem, "kind" | "approval">) => ({ kind: i.kind, approvalKind: i.approval?.kind ?? null });
+
+/** Counts per tab for the tab bar. «Ждут меня» = the rows of the list (mineSummary). */
 export async function decisionsTabCounts(s: Session, filters: DecisionFilters = {}): Promise<{ mine: number; mentions: number }> {
   const n = schema.notifications;
   const [mine, [m]] = await Promise.all([
-    decisionsCount(s, filters),
+    mineSummary(s, filters).then((r) => r.total),
     db().select({ n: sql<number>`count(*)::int` }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt))),
   ]);
   return { mine, mentions: m?.n ?? 0 };

@@ -109,8 +109,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   const keyset = cur ? sql`(${d}, ${M.id}) < (${cur.at.toISOString()}::timestamptz, ${cur.id}::uuid)` : undefined;
   // A viewer never gets materials with people (13): they only see `people_state = none`.
   // M1 review: nor possible minors, nor notes with special data (health), nor text/voice bodies.
-  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
-    ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
+  const viewerOnly = viewerOnlyOf(session);
   const rows = (await db().select({ m: M, at: sql<string>`${d}`, lost: sql<boolean>`exists (select 1 from assets a where a.id = ${M.assetId} and a.original_missing_at is not null)` })
     .from(M).where(and(where(session, f), keyset, viewerOnly))
     .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at), lost: r.lost === true }));
@@ -137,23 +136,30 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.sortAt, last.id) : null };
 }
 
-/** Counts of the tabs of the pool page (for the same scope). */
+/** A viewer never gets materials with people, possible minors, special data or text/voice bodies (the list's own rule). */
+const viewerOnlyOf = (session: Session) => !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
+  ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
+
+/**
+ * Counts of the tabs of the pool page (for the same scope).
+ * `all` (round 2, 13.12: «Все · 100» while the months summed to 66) = exactly what the «Все» list shows and the months split: every material
+ * that is not archived or trashed. `inbox + needs + ready` is NOT a total: «needs» (a decision on people/rights) overlaps «inbox», «ready» and «hold».
+ */
 export async function poolCounts(session: Session, biz?: readonly Business[]) {
   const base = { biz } satisfies PoolFilters;
-  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
-    ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
+  const viewerOnly = viewerOnlyOf(session);
   const count = async (f: PoolFilters) => (await db().select({ n: sql<number>`count(*)::int` }).from(M).where(and(where(session, { ...base, ...f }), viewerOnly)))[0]?.n ?? 0;
-  return { inbox: await count({ state: "inbox" }), needs: await count({ state: "needs_decision" }), ready: await count({ state: "ready" }), hold: await count({ state: "hold" }) };
+  return { all: await count({}), inbox: await count({ state: "inbox" }), needs: await count({ state: "needs_decision" }), ready: await count({ state: "ready" }), hold: await count({ state: "hold" }) };
 }
 
 export { consentsFor };
 
-/** Months that have materials under these filters (no date filter), newest first: for the month jump bar. */
+/** Months that have materials under these filters (no date filter), newest first: for the month jump bar. Same rows as the list (viewer rule too): the months sum to `poolCounts().all`. */
 export async function poolMonths(session: Session, f: PoolFilters): Promise<{ month: string; n: number }[]> {
   if (!can(session, "pool.read", { type: "material", business: null })) return [];
   const d = dateOf(f);
   const m = sql<string>`to_char(${d} at time zone 'Europe/Riga', 'YYYY-MM')`;
   const rows = await db().select({ month: m, n: sql<number>`count(*)::int` }).from(M)
-    .where(where(session, { ...f, from: null, to: null })).groupBy(m).orderBy(desc(m));
+    .where(and(where(session, { ...f, from: null, to: null }), viewerOnlyOf(session))).groupBy(m).orderBy(desc(m));
   return rows.map((r) => ({ month: String(r.month), n: Number(r.n) }));
 }

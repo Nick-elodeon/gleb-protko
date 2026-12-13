@@ -16,12 +16,16 @@ export type PostSource = {
   caption: string; brief: string; cover: string | null; error: string | null; ideaId: string | null; flag?: CalendarFlag;
   /** The approver's right to move a post that stands in the schedule. */
   canApprove: boolean;
+  /** Round 2: a «ready» post waits for approval only while its approval card is open (awaiting-approval.ts); absent = as before (waits). */
+  awaiting?: boolean;
   /** Stage 2: the series the post belongs to, and whether a sticker story waits to be put out by hand. */
   series?: import('./types').CalendarSeries;
   manualWait?: boolean;
 };
 export type IdeaSource = {
   id: string; business: string | null; source: string; format: string; status: string; plannedAt: Date; title: string; hook: string; postId: string | null; details: unknown;
+  /** The plan run the idea came from (null = added by hand): a «new» idea of a run is a proposal waiting for «Одобрить план». */
+  planRunId?: string | null;
   ie: IdeaEngineMeta | null; genre?: string;
 };
 export type CalendarSources = { posts: PostSource[]; ideas: IdeaSource[]; deliveries: DeliverySource[] };
@@ -78,7 +82,8 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
   if (!brand) return null;
   const live = deliveries.filter((delivery) => delivery.status !== 'cancelled');
   const fromDeliveries = deliveryState(live);
-  const base = POST_STATE[post.status] ?? 'draft';
+  // one definition of «ждёт одобрения»: a «ready» post without an open approval card is not waiting for anyone
+  const base = post.status === 'ready' && post.awaiting === false ? 'draft' : POST_STATE[post.status] ?? 'draft';
   const state: CalendarState = fromDeliveries ?? base;
   const at = post.status === 'published' || state === 'published' || state === 'partial' ? post.publishedAt ?? post.scheduledAt : post.scheduledAt ?? post.publishedAt;
   if (!at || !inRange(at, options)) return null;
@@ -109,33 +114,53 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
   });
 }
 
+/** Round 2: an idea of a plan that is proposed and not yet approved (accepting the plan turns «new» into «planned», plan-run.ts). */
+export const isProposal = (row: Pick<IdeaSource, 'status' | 'planRunId'>): boolean => row.status === 'new' && !!row.planRunId;
+/**
+ * The plan board shows an idea at its own time (plan-board.tsx, ideaView): a plan idea stands on a slot of the brand, so it has a real time.
+ * Only an idea dated by hand without a time (details.timeSet false/absent and no plan run) is a «whole day» idea.
+ */
+export const ideaTimed = (row: Pick<IdeaSource, 'details' | 'planRunId'>): boolean => {
+  const set = record(row.details).timeSet;
+  return set === true || (set !== false && !!row.planRunId);
+};
+
 function threadsEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null {
   const brand = row.business ? options.brands.get(row.business) : undefined;
   if (!brand || row.status === 'dropped') return null;
   const details = record(row.details);
   const info = record(details.threads);
   const week = text(info.weekStart);
-  const state: CalendarState = row.status === 'done' ? 'published' : row.status === 'in_work' ? 'approved' : text(info.text).trim() ? 'draft' : 'idea';
+  const proposal = isProposal(row);
+  const state: CalendarState = row.status === 'done' ? 'published' : row.status === 'in_work' ? 'approved' : proposal ? 'idea' : text(info.text).trim() ? 'draft' : 'idea';
   const link = safePermalink(record(info.publish).permalink);
   return finish({
     key: `threads:${row.id}`, kind: state === 'published' ? 'published' : 'threads', state, brand: brand.slug, at: row.plannedAt.toISOString(), timed: true,
     title: clipTitle(row.title || text(info.text)), format: 'threads', networks: ['threads'], ideaId: row.id, threads: { week },
-    ...(link ? { permalink: link } : {}), ...(row.hook ? { hook: row.hook } : {}),
+    ...(link ? { permalink: link } : {}), ...(row.hook ? { hook: row.hook } : {}), ...(proposal ? { proposal: true as const } : {}),
     // a Threads text keeps its time in the Threads week
     move: null, rev: row.plannedAt.toISOString(),
   });
 }
 
+/**
+ * Round 2 (13.12): the calendar showed 10 of the 14 ideas of «Идеи недели». The calendar now shows every idea the plan board shows on that
+ * week (not dropped): a proposal, a planned idea, and an idea already in work whose post is not on the calendar's screen (no date yet, or
+ * another week) — at the plan's own time. An idea whose post stands in the range is that post's card (one thing, one card).
+ */
+const IDEA_STATE: Record<string, CalendarState> = { new: 'idea', planned: 'idea', in_work: 'draft', done: 'published' };
 function ideaEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null {
   const brand = row.business ? options.brands.get(row.business) : undefined;
-  if (!brand || (row.status !== 'new' && row.status !== 'planned')) return null;
+  const state = IDEA_STATE[row.status];
+  if (!brand || !state) return null;
   const format: CalendarFormat = row.format === 'story' || row.format === 'reel' || row.format === 'post' || row.format === 'carousel' ? row.format : 'carousel';
   const networks = row.ie ? [...new Set(row.ie.channels.map((channel) => channel.network))] as CalendarNetwork[] : [];
   return finish({
-    key: `idea:${row.id}`, kind: 'idea', state: 'idea', brand: brand.slug, at: row.plannedAt.toISOString(), timed: record(row.details).timeSet === true,
+    key: `idea:${row.id}`, kind: 'idea', state, brand: brand.slug, at: row.plannedAt.toISOString(), timed: ideaTimed(row),
     title: clipTitle(row.title), format, networks, ideaId: row.id, ...(row.genre ? { genre: row.genre } : {}),
-    ...(row.hook ? { hook: row.hook } : {}), ...(row.ie ? { ie: row.ie } : {}),
-    move: brand.writable ? 'idea' : null, rev: row.plannedAt.toISOString(),
+    ...(row.hook ? { hook: row.hook } : {}), ...(row.ie ? { ie: row.ie } : {}), ...(isProposal(row) ? { proposal: true as const } : {}),
+    ...(row.postId ? { contentId: row.postId } : {}),
+    move: brand.writable && state === 'idea' ? 'idea' : null, rev: row.plannedAt.toISOString(),
   });
 }
 
@@ -146,15 +171,16 @@ export function buildCalendarEntries(sources: CalendarSources, options: BuildOpt
   for (const delivery of sources.deliveries) deliveriesByPost.set(delivery.postId, [...(deliveriesByPost.get(delivery.postId) ?? []), delivery]);
   const entries: CalendarEntry[] = [];
   const covered = new Set<string>();
+  const shownPosts = new Set<string>();
   for (const post of sources.posts) {
-    if (post.ideaId) covered.add(post.ideaId);
     const entry = postEntry(post, deliveriesByPost.get(post.id) ?? [], post.ideaId ? ideasById.get(post.ideaId) : undefined, options);
-    if (entry) entries.push(entry);
+    if (entry) { entries.push(entry); shownPosts.add(post.id); if (post.ideaId) covered.add(post.ideaId); }
   }
   // a Threads text born from an idea stands for that idea
   for (const row of sources.ideas) if (row.source === 'threads') { const id = text(record(record(row.details).threads).ideaId); if (id) covered.add(id); }
   for (const row of sources.ideas) {
-    if (row.postId) covered.add(row.id);
+    // the idea's post is a card of this range: the post stands for the idea. A post out of the range (no date, another week) does not.
+    if (row.postId && shownPosts.has(row.postId)) covered.add(row.id);
     if (!inRange(row.plannedAt, options)) continue;
     const entry = row.source === 'threads' ? threadsEntry(row, options) : covered.has(row.id) ? null : ideaEntry(row, options);
     if (entry) entries.push(entry);

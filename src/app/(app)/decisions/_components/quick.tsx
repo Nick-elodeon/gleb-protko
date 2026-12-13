@@ -7,8 +7,11 @@ import { Sheet } from "@/components/ui/sheet";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui";
 import { t } from "@/i18n";
+import { FEED_GROUP_ORDER, type FeedGroup } from "@/lib/decisions/groups";
 
-type Item = { id: string; kind: string; title: string; body?: string; href: string; at: string };
+type Item = { id: string; kind: string; title: string; body?: string; href: string; at: string; group?: FeedGroup };
+type Groups = Record<FeedGroup, number>;
+const GROUP_TITLE: Record<FeedGroup, (n: number) => string> = { posts: (n) => t("decisions.groups.posts", { n }), decisions: (n) => t("decisions.groups.decisions", { n }), tasks: (n) => t("decisions.groups.tasks", { n }) };
 const KIND: Record<string, string> = { get outbox() { return t("decisions.common.otpravitVruchnuyu"); }, get review() { return t("decisions.quick.proverit"); }, get mention() { return t("decisions.quick.upominanie"); }, get assignment() { return t("decisions.quick.naznachenie"); }, get info() { return t("decisions.quick.kSvedeniyu"); } };
 const HINT_KEY = "gp.tgHintDismissed";
 
@@ -21,9 +24,10 @@ export function DecisionsQuick() {
   const [n, setN] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
+  const [groups, setGroups] = useState<Groups | null>(null);
   const [hint, setHint] = useState(false);
 
-  const refresh = useCallback(() => { api<{ n: number }>("/api/decisions/count").then((r) => setN(r.n)).catch(() => undefined); }, []);
+  const refresh = useCallback(() => { api<{ n: number; groups?: Groups }>("/api/decisions/count").then((r) => { setN(r.n); if (r.groups) setGroups(r.groups); }).catch(() => undefined); }, []);
   useEffect(() => { refresh(); }, [refresh, path]);
   useEffect(() => {
     if (typeof window === "undefined" || localStorage.getItem(HINT_KEY)) return;
@@ -33,7 +37,8 @@ export function DecisionsQuick() {
   useEffect(() => {
     if (!open) return;
     setItems(null);
-    api<{ items: Item[] }>("/api/decisions?tab=mine&limit=12").then((r) => setItems(r.items)).catch(() => setItems([]));
+    // the same rows as the number in the header (round 2): every row, grouped — posts to approve, other decisions, technical tasks
+    api<{ items: Item[]; total: number; groups?: Groups }>("/api/decisions?tab=mine&limit=60").then((r) => { setItems(r.items); setN(r.total); if (r.groups) setGroups(r.groups); }).catch(() => setItems([]));
   }, [open]);
 
   if (path.startsWith("/decisions") && !hint) return null;
@@ -50,8 +55,11 @@ export function DecisionsQuick() {
         {items === null ? <EmptyState type="loading" bare rows={4} />
           : items.length === 0 ? <EmptyState type="done" bare title={t("decisions.common.vseResheno")} text={t("decisions.quick.novyhResheniyNet")} />
             : (
+              <div className="space-y-4">{FEED_GROUP_ORDER.filter((g) => items.some((i) => (i.group ?? "decisions") === g)).map((g) => (
+              <section key={g} aria-label={GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => (i.group ?? "decisions") === g).length)} data-group={g}>
+              <h3 className="px-1 pb-1 text-small font-semibold text-muted">{GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => (i.group ?? "decisions") === g).length)}</h3>
               <ul className="divide-y divide-line">
-                {items.map((i) => (
+                {items.filter((i) => (i.group ?? "decisions") === g).map((i) => (
                   <li key={i.id}>
                     <Link href={i.kind === "outbox" ? `/decisions?kind=outbox&task=${i.id.split(":")[1]}` : i.kind === "review" ? "/decisions" : i.href} onClick={() => setOpen(false)} className="flex min-h-[52px] items-start gap-3 px-1 py-2.5 hover:bg-stone">
                       <span className="mt-0.5 shrink-0 rounded-full bg-stone-2 px-2 py-0.5 text-micro font-semibold text-muted">{KIND[i.kind] ?? t("decisions.quick.reshenie2")}</span>
@@ -60,6 +68,8 @@ export function DecisionsQuick() {
                   </li>
                 ))}
               </ul>
+              </section>
+              ))}</div>
             )}
       </Sheet>
       {hint && (

@@ -1869,5 +1869,7 @@
   "content.realise.speechAutoHeard": "Авто · {lang}",
   "content.realise.langsHint": "Язык видео — на каком говорят в ролике (по умолчанию узнаю сам). Язык титров — на каком будут титры и подпись поста.",
   "content.poolGrid.makePost": "Сделать пост",
-  "content.poolGrid.otherFormats": "Другие форматы"
+  "content.poolGrid.otherFormats": "Другие форматы",
+  "content.cal.slotFree": "+ свободно {time}",
+  "content.cal.state.ideaProposal": "Идея · ждёт одобрения плана"
 }

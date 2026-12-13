@@ -1869,5 +1869,7 @@
   "content.realise.speechAutoHeard": "Auto · {lang}",
   "content.realise.langsHint": "Video valoda — kurā valodā runā video (pēc noklusējuma noteikšu pats). Titru valoda — kurā būs titri un ieraksta paraksts.",
   "content.poolGrid.makePost": "Izveidot ierakstu",
-  "content.poolGrid.otherFormats": "Citi formāti"
+  "content.poolGrid.otherFormats": "Citi formāti",
+  "content.cal.slotFree": "+ brīvs {time}",
+  "content.cal.state.ideaProposal": "Ideja · gaida plāna apstiprinājumu"
 }

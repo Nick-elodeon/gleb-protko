@@ -94,11 +94,12 @@ export const GROUP_KEY: Record<StatusKey, CalKey> = {
   approved: 'cal.day.group.approved', draft: 'cal.day.group.draft', published: 'cal.day.group.published', idea: 'cal.day.group.idea',
 };
 /** What an entry is called: «Не подтверждена» replaces «Не опубликована» for a post the network did not confirm (the colour and the group stay those of a failure). */
-export const statusName = (t: (key: CalKey) => string, entry: Pick<CalendarEntry, 'status' | 'sub'>): string =>
-  entry.sub === 'unconfirmed' ? t(SUB_KEY.unconfirmed) : t(STATUS_KEY[entry.status]);
+/** Round 2: an idea of a proposed plan is «Идея · ждёт одобрения плана» (never «Черновик»). */
+export const statusName = (t: (key: CalKey) => string, entry: Pick<CalendarEntry, 'status' | 'sub'> & { proposal?: true }): string =>
+  entry.proposal ? t('cal.state.ideaProposal') : entry.sub === 'unconfirmed' ? t(SUB_KEY.unconfirmed) : t(STATUS_KEY[entry.status]);
 /** «Опубликована. Опубликована не везде» as one phrase, for a label read aloud. */
-export const statusLabel = (t: (key: CalKey) => string, entry: Pick<CalendarEntry, 'status' | 'sub'>): string =>
-  entry.sub && entry.sub !== 'unconfirmed' ? `${t(STATUS_KEY[entry.status])}. ${t(SUB_KEY[entry.sub])}` : statusName(t, entry);
+export const statusLabel = (t: (key: CalKey) => string, entry: Pick<CalendarEntry, 'status' | 'sub'> & { proposal?: true }): string =>
+  entry.sub && entry.sub !== 'unconfirmed' && !entry.proposal ? `${t(STATUS_KEY[entry.status])}. ${t(SUB_KEY[entry.sub])}` : statusName(t, entry);
 export const kindKey = (kind: CalendarEntry['kind']): CalKey => (kind === 'idea' || kind === 'threads' ? 'cal.kind.idea' : kind === 'material' ? 'cal.kind.material' : 'cal.kind.post');
 export const formatKey = (format: CalendarEntry['format']): CalKey => {
   switch (format) {

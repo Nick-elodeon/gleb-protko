@@ -10,6 +10,7 @@ import type { Business } from "@/lib/db/schema";
 import type { Session } from "@/lib/auth";
 import { notThreadsFeedRow } from "./d/threads-sql";
 import { livePost } from "@/lib/content/live-posts";
+import { awaitingApprovalCond } from "@/lib/content/awaiting-approval";
 
 const item = z.object({
   id: z.string().min(1), business: z.enum(["polar", "homestory"]), format: z.string(), title: z.string().min(1), status: z.string().min(1),
@@ -22,7 +23,7 @@ export const contentOverviewSchema = z.object({
 });
 export type ContentOverview = z.infer<typeof contentOverviewSchema>;
 
-/** Statuses SA counts as «на проверке» (REVIEW / pending_review): the panel's «на согласовании». */
+/** Statuses SA counts as «на проверке» (REVIEW / pending_review). The count itself uses `awaitingApprovalCond` (a ready post with an open card too). */
 export const REVIEW_STATUSES = ["pending_approval"] as const;
 const DAY = 86_400_000;
 
@@ -37,7 +38,8 @@ export async function contentOverview(s: Session, only: Business | "all", now = 
   const count = sql<number>`count(*)::int`;
   const weekAgo = new Date(now.getTime() - 7 * DAY), twoWeeksAgo = new Date(now.getTime() - 14 * DAY);
   const [[review], [scheduled], [week], [prevWeek], [ideas], upcomingRows, recentRows] = await Promise.all([
-    db().select({ n: count }).from(P).where(and(inBiz, inArray(P.status, [...REVIEW_STATUSES]))),
+    // «ждёт одобрения»: the one definition of awaiting-approval.ts (pending_approval, or ready with an open approval card)
+    db().select({ n: count }).from(P).where(and(inBiz, awaitingApprovalCond())),
     db().select({ n: count }).from(P).where(and(inBiz, eq(P.status, "scheduled"), gte(P.scheduledAt, now))),
     db().select({ n: count }).from(P).where(and(inBiz, eq(P.status, "published"), gte(P.publishedAt, weekAgo), lt(P.publishedAt, now))),
     db().select({ n: count }).from(P).where(and(inBiz, eq(P.status, "published"), gte(P.publishedAt, twoWeeksAgo), lt(P.publishedAt, weekAgo))),

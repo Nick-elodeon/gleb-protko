@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
-import { ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
+import { getIdea, ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
 import { aiReady } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getScope } from "@/lib/scope";
@@ -43,7 +43,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   }
   // P1-15: every business's own language (a RU brand writes RU); the board and the idea window start from it, never from a fixed LV
   const brandLang = Object.fromEntries(await Promise.all(s.businesses.map(async (b) => [b, brandFirstLang((await getBrand(b).catch(() => null))?.defaultLanguages)] as const))) as Record<string, PlanLang>;
-  const ideas = await ideaViewsWithPosts(await listIdeas(s, { limit: 400 }));
+  const listed = await listIdeas(s, { limit: 400 });
+  // round 2: `?idea=<id>` (calendar, studio) always opens that idea, even when it is not among the first 400 of the list
+  const wanted = sp.idea && !listed.some((i) => i.id === sp.idea) ? await getIdea(s, sp.idea).catch(() => null) : null;
+  const ideas = await ideaViewsWithPosts(wanted ? [...listed, wanted] : listed);
   return (
     <div className="space-y-4">
       <PlanViewTabs current={named} />

@@ -13,8 +13,9 @@ export function DayExtras({ ctx, day, slots = false }: { ctx: ViewCtx; day: stri
   if (!occasions.length && !free.length) return null;
   return <>
     {occasions.map((o) => <Link key={o.id} href="/content/trends?tab=season" className="cal-occasion" title={o.name} prefetch={false}>{o.name}</Link>)}
-    {free.map((s) => <Link key={`${s.time}${s.format}${s.business}`} href={`/content/studio?new=1&at=${day}T${s.time}&format=${s.format}&biz=${s.business}`} className="cal-slot" title={t("content.planCal.freeSlot")} prefetch={false}>
-      <b>{s.time}</b><span>{s.business === 'polar' ? 'Polar' : 'HomeStory'}</span></Link>)}
+    {/* round 2: a free slot is a light «+ свободно 18:00», never a dashed plate that reads as a post; the brand is in the hint */}
+    {free.map((s) => <Link key={`${s.time}${s.format}${s.business}`} href={`/content/studio?new=1&at=${day}T${s.time}&format=${s.format}&biz=${s.business}`} className="cal-slot" data-slot="free"
+      title={`${t("content.planCal.freeSlot")} · ${s.business === 'polar' ? 'Polar' : 'HomeStory'}`} prefetch={false}>{t("content.cal.slotFree", { time: s.time })}</Link>)}
   </>;
 }
 

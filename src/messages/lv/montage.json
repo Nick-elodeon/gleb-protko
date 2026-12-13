@@ -510,18 +510,8 @@
   "montage.edtext.rangeLabel": "Izvēlēto vārdu teksts",
   "montage.edtext.rangeHint": "Pārrakstiet iezīmēto, kā vēlaties. Enter — saglabāt, Esc — atcelt. Skaņa nemainās, mainās tikai titri.",
   "montage.edtext.close": "Aizvērt",
-  "montage": {
-    "whole": {
-      "tooLongSeveral": "Video, kuros runā, kopā ir garāki par {min} min — tik daudz pilnībā nesamontēt. Noņemiet daļu video vai «negriezt» (tad būs labāko fragmentu montāža)."
-    },
-    "roles": {
-      "wholeMark": "pilnībā"
-    },
-    "intent": {
-      "why": {
-        "several": "Labāko fragmentu montāža — izvēlēti vairāki video. Lai katru atstātu pilnībā, uzrakstiet «negriezt» vai pieskarieties pirmajam punktam.",
-        "wholeSeveral": "Katrs video, kurā runā, iet pilnībā, saraksta secībā, ar savu skaņu un titriem; «tikai attēls» — papildkadri virs runas, bez skaņas."
-      }
-    }
-  }
+  "montage.whole.tooLongSeveral": "Video, kuros runā, kopā ir garāki par {min} min — tik daudz pilnībā nesamontēt. Noņemiet daļu video vai «negriezt» (tad būs labāko fragmentu montāža).",
+  "montage.roles.wholeMark": "pilnībā",
+  "montage.intent.why.several": "Labāko fragmentu montāža — izvēlēti vairāki video. Lai katru atstātu pilnībā, uzrakstiet «negriezt» vai pieskarieties pirmajam punktam.",
+  "montage.intent.why.wholeSeveral": "Katrs video, kurā runā, iet pilnībā, saraksta secībā, ar savu skaņu un titriem; «tikai attēls» — papildkadri virs runas, bez skaņas."
 }

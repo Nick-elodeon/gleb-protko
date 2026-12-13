@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5887,
-    "lvDraft": 5887,
+    "ru": 5890,
+    "lvDraft": 5890,
     "lvMissing": 0
   },
   "draft": {
@@ -3865,7 +3865,6 @@
     "media.video.versionNoteFix": "draft",
     "media.video.versionNoteRules": "draft",
     "media.video.why": "draft",
-    "montage": "draft",
     "montage.auto.claimFailed": "draft",
     "montage.auto.retry": "draft",
     "montage.auto.saved": "draft",
@@ -4155,7 +4154,9 @@
     "montage.intent.why.captionsOnly": "draft",
     "montage.intent.why.cut": "draft",
     "montage.intent.why.long": "draft",
+    "montage.intent.why.several": "draft",
     "montage.intent.why.text": "draft",
+    "montage.intent.why.wholeSeveral": "draft",
     "montage.keys.deselect": "draft",
     "montage.keys.ends": "draft",
     "montage.keys.frame": "draft",
@@ -4215,6 +4216,7 @@
     "montage.roles.talksPlain": "draft",
     "montage.roles.tapAria": "draft",
     "montage.roles.whole": "draft",
+    "montage.roles.wholeMark": "draft",
     "montage.speech.align": "draft",
     "montage.speech.fix": "draft",
     "montage.speech.holes": "draft",
@@ -4377,6 +4379,7 @@
     "montage.whole.renderNote": "draft",
     "montage.whole.tooBig": "draft",
     "montage.whole.tooLong": "draft",
+    "montage.whole.tooLongSeveral": "draft",
     "nav.common.chtoPoprobovat": "spec §3.5",
     "nav.common.marketing": "draft",
     "nav.common.nastroyki": "spec §3.5",

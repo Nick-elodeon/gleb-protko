@@ -1,21 +1,21 @@
 import { notFound, redirect } from "next/navigation";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { getScope, scopeBiz } from "@/lib/scope";
-import { createIdea } from "@/lib/content/d/ideas";
 import { realiseHref } from "@/lib/content/d/realise-pure";
-import { QUICK_CAROUSEL_SOURCE, quickCarouselTitle } from "@/lib/content/carousel/quick-start";
+import { findOpenQuickIdea, openQuickIdea, virtualQuickIdea } from "@/lib/content/carousel/quick-idea";
+import { realiseView } from "../../plan/realise/[id]/view";
 
 export const dynamic = "force-dynamic";
 
 /**
  * «Новая карусель» (owner 13.12: «выделить фотки, дать задание и всё»): every way to start a carousel («+ Создать» → Карусель, Студия,
- * «Сделать ещё одну такую») lands on the ONE «Реализовать» screen of the plan — photos, «Что сделать», «Понял так», «Сделать». A start
- * without a plan idea gets its own quiet idea (one open per person and business is reused, never a pile of empty ones).
+ * «Сделать ещё одну такую») lands on the ONE «Сделать пост» screen of the plan — photos, «Что сделать», «Понял так», «Сделать». A start
+ * without a plan idea gets its own quiet idea only when «Сделать» is pressed (redesign 13.12; one open per person and business is reused).
  */
 export default async function NewCarouselPage({ searchParams }: { searchParams: Promise<{ biz?: string; again?: string }> }) {
   const sp = await searchParams;
@@ -30,16 +30,9 @@ export default async function NewCarouselPage({ searchParams }: { searchParams: 
   const business: Business = (again && (writable as readonly string[]).includes(again.business) ? again.business
     : (writable as readonly string[]).includes(sp.biz ?? "") ? sp.biz : scoped[0] ?? writable[0]) as Business;
   const brief = again?.brief?.trim() ?? "";
-  // an open quick idea of this person and business (nothing started from it yet) is reused
-  const [open] = await db().select({ id: schema.contentIdeas.id }).from(schema.contentIdeas).where(and(
-    eq(schema.contentIdeas.business, business), eq(schema.contentIdeas.source, QUICK_CAROUSEL_SOURCE), isNull(schema.contentIdeas.postId),
-    sql`${schema.contentIdeas.details}->>'quickBy' = ${s.userId}`, sql`not (coalesce(${schema.contentIdeas.details}, '{}'::jsonb) ? 'realise')`,
-  )).orderBy(desc(schema.contentIdeas.createdAt)).limit(1);
-  let id = open?.id;
-  if (id) {
-    await db().update(schema.contentIdeas).set({ title: quickCarouselTitle(brief), details: sql`coalesce(${schema.contentIdeas.details}, '{}'::jsonb) || ${JSON.stringify({ quickBrief: brief })}::jsonb`, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, id));
-  } else {
-    id = (await createIdea(s, { business, title: quickCarouselTitle(brief), format: "carousel", source: QUICK_CAROUSEL_SOURCE, details: { quickBrief: brief, quickBy: s.userId } })).id;
-  }
-  redirect(realiseHref(id, "carousel"));
+  // the person's open quick idea of this business (nothing started from it yet) is reused, with this request
+  const open = await findOpenQuickIdea(s.userId, business);
+  if (open) redirect(realiseHref(await openQuickIdea(s, business, brief), "carousel"));
+  // redesign 13.12: no idea is created by opening this screen — only «Сделать» makes it (the API's `quickNew`)
+  return realiseView(s, virtualQuickIdea(s.userId, business, brief), "carousel", flags, true);
 }

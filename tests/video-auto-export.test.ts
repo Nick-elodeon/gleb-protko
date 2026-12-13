@@ -34,7 +34,12 @@ describe("autoExportStep", () => {
     expect(autoExportStep({ ...base, stopped: 7 }).kind).toBe("none");
     expect(autoExportStep({ ...base, failed: 7, savedVersion: 8 })).toEqual({ kind: "start", version: 8 });
   });
-  it("a closed tab resumes: the saved version still has no file on the next open", () => {
+  it("redesign 13.12: opening the editor never renders by itself; a version saved here does", () => {
+    // opened on v7 without a file: nothing starts (the person presses «Выгрузить видео»)
+    expect(autoExportStep({ ...base, openedVersion: 7 }).kind).toBe("none");
+    // a save in this session (v8) is rendered by itself, as the owner wanted
+    expect(autoExportStep({ ...base, openedVersion: 7, savedVersion: 8 })).toEqual({ kind: "start", version: 8 });
+    // the old rule when the caller does not say which version was opened
     expect(autoExportStep({ ...base, running: null })).toEqual({ kind: "start", version: 7 });
   });
 });

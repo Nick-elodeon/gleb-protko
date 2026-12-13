@@ -105,6 +105,8 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
    * choice about the post goes on to the newer one). A failed or stopped render is not restarted in a loop: one «Повторить» button.
    */
   const [renderVersion, setRenderVersion] = useState<number | null>(null);
+  // redesign 13.12: the version the editor opened with is never rendered by itself (no hidden export on open); a save here is
+  const openedVersion = useRef<number>(ed.savedVersion);
   const [autoRun, setAutoRun] = useState(false);
   const [failed, setFailed] = useState<number | null>(null);
   const [stopped, setStopped] = useState<number | null>(null);
@@ -191,7 +193,7 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
     try {
       await api(`/api/posts/${link.postId}`, { method: "PATCH", body: { metaAudio: v } });
       setLink((l) => (l ? { ...l, metaAudio: v } : l));
-      ed.say(v ? "Музыка Instagram выбрана. Пост нужно согласовать заново." : "Музыка Instagram убрана.", "ok");
+      ed.say(v ? "Музыка Instagram выбрана. Пост нужно одобрить заново." : "Музыка Instagram убрана.", "ok");
     } catch (e) { setLinkErr(errorMessage(e)); } finally { setAudioBusy(false); }
   }
 
@@ -220,8 +222,10 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
   const hold = !ed.file || ed.audioState === "working" || ed.asr.busy || ed.musicLoading || (!!ed.mp.anims?.length && ed.layerReady === false) || !!ed.holdExport || !!ask || !!waitFile;
   const step = autoExportStep({
     canWrite: ed.canWrite && hasEncoder, savedVersion: ed.savedVersion, exportedVersion: serverExport.has ? serverExport.version : null,
-    dirty: ed.dirty, saving: ed.saving, hold, running: progress ? { version: renderVersion } : null, failed, stopped,
+    dirty: ed.dirty, saving: ed.saving, hold, running: progress ? { version: renderVersion } : null, failed, stopped, openedVersion: openedVersion.current,
   });
+  /** the opened version has no file and nothing renders it by itself: the person's «Выгрузить видео» is the way */
+  const openGate = ed.savedVersion <= openedVersion.current;
   const stepKey = step.kind === "none" ? "" : `${step.kind}:${step.version}`;
   useEffect(() => {
     if (step.kind === "cancel") { superseded.current = true; abort.current?.abort(); return; }
@@ -246,6 +250,7 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
     : !ed.canWrite ? "" : !hasEncoder ? t("montage.autoExport.unsupported")
     : ed.dirty ? t("montage.autoExport.afterSave")
     : !ed.file && !ed.sourceLoading ? t("montage.autoExport.needFile", { v: ed.savedVersion })
+    : openGate ? ""
     : t("montage.autoExport.soon", { v: ed.savedVersion });
   return (
     <div className="space-y-4" data-testid="publish-panel">
@@ -325,6 +330,9 @@ export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 
         {!progress && !uploading && !ask && !waitFile && !err && !waitText && (ed.file || ed.sourceLoading) && (
           <button type="button" className={clsx("mt-2 min-h-[44px]", view.kind === "current" || ed.canWrite ? "btn-ghost" : "btn-primary")} onClick={() => void request()} data-testid="export-btn">
             {view.kind === "current" ? t("montage.autoExport.rebuild") : t("montage.autoExport.build")}</button>
+        )}
+        {openGate && view.kind !== "current" && !progress && !uploading && !ask && !waitFile && !err && !waitText && (ed.file || ed.sourceLoading) && (
+          <p className="mt-1 text-xs text-muted" data-testid="export-open-hint">{t("montage.autoExport.openHint")}</p>
         )}
       </section>
 

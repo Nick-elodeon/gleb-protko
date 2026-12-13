@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
+import { HttpError } from "@/lib/auth";
 import { dSession } from "../../_d";
 import { getIdea, ideaView } from "@/lib/content/d/ideas";
 import { realiseIdea, realiseState } from "@/lib/content/d/realise";
+import { NEW_QUICK_IDEA_ID, openQuickIdea } from "@/lib/content/carousel/quick-idea";
 
 /** GET /api/content/plan/realise?id= — the realisation state of one idea (the realise screen polls it; a reload reads it again). */
 export const GET = route(async (req: Request) => {
@@ -14,7 +16,10 @@ export const GET = route(async (req: Request) => {
 
 const Lang = z.enum(["lv", "ru", "en"]);
 const Body = z.object({
-  id: z.string().uuid(),
+  /** the idea; left out for a quick carousel that has no idea yet (`quickNew`, redesign 13.12) */
+  id: z.string().uuid().optional(),
+  /** `/content/carousel/new`: the quiet idea is made (or the person's open one reused) only now, on «Сделать» */
+  quickNew: z.object({ business: z.enum(["polar", "homestory"]), brief: z.string().max(4000) }).optional(),
   format: z.enum(["reel", "carousel", "post", "story"]),
   /** the idea's text (prefilled, the person may edit it): the montage request / the carousel request / the post brief */
   request: z.string().max(4000),
@@ -35,7 +40,9 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await dSession("content.plan", true);
   const b = await parseBody(req, Body);
-  const { id, ...input } = b;
+  const { id: given, quickNew, ...input } = b;
+  const id = given && given !== NEW_QUICK_IDEA_ID ? given : quickNew ? await openQuickIdea(s, quickNew.business, quickNew.brief || input.request) : null;
+  if (!id) throw new HttpError(400, "Не найдена идея поста. Откройте экран заново.");
   const state = await realiseIdea(s, id, input);
   return json({ state, idea: ideaView(await getIdea(s, id)) });
 });

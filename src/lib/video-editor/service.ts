@@ -70,7 +70,21 @@ export async function getProject(s: Session, id: string): Promise<VideoProject> 
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw NOT_FOUND();
   const [p] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, id));
   if (!p || p.deletedAt || !sees(s, p.business)) throw NOT_FOUND();
-  return p;
+  return (await dropDeadPostLinks([p]))[0]!;
+}
+
+/**
+ * Redesign 13.12 (dead ends): a project whose post was deleted kept the post's id, so «К посту» and «Reels-пост» led to a 404.
+ * The link is dropped where it is read (the post is gone for good): the editor then offers «Создать пост Reels» and the list shows no chip.
+ */
+export async function dropDeadPostLinks<T extends { id: string; postId: string | null }>(rows: T[]): Promise<T[]> {
+  const ids = [...new Set(rows.map((r) => r.postId).filter((x): x is string => !!x))];
+  if (!ids.length) return rows;
+  const alive = new Set((await db().select({ id: schema.posts.id }).from(schema.posts).where(inArray(schema.posts.id, ids))).map((r) => r.id));
+  const dead = rows.filter((r) => r.postId && !alive.has(r.postId));
+  if (!dead.length) return rows;
+  await db().update(schema.videoProjects).set({ postId: null }).where(and(inArray(schema.videoProjects.id, dead.map((r) => r.id)), inArray(schema.videoProjects.postId, dead.map((r) => r.postId!))));
+  return rows.map((r) => (r.postId && !alive.has(r.postId) ? { ...r, postId: null } : r));
 }
 const writable = async (s: Session, id: string) => {
   const p = await getProject(s, id);
@@ -85,7 +99,7 @@ export async function listProjects(s: Session, opts: { business?: Business | nul
   const rows = await db().select().from(schema.videoProjects)
     .where(and(sql`${schema.videoProjects.business} in ${biz}`, isNull(schema.videoProjects.deletedAt), opts.includeArchived ? undefined : sql`${schema.videoProjects.status} <> 'archived'`))
     .orderBy(desc(schema.videoProjects.updatedAt)).limit(100);
-  return rows;
+  return dropDeadPostLinks(rows);
 }
 
 export type CreateInput = { business: Business; title: string; source?: { name: string; bytes: number; durationSec: number }; language?: "lv" | "ru" | "en"; doc: unknown;

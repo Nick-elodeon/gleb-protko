@@ -768,24 +768,34 @@ export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] },
 }
 
 /**
- * «Не резать» (owner 10.12: Polar, one edited video, «просто графику и титры» came back cut): the main clip whole — one piece 0…duration,
- * no pause removal; b-roll only from the OTHER clips (none over an edited video when no extra footage was given), after the hook. Pure.
+ * «Не резать» (owner 10.12: Polar, one edited video, «просто графику и титры» came back cut; owner 13.12: several clips, «никогда не «говорит
+ * только основное», когда говорят другие»): EVERY talking clip whole — one piece 0…duration each, one after another in the list's order
+ * (the main clip first), each with its own sound; no pause removal. The clips that give only the picture are b-roll over the speech (the
+ * same placeBroll as the cut: hook and call to action stay clear), never a piece of the cut. `talkers`: one clip index (the old call) or the
+ * talking clips. Pure.
  */
-export function wholeCut(main: number, durations: readonly number[], broll: readonly BrollSeg[], onDrop?: (b: BrollSeg, why: string) => void, _onShift?: (b: BrollSeg, to: number) => void) {
-  const d = +(durations[main] ?? 0).toFixed(3);
-  const segments: ClipSeg[] = [{ clip: main, start: 0, end: d }];
-  for (const b of broll) if (b.clip === main) onDrop?.(b, "from the main video itself («не резать»: b-roll only from the other videos)");
-  const candidates = broll.filter((b) => b.clip !== main);
+export function wholeCut(talkers: number | readonly number[], durations: readonly number[], broll: readonly BrollSeg[], onDrop?: (b: BrollSeg, why: string) => void, _onShift?: (b: BrollSeg, to: number) => void) {
+  const order = [...new Set(typeof talkers === "number" ? [talkers] : talkers)].filter((k) => durations[k] !== undefined).sort((x, y) => x - y);
+  if (!order.length) order.push(0);
+  const own = new Set(order);
+  const segments: ClipSeg[] = order.map((k) => ({ clip: k, start: 0, end: +(durations[k] ?? 0).toFixed(3) }));
+  const d = +segments.reduce((n, sg) => n + sg.end, 0).toFixed(3);
+  for (const b of broll) if (own.has(b.clip)) onDrop?.(b, `from a talking clip (c${b.clip + 1}) that goes whole («не резать»: b-roll only from the clips that give the picture)`);
+  const candidates = broll.filter((b) => !own.has(b.clip));
   // the same protection as the cut (owner 12.12): an edited reel has a speaker too — its hook (first 2 s) and its call to action
   // (last 2.5 s) stay clear of b-roll; the placement is the one placeBroll (openWindows) of the cut path, never a second logic
-  const prot = protectFaces([], d, { speaker: true, brollGiven: durations.length > 1 });
+  const prot = protectFaces([], d, { speaker: true, brollGiven: durations.length > own.size });
   const faces = prot.ranges.map((r) => ({ start: r.start, end: r.end }));
   return { chosen: segments, chosenSec: d, segments, seconds: d, broll: placeCandidates(candidates, d, faces, durations), candidates, faces, faceNotes: prot.notes };
 }
 
-/** The line for the director on a «не резать» build. */
-export function keepWholeRule(clips: number): string {
-  return `ВИДЕО УЖЕ СМОНТИРОВАНО (клиент выбрал «не резать»): основное видео идёт целиком, как есть — segments верни одним куском от 0 до конца основного клипа, ничего не вырезай.${clips > 1 ? " Подсъёмы (broll) — только из других клипов, поверх речи, не в первые 2 с и не в последние 2,5 с (там лицо и призыв)." : " Подсъёмы не нужны: broll верни пустым."} Нужны title, summary и genre.`;
+/** The line for the director on a «не резать» build (`talkers`: the talking clips when several talk). */
+export function keepWholeRule(clips: number, talkers: readonly number[] = [0]): string {
+  const sp = [...talkers].sort((x, y) => x - y);
+  const head = sp.length > 1
+    ? `ВИДЕО УЖЕ СМОНТИРОВАНЫ (клиент выбрал «не резать»): говорящие клипы ${sp.map((k) => `${k + 1} (clip=${k})`).join(", ")} идут каждый целиком, один за другим в этом порядке, со своим звуком — segments верни по одному куску от 0 до конца каждого из них, в этом порядке, ничего не вырезай.`
+    : "ВИДЕО УЖЕ СМОНТИРОВАНО (клиент выбрал «не резать»): основное видео идёт целиком, как есть — segments верни одним куском от 0 до конца основного клипа, ничего не вырезай.";
+  return `${head}${clips > sp.length ? " Подсъёмы (broll) — только из других клипов, поверх речи, не в первые 2 с и не в последние 2,5 с (там лицо и призыв); at — секунда итогового ролика (клипы целиком подряд)." : " Подсъёмы не нужны: broll верни пустым."} Нужны title, summary и genre.`;
 }
 
 const SHEET = { cols: 4, rows: 2, w: 270, h: 480 } as const;
@@ -863,8 +873,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const wantPlaques = !captionsOnly && input.plaques !== false;
   // «не резать» always has a main video: the one named, else the first
   const main = input.mainId && ids[0] === input.mainId ? 0 : keepWhole ? 0 : null;
-  // owner 13.12: every clip is listened to and the ones that talk give spoken pieces (one story); «не резать» / «Только титры» keep the main only
-  const multi = main !== null && !keepWhole;
+  // owner 13.12: every clip is listened to and the ones that talk give spoken pieces (one story) — with «не резать» too, where every talking
+  // clip goes whole (never «only the main one talks» when the others talk); «Только титры» keeps the main video only
+  const multi = main !== null && !captionsOnly;
   log(`start: ${input.business}, ${ids.length} video(s), main ${main === null ? "—" : "clip 1"}, b-roll ${main === null ? 0 : ids.length - 1}, captions ${input.language}, speech ${input.speechLanguage ?? "auto"}${captionsOnly ? ", CAPTIONS ONLY (no director, no b-roll, no cuts)" : keepWhole ? ", KEEP WHOLE (no cuts)" : ""}`);
   if (!ids.length || ids.length > FROM_MATERIALS.maxClips) throw new HttpError(400, `Выберите от 1 до ${FROM_MATERIALS.maxClips} видео.`);
   // «Только титры»: no frame and no clip goes to the AI director (only the heard text to the text fix, as in the editor)
@@ -1136,6 +1147,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       log(`roles: speaking ${roles.flatMap((r, k) => (r === "speaking" ? [`c${k + 1}`] : [])).join(", ")}; b-roll ${roles.flatMap((r, k) => (r === "broll" ? [`c${k + 1}`] : [])).join(", ") || "none"}`);
     }
     const speakers = new Set(roles.flatMap((r, k) => (r === "speaking" ? [k] : [])));
+    // «не резать» with several talking clips: all of them whole, one after another — up to the same 10 min as one whole video
+    if (keepWhole && speakers.size > 1) {
+      const sum = [...speakers].reduce((n, k) => n + clips[k].probe.duration, 0);
+      log(`keep whole: ${speakers.size} talking clip(s) whole one after another (${[...speakers].map((k) => `c${k + 1}`).join(", ")}), ${sum.toFixed(1)} s; b-roll from ${clips.length - speakers.size} clip(s)`);
+      if (sum > VIDEO_LIMITS.maxWholeSeconds + 0.05) throw new HttpError(413, t("montage.whole.tooLongSeveral", { min: VIDEO_LIMITS.maxWholeSeconds / 60 }));
+    }
     // owner 13.12: the captions of EVERY talking piece come from the best engine, as the main clip's — a talking clip whose words are
     // whisper's (stored at upload, from this device) is recognised by the cloud engine now (where the brand's flags allow it), in parallel,
     // within what is left of the build's sound limit; no cloud engine / over the limit / a cloud failure → the whisper words stay (said)
@@ -1199,7 +1216,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
       const content: Block[] = [];
       const brand = await brandFor(input.business);
-      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null ? `\n${multi && speakers.size > 1 ? speakersRule(roles) : mainClipRule(multi ? [...speakers][0] ?? main : main, clips.length)}` : ""}${keepWhole ? `\n${keepWholeRule(clips.length)}` : ""}` });
+      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null && !keepWhole ? `\n${multi && speakers.size > 1 ? speakersRule(roles) : mainClipRule(multi ? [...speakers][0] ?? main : main, clips.length)}` : ""}${keepWhole ? `\n${keepWholeRule(clips.length, [...speakers])}` : ""}` });
       for (const [ci, c] of clips.entries()) {
         const speech = main !== null && roles[ci] === "broll" ? "(подсъём: речи нет или она не нужна — бери отсюда только картинку в broll)"
           : c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";
@@ -1239,7 +1256,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // «не резать»: the main video whole — no pieces, no pauses cut; b-roll only from the other videos
     // every b-roll the cleaning leaves out is said in the journal (10.12: «b-roll after cleaning 2» — the c5 one vanished without a word)
     const dropLog = (b: { clip: number; at: number }, why: string) => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} left out: ${why}`);
-    const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
+    const cut = keepWhole ? wholeCut(speakers.size ? [...speakers] : main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
       : assembleCut(main !== null ? { ...withStray, segments: speakingSegments(withStray.segments ?? [], speakers) } : withStray, clips.map((c, k) => ({ duration: c.probe.duration, words: speakers.has(k) ? c.words : [], spans: c.spans })), dropLog, undefined,
         { speaker: main !== null, brollGiven: main !== null && roles.includes("broll") });
     for (const n of cut.faceNotes) log(`b-roll: ${n}`);
@@ -1380,7 +1397,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const autoAt = new Date().toISOString();
     const project = await createProject(s, {
       business: input.business, title, language: speechLanguage,
-      note: `Сборка: ${captionsOnly ? "только титры" : keepWhole ? "целиком, без нарезки" : `${segments.length} кусков`}, подсъёмов ${savedInserts.length}, слов ${kept.length}${speech === "ok" ? "" : speech === "no_speech" ? ", речи нет" : ", речь не распозналась"}`,
+      note: `Сборка: ${captionsOnly ? "только титры" : keepWhole ? (segments.length > 1 ? `целиком, ${segments.length} видео подряд` : "целиком, без нарезки") : `${segments.length} кусков`}, подсъёмов ${savedInserts.length}, слов ${kept.length}${speech === "ok" ? "" : speech === "no_speech" ? ", речи нет" : ", речь не распозналась"}`,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
       doc: {
         speechLanguage, ...(input.speechLanguage ? { speechLanguageConfirmed: true } : {}), duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,

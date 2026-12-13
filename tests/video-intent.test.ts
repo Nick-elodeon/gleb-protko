@@ -152,7 +152,9 @@ describe("намерение из текста: таблица фраз RU / LV 
     ["без плашек, титры на русском", ONE_SHORT, { whole: true, plaques: false, captionsOnly: true }],
     ["нарежь лучшие куски до 30 секунд", ONE_LONG, { whole: false, wholeWhy: "cut", plaques: true }],
     ["сократи до 40 сек, плашки и титры", ONE_LONG, { whole: false, plaques: true }],
-    ["динамичный ролик про сауну", MANY, { whole: false, wholeWhy: "default", broll: true }],
+    // owner 13.12: several clips and no «не резать» → the best pieces, said as «several»
+    ["динамичный ролик про сауну", MANY, { whole: false, wholeWhy: "several", broll: true }],
+    ["плашки в премиум стиле Polar и титры", MANY, { whole: false, wholeWhy: "several", plaques: true }],
     ["", ONE_LONG, { whole: true, wholeWhy: "long", plaques: true }],
     ["", ONE_SHORT, { whole: false, wholeWhy: "default" }],
     ["без подсъёмов", MANY, { broll: false }],
@@ -208,7 +210,8 @@ describe("намерение из текста: таблица фраз RU / LV 
     const s: IntentSignals = { ...NO_SIGNALS };
     expect(resolveIntent(s, ONE_LONG, PAIR, { whole: false }).whole).toBe(false);
     expect(resolveIntent(roughSignals("не режь"), ONE_LONG, PAIR, { whole: false })).toMatchObject({ whole: false, wholeWhy: "person" });
-    const off = resolveIntent(s, MANY, PAIR, { plaques: false, broll: false, whole: true });
+    // a «целиком» tap on a list of several clips remembers that (wholeAt): it holds for that list
+    const off = resolveIntent(s, MANY, PAIR, { plaques: false, broll: false, whole: true, wholeAt: 4 });
     expect(off.captionsOnly).toBe(true);
     expect(intentParts(resolveIntent(s, MANY, PAIR), 3).map((x) => x.id)).toEqual(["whole", "plaques", "captions", "broll"]);
     expect(intentParts(resolveIntent(s, ONE_LONG, PAIR), 0).map((x) => x.id)).toEqual(["whole", "plaques", "captions"]);

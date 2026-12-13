@@ -106,45 +106,64 @@ export function mergeSignals(rough: IntentSignals, ai: Partial<IntentSignals> | 
   };
 }
 
-/** The person's taps on the summary line (absent = what the text and the files say). */
-export type IntentOverrides = { whole?: boolean; plaques?: boolean; captions?: boolean; broll?: boolean; captionLang?: Lang };
+/**
+ * The person's taps on the summary line (absent = what the text and the files say). `wholeAt`: how many clips were on the list when
+ * «целиком / нарезка» was tapped — a tap made for ONE video never makes a list of several whole (live 13.12: a whole kept from an earlier
+ * single-video visit turned 7 picked Polar clips into «только картинка»); 0 = always (the «Только титры» link).
+ */
+export type IntentOverrides = { whole?: boolean; wholeAt?: number; plaques?: boolean; captions?: boolean; broll?: boolean; captionLang?: Lang };
 /** A single video longer than this that nobody asked to cut stays whole (an edited reel is 1–5 min; raw footage to cut comes with a task). */
 export const KEEP_WHOLE_AFTER_SEC = 60;
 
 export type ResolvedIntent = {
-  /** the main video stays whole: no cuts, no pause removal */
+  /** no cuts, no pause removal: every talking clip goes whole, in the list's order (several clips: each one whole, one after another) */
   whole: boolean;
   /** the brand's plaques / motion graphics, made on the server inside the build */
   plaques: boolean;
   captions: boolean;
-  /** b-roll from the other videos is used (false: only the main video goes to the build) */
+  /** b-roll from the other videos is used (false: only the talking videos go to the build) */
   broll: boolean;
   /** only the captions of the main video, nothing else (the «Только титры» path: the editor or the server captions build) */
   captionsOnly: boolean;
   captionLang: Lang;
   speechLang: Lang;
-  /** why `whole` is what it is (the summary says «по тексту» / «длинное видео» / «вы выбрали») */
-  wholeWhy: "person" | "text" | "long" | "additions" | "cut" | "default";
+  /**
+   * why `whole` is what it is (the screen says it under the line): person = a tap; text = «не резать» / «уже смонтировано»; long / additions =
+   * one video; cut = the text asks to cut; several = several clips and no «не резать» → the best pieces; default = one short clip
+   */
+  wholeWhy: "person" | "text" | "long" | "additions" | "cut" | "several" | "default";
 };
 
+/** Is a stored «целиком / нарезка» tap still the person's choice for a list of `count` clips? */
+export function wholeTapHolds(o: IntentOverrides, count: number): boolean {
+  if (o.whole === undefined) return false;
+  if (o.wholeAt === 0) return true;
+  // a tap from before `wholeAt` existed was made on the one-video screen
+  return (o.wholeAt ?? 1) > 1 === count > 1;
+}
+
 /**
- * Signals + files + taps → what the build does. Rules (owner 12.12):
- *  - a tap wins; «не резать» / «уже смонтировано» / «только титры» in the text → whole; a cut asked in the text → cut;
- *  - one video (no b-roll used) and the text names only additions (plaques, captions, music) → whole;
+ * Signals + files + taps → what the build does. Rules (owner 12.12, 13.12):
+ *  - a tap wins (when it was made for a list of this kind, `wholeTapHolds`); «не резать» / «уже смонтировано» / «только титры» in the text →
+ *    whole; a cut asked in the text → cut;
+ *  - SEVERAL clips and no such words → the best pieces (never whole by default: the clips' speech is the material — owner 13.12);
+ *  - one video and the text names only additions (plaques, captions, music) → whole;
  *  - one video longer than ~60 s that nobody asked to cut → whole (an already edited reel);
- *  - otherwise the montage cuts (several clips, a short raw clip, an empty text with b-roll).
- * Captions-only = whole, no plaques, no b-roll.
+ *  - otherwise the montage cuts (a short raw clip).
+ * `files.brollCount` = the OTHER clips on the list (talking or not). Captions-only = whole, no plaques, no b-roll.
  */
 export function resolveIntent(s: IntentSignals, files: { brollCount: number; mainSec: number | null }, pair: { speech: Lang; captions: Lang }, o: IntentOverrides = {}): ResolvedIntent {
   const brollAvailable = files.brollCount > 0;
+  const several = files.brollCount > 0;
   const broll = brollAvailable && (o.broll ?? (s.captionsOnly ? false : s.broll ?? true));
-  const additionsOnly = !s.cut && (s.plaques === true || s.captions === true) && !brollAvailable;
+  const additionsOnly = !s.cut && (s.plaques === true || s.captions === true) && !several;
   let whole: boolean, wholeWhy: ResolvedIntent["wholeWhy"];
-  if (o.whole !== undefined) { whole = o.whole; wholeWhy = "person"; }
+  if (wholeTapHolds(o, files.brollCount + 1)) { whole = o.whole!; wholeWhy = "person"; }
   else if (s.keep) { whole = true; wholeWhy = "text"; }
   else if (s.cut) { whole = false; wholeWhy = "cut"; }
+  else if (several) { whole = false; wholeWhy = "several"; }
   else if (additionsOnly) { whole = true; wholeWhy = "additions"; }
-  else if (!broll && (files.mainSec ?? 0) > KEEP_WHOLE_AFTER_SEC) { whole = true; wholeWhy = "long"; }
+  else if ((files.mainSec ?? 0) > KEEP_WHOLE_AFTER_SEC) { whole = true; wholeWhy = "long"; }
   else { whole = false; wholeWhy = "default"; }
   const plaques = o.plaques ?? (s.captionsOnly ? false : s.plaques ?? true);
   const captions = o.captions ?? s.captions ?? true;

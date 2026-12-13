@@ -2,7 +2,7 @@
  * Owner 13.12 (7 Polar clips; a dialogue in the lobby «кто мы и что придём ещё», «как ты?» on the stones — only ONE clip was «Основное ·
  * речь»): «это всё должно быть автоматизировано и само пониматься». Every selected clip is listened to; the ones with meaningful speech
  * talk (the director takes pieces from ANY of them, captions from each piece's own words, each piece with its own sound), silent / noise
- * clips are b-roll; one tap turns a clip over; stored words are reused (no second recognition); «не резать» is unchanged.
+ * clips are b-roll; one tap turns a clip over; stored words are reused (no second recognition); «не резать» keeps EVERY talking clip whole, one after another (owner 13.12 live).
  * The build runs for real (ffmpeg on generated clips, the database, the local storage); the AI and the recogniser are mocked.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
@@ -294,16 +294,43 @@ describe("сборка: два говорящих клипа, один немо�
     expect(r.segments.some((x) => x.clip === 0)).toBe(true);
   }, 300_000);
 
-  it("«не резать»: как раньше — слушается только основное, остальные подсъёмы, ролей нет", async () => {
+  it("«не режь» с 3 клипами (2 говорят): оба говорящих целиком по порядку, титры обоих, ничего не вырезано; немой — подсъём", async () => {
     const { lobby, silent, stones } = await four();
-    ai.picks = picks([{ clip: 0, start: 0, end: 10, why: "", keepFace: false, interview: false, fragment: false }], [{ clip: 1, start: 0, end: 3, at: 4 }]);
-    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId], lobby.materialId, { keepWhole: true, request: "Видео уже смонтировано" }), () => undefined);
+    // the director tries to cut — «не резать» ignores its segments
+    ai.picks = picks([{ clip: 0, start: 1, end: 4, why: "", keepFace: false, interview: false, fragment: false }], [{ clip: 1, start: 0, end: 3, at: 4 }]);
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId], lobby.materialId, { keepWhole: false, request: "не режь, просто титры и плашки" }), () => undefined);
     expect(r.keepWhole).toBe(true);
-    expect(r.roles).toBeUndefined();
-    expect(r.segments).toEqual([{ clip: 0, start: 0, end: expect.closeTo(10, 0) }]);
-    expect(speech.calls).toEqual([lobby.materialId]);
-    expect(ai.prompts[0]).toMatch(/ВИДЕО УЖЕ СМОНТИРОВАНО/u);
-    expect(ai.prompts[0]).not.toMatch(/Говорят \(речь расшифрована\)/u);
+    expect(r.roles?.map((x) => x.role)).toEqual(["speaking", "broll", "speaking"]);
+    // every talking clip whole, one after another, in the list's order; the silent one is never a piece of the cut
+    expect(r.segments).toEqual([{ clip: 0, start: 0, end: expect.closeTo(10, 0) }, { clip: 2, start: 0, end: expect.closeTo(10, 0) }]);
+    expect(r.seconds).toBeGreaterThan(19.5);
+    expect(r.broll.every((b) => b.clip === 1)).toBe(true);
+    // both talking clips were listened to (not «only the main one»)
+    expect(speech.calls).toEqual(expect.arrayContaining([lobby.materialId, stones.materialId]));
+    expect(ai.prompts[0]).toMatch(/ВИДЕО УЖЕ СМОНТИРОВАНЫ.*говорящие клипы 1 \(clip=0\), 3 \(clip=2\) идут каждый целиком/u);
+    const [v] = await D().select().from(S().videoVersions).where(and(eq(S().videoVersions.projectId, r.projectId), eq(S().videoVersions.version, r.version)));
+    const doc = v.doc as { keepWhole?: boolean; words: Array<{ text: string; start: number }>; buildLog?: string[] };
+    expect(doc.keepWhole).toBe(true);
+    const texts = doc.words.map((w) => w.text);
+    // the lobby's words with no pause cut (their own times), then the stones' words shifted by the whole lobby clip
+    expect(texts).toEqual([...LOBBY.map((w) => w.text), ...STONES.map((w) => w.text)]);
+    expect(doc.words[0].start).toBeCloseTo(LOBBY[0].start, 1);
+    expect(doc.words[texts.indexOf("Kā")].start).toBeGreaterThanOrEqual(9.9);
+    expect((doc.buildLog ?? []).join("\n")).toMatch(/keep whole: 2 talking clip\(s\) whole one after another \(c1, c3\)/u);
+  }, 300_000);
+
+  it("«не резать» + нажатия: «только картинка» на говорящем — он подсъём; «говорят» на немом — целиком со своим звуком", async () => {
+    const { lobby, silent, stones } = await four();
+    ai.picks = picks([{ clip: 0, start: 0, end: 10, why: "", keepFace: false, interview: false, fragment: false }], [{ clip: 2, start: 0, end: 3, at: 4 }]);
+    const r = await fm.buildFromMaterials(owner(), input([lobby.materialId, silent.materialId, stones.materialId], lobby.materialId,
+      { keepWhole: true, request: "Видео уже смонтировано", roles: { [stones.materialId]: "broll", [silent.materialId]: "speaking" } }), () => undefined);
+    expect(r.keepWhole).toBe(true);
+    expect(r.roles?.map((x) => [x.role, x.overridden])).toEqual([["speaking", false], ["speaking", true], ["broll", true]]);
+    expect(r.segments.map((x) => x.clip)).toEqual([0, 1]);
+    expect(r.segments.every((x) => x.start === 0)).toBe(true);
+    expect(r.broll.every((b) => b.clip === 2)).toBe(true);
+    // «только картинка» is not recognised at all
+    expect(speech.calls).not.toContain(stones.materialId);
   }, 300_000);
 });
 

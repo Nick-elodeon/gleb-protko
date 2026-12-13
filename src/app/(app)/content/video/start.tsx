@@ -5,7 +5,8 @@
  *   1. videos from this device (drop / pick) and/or «Из Материалов» — one list;
  *   2. every video is listened to on the server (owner 13.12: «это всё должно быть автоматизировано и само пониматься»): each one says what it
  *      is — «говорят: «Kā tu?…»» (spoken pieces and captions from it) or «без речи → подсъём» (only its picture); one tap turns it over
- *      (clip-roles.tsx). The MAIN video (kept whole by «не резать») is derived: the one that talks most;
+ *      (clip-roles.tsx) — in EVERY mode (owner 13.12: «не понимаю где теперь указать откуда брать речь»); «целиком» is a separate small
+ *      mark next to the role, never instead of it. The MAIN video is derived: the one that talks most;
  *   3. «Язык видео» / «Язык титров» — one control, remembered per business, used by both buttons;
  *   4. own text (optional) + style chips — the style is ADDED to the text (composeMontageRequest), never replaces it;
  *   5. ONE button «Сделать» (owner 12.12: «тебе по запросу всё это понимать надо. я всё пишу конкретно там») and one line of what will be
@@ -122,7 +123,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [saved, setSaved] = useState<SavedStyle[]>([]);
   const [savedPick, setSavedPick] = useState<string | null>(null);
   /** the person's taps on the line «что будет сделано» (a link «+ Создать → Только титры» starts as captions only) */
-  const [overrides, setOverrides] = useState<IntentOverrides>(() => (pre?.mode === "captions" ? { whole: true, plaques: false, broll: false } : {}));
+  const [overrides, setOverrides] = useState<IntentOverrides>(() => (pre?.mode === "captions" ? { whole: true, wholeAt: 0, plaques: false, broll: false } : {}));
   /** the AI reading of the text (null = not asked / not back yet); `for` = the text it was read from */
   const [aiRead, setAiRead] = useState<{ for: string; signals: IntentSignals } | null>(null);
   const [reading, setReading] = useState(false);
@@ -535,10 +536,13 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       setPair({ ...pair, captions: order[(order.indexOf(pair.captions) + 1) % order.length] });
       return;
     }
-    setOverrides((o) => ({ ...o, [x.id]: !x.on }));
+    // «целиком / нарезка» remembers for how many clips it was tapped (a one-video tap never makes a list of several whole)
+    setOverrides((o) => ({ ...o, [x.id]: !x.on, ...(x.id === "whole" ? { wholeAt: o.wholeAt === 0 ? 0 : items.length } : {}) }));
   };
-  const why = intent.captionsOnly ? t("montage.intent.why.captionsOnly") : intent.wholeWhy === "text" ? t("montage.intent.why.text") : intent.wholeWhy === "additions" ? t("montage.intent.why.additions")
-    : intent.wholeWhy === "long" ? t("montage.intent.why.long") : intent.wholeWhy === "cut" ? t("montage.intent.why.cut") : "";
+  const why = [intent.captionsOnly ? t("montage.intent.why.captionsOnly") : intent.wholeWhy === "text" ? t("montage.intent.why.text") : intent.wholeWhy === "additions" ? t("montage.intent.why.additions")
+    : intent.wholeWhy === "long" ? t("montage.intent.why.long") : intent.wholeWhy === "cut" ? t("montage.intent.why.cut") : intent.wholeWhy === "several" ? t("montage.intent.why.several") : "",
+    // several clips kept whole: what happens to each (talking ones one after another with their sound and captions, the others over them)
+    !intent.captionsOnly && intent.whole && items.length > 1 ? t("montage.intent.why.wholeSeveral") : ""].filter(Boolean).join(" ");
   const needText = !intent.captionsOnly && request.trim().length < 3;
 
   return (
@@ -577,8 +581,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
               {montageOrder(items, main).map((it) => {
                 const isMain = it.key === main;
                 const role = roleOf(it);
-                // «не резать»: the main video goes whole, every other one is only a picture (the build does exactly that)
-                const wholeMain = intent.whole && isMain;
                 return (
                   <li key={it.key} className="flex items-center gap-2 px-3 py-2 sm:gap-3" data-testid={isMain ? "start-item-main" : role.role === "speaking" ? "start-item-talks" : "start-item-broll"}>
                     {it.kind === "material"
@@ -592,8 +594,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                         ? <span className="block text-xs font-semibold text-bad-text" data-testid="start-item-lost">{t("montage.lost.badge")}</span>
                         : <span className="block text-xs text-muted">{durText(it.duration)} · {sizeText(it.bytes)} · {it.kind === "material" ? t("montage.start.wp1.fromMat") : t("montage.start.wp1.fromDevice")}</span>}
                     </span>
-                    {items.length > 1 || intent.whole
-                      ? <RoleChip name={it.name} role={intent.whole && !isMain ? { role: "broll", words: role.words, mine: false } : role} heard={heardOf(it)} device={it.kind === "file"} whole={wholeMain} wholeBroll={intent.whole && !isMain}
+                    {/* «целиком» only says that this clip is not cut; what it gives (speech / only the picture) is the role next to it, in every mode */}
+                    {intent.whole && (items.length === 1 || role.role === "speaking") && <span className="chip shrink-0 border border-line bg-white px-2 text-micro text-muted" data-testid="start-item-whole">{t("montage.roles.wholeMark")}</span>}
+                    {items.length > 1
+                      ? <RoleChip name={it.name} role={role} heard={heardOf(it)} device={it.kind === "file"}
                         disabled={running} onFlip={() => flip(it)} testId={isMain ? "start-main-badge" : "start-role"} />
                       : <span className="chip shrink-0 bg-ink text-white" data-testid="start-main-badge">{t("montage.start.wp1.main")}</span>}
                     <button type="button" className="btn-quiet min-h-[36px] shrink-0 !px-2" disabled={running} onClick={() => remove(it.key)} aria-label={t("montage.start.wp1.removeOne", { name: it.name })} data-testid="start-item-remove"><Icon name="x" className="h-4 w-4" /></button>

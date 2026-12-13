@@ -48,10 +48,8 @@ export function useListening(business: string, materialIds: readonly string[], l
 }
 
 /** The label of one clip (what the system decided, or the person's own pick). */
-export function roleText(r: ItemRole, heard: ScreenHearing | null | undefined, o: { device?: boolean; whole?: boolean; wholeBroll?: boolean } = {}): string {
-  if (o.whole) return t("montage.roles.whole");
-  // «не резать»: the other videos give only their picture, whatever they say (the build does exactly that)
-  if (o.wholeBroll) return t("montage.roles.brollWhole");
+export function roleText(r: ItemRole, heard: ScreenHearing | null | undefined, o: { device?: boolean } = {}): string {
+  // the same label in every mode (owner 13.12): whole or cut only changes whether pieces are cut, never where the speech comes from
   if (r.mine) return r.role === "speaking" ? t("montage.roles.mineTalks") : t("montage.roles.mineBroll");
   if (!heard) return o.device ? t("montage.roles.later") : t("montage.roles.listening");
   if (heard.state === "listening") return t("montage.roles.listening");
@@ -66,13 +64,11 @@ export function roleText(r: ItemRole, heard: ScreenHearing | null | undefined, o
   }
 }
 
-/** The tappable label: dark = talks, light = only the picture, dashed = not heard yet. */
-export function RoleChip({ name, role, heard, device, whole, wholeBroll, disabled, onFlip, testId }: {
-  name: string; role: ItemRole; heard?: ScreenHearing | null; device?: boolean;
-  /** «не резать»: this clip is the one kept whole / one of the others (only its picture) */
-  whole?: boolean; wholeBroll?: boolean; disabled?: boolean; onFlip: () => void; testId?: string;
+/** The tappable label (every mode): dark = talks, light = only the picture, dashed = not heard yet. */
+export function RoleChip({ name, role, heard, device, disabled, onFlip, testId }: {
+  name: string; role: ItemRole; heard?: ScreenHearing | null; device?: boolean; disabled?: boolean; onFlip: () => void; testId?: string;
 }) {
-  const text = roleText(role, heard, { device, whole, wholeBroll });
+  const text = roleText(role, heard, { device });
   return (
     <button type="button" disabled={disabled} onClick={onFlip} aria-pressed={role.role === "speaking"} aria-label={t("montage.roles.tapAria", { name, what: text })}
       data-testid={testId ?? "clip-role"} data-role={role.role ?? "unknown"} data-mine={role.mine ? "" : undefined}

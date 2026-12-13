@@ -61,10 +61,12 @@ describe("survives a reload", () => {
     const m = new Map<string, string>();
     const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
     saveNewVideo(st, { business: "polar", items: [file("a", 10), mat("b", 40)], main: "b", brief: "Ledus vanna", styleId: null, jobId: "j1" });
-    const r = readNewVideo(st)!;
+    // one saved slot per business (8dd5941)
+    const r = readNewVideo(st, "polar")!;
     expect(r.items.map((x) => x.key)).toEqual(["a", "b"]);
     expect(r).toMatchObject({ business: "polar", main: "b", brief: "Ledus vanna", styleId: null, jobId: "j1" });
-    m.set("gp-video-new:v1", "{broken");
+    for (const k of [...m.keys()]) if (k.startsWith("gp-video-new:v1")) m.set(k, "{broken");
+    expect(readNewVideo(st, "polar")).toBeNull();
     expect(readNewVideo(st)).toBeNull();
   });
   it("a Студия link: `lang` is the post's language = the CAPTIONS, never the speech (P1-2)", () => {
@@ -170,7 +172,7 @@ describe("controller fixes 09.12", () => {
     expect(speechLangFromLink({})).toBeUndefined();
     // one button «Сделать» gets the focus; «+ Создать → Только титры» starts the line as captions only
     expect(start).toContain("(fromLink.length ? montageBtn.current : input.current)");
-    expect(start).toContain('pre?.mode === "captions" ? { whole: true, plaques: false, broll: false } : {}');
+    expect(start).toContain('pre?.mode === "captions" ? { whole: true, wholeAt: 0, plaques: false, broll: false } : {}');
     expect(start).not.toContain('data-testid="start-captions-why"');
     expect(start).toContain('if (where === "server") { await captionsOnServer(); return; }');
   });

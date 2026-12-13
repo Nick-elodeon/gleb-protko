@@ -18,7 +18,7 @@ export const INTENT_SCHEMA = {
   type: "object", additionalProperties: false,
   required: ["keepWhole", "wantsCuts", "captionsOnly", "plaques", "captions", "broll", "captionLang", "speechLang"],
   properties: {
-    keepWhole: { ...TRI, description: "yes: the video is already edited / must not be cut / only additions (graphics, captions, music) are wanted" },
+    keepWhole: { ...TRI, description: "yes ONLY when the text explicitly says the video is already edited / must not be cut / leave it as is. Asking for graphics, plaques or captions alone is NOT a yes (unknown): with several clips the editor cuts the best pieces unless told not to" },
     wantsCuts: { ...TRI, description: "yes: the person asks to cut, shorten, pick the best pieces, remove pauses" },
     captionsOnly: { ...TRI, description: "yes: ONLY captions are wanted, nothing else (no graphics)" },
     plaques: { ...TRI, description: "yes: plaques / motion graphics / titles / overlays are wanted; no: explicitly not wanted" },

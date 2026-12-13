@@ -2,7 +2,7 @@
  * «Новый ролик» — one start screen for every new video (owner 09.12: «если захотел — смонтировал, захотел только протитровать — только
  * протитровал»). Files from this device and videos from «Материалы» are ONE list. Owner 13.12: every clip is listened to — the ones that
  * talk give spoken pieces and captions, the silent ones are b-roll («подсъём»: only the picture); one tap turns a clip over. The MAIN video
- * (derived: the one that talks most) is the one kept whole by «не резать» / «Только титры».
+ * (derived: the one that talks most) is the one «Только титры» captions; «не резать» keeps EVERY talking clip whole (owner 13.12).
  * Pure: the screen (start.tsx) and the tests use it; storage is injected.
  */
 import { VIDEO_LIMITS } from "./limits";
@@ -14,6 +14,7 @@ function overridesOf(raw: unknown): IntentOverrides {
   const r = raw as Record<string, unknown>;
   const out: IntentOverrides = {};
   for (const k of ["whole", "plaques", "captions", "broll"] as const) if (typeof r[k] === "boolean") out[k] = r[k] as boolean;
+  if (typeof r.wholeAt === "number" && Number.isInteger(r.wholeAt) && r.wholeAt >= 0 && r.wholeAt <= 50) out.wholeAt = r.wholeAt;
   if (r.captionLang === "lv" || r.captionLang === "ru" || r.captionLang === "en") out.captionLang = r.captionLang;
   return out;
 }

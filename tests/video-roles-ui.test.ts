@@ -2,7 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { listenOnce, listenRetryDelay, LISTEN_FAIL_BUDGET_MS, type ListenPollIO } from "@/app/(app)/content/video/listen-poll";
 import { intentChipClass } from "@/app/(app)/content/video/intent-chip";
-import { intentParts, resolveIntent } from "@/lib/video-editor/intent";
+import { readFileSync } from "node:fs";
+import { intentParts, resolveIntent, roughSignals, wholeTapHolds } from "@/lib/video-editor/intent";
+import { INTENT_SCHEMA } from "@/lib/video-editor/intent-ai";
+import { roleText } from "@/app/(app)/content/video/clip-roles";
 import { readNewVideo, saveNewVideo, NEW_VIDEO_LAST_KEY, type SavedNewVideo } from "@/lib/video-editor/new-video";
 
 describe("listening poll", () => {
@@ -63,5 +66,58 @@ describe("selection survives a reload", () => {
     expect(back.roles).toEqual({ "m-1": "speaking" });
     expect(back.brief).toBe("нарезка");
     expect(readNewVideo(s, "homestory")!.items).toHaveLength(0);
+  });
+});
+
+/**
+ * Owner 13.12 live: 7 Polar clips showed «целиком · речь» / «только картинка (видео целиком)» and no «говорят: …» — «не понимаю где теперь
+ * указать откуда брать речь». Roles are shown and tappable in every mode; whole is the default only for ONE video or explicit words.
+ */
+describe("speech roles in every mode; whole only for one video or explicit words", () => {
+  const pair = { speech: "lv", captions: "lv" } as const;
+  const none = roughSignals("");
+  it("7 clips, no text → cut mode (best pieces), reason «several»", () => {
+    const r = resolveIntent(none, { brollCount: 6, mainSec: 40 }, pair);
+    expect(r).toMatchObject({ whole: false, wholeWhy: "several" });
+    // «плашки и титры» alone with several clips is not «не резать» either (the AI is told so too)
+    expect(resolveIntent(roughSignals("плашки в премиум стиле Polar и титры"), { brollCount: 6, mainSec: 260 }, pair)).toMatchObject({ whole: false, wholeWhy: "several" });
+    expect(INTENT_SCHEMA.properties.keepWhole.description).toMatch(/NOT a yes/u);
+  });
+  it("1 long clip → whole; 1 clip + only additions → whole", () => {
+    expect(resolveIntent(none, { brollCount: 0, mainSec: 259 }, pair)).toMatchObject({ whole: true, wholeWhy: "long" });
+    expect(resolveIntent(roughSignals("плашки и титры"), { brollCount: 0, mainSec: 20 }, pair)).toMatchObject({ whole: true, wholeWhy: "additions" });
+  });
+  it("explicit «не режь» with 3 clips → whole by the text", () => {
+    expect(resolveIntent(roughSignals("не режь, добавь титры"), { brollCount: 2, mainSec: 10 }, pair)).toMatchObject({ whole: true, wholeWhy: "text" });
+  });
+  it("a «целиком» tap made for one video never makes 7 clips whole; a tap made with several holds; the «Только титры» link (0) always", () => {
+    expect(wholeTapHolds({ whole: true }, 7)).toBe(false);
+    expect(resolveIntent(none, { brollCount: 6, mainSec: 40 }, pair, { whole: true })).toMatchObject({ whole: false, wholeWhy: "several" });
+    expect(resolveIntent(none, { brollCount: 6, mainSec: 40 }, pair, { whole: true, wholeAt: 7 })).toMatchObject({ whole: true, wholeWhy: "person" });
+    expect(resolveIntent(none, { brollCount: 0, mainSec: 40 }, pair, { whole: true })).toMatchObject({ whole: true, wholeWhy: "person" });
+    expect(wholeTapHolds({ whole: true, wholeAt: 0 }, 3)).toBe(true);
+    // the tap's count survives a reload
+    const m = new Map<string, string>();
+    const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    saveNewVideo(st, { business: "polar", items: [], main: null, brief: "", intent: { whole: true, wholeAt: 7 } });
+    expect(readNewVideo(st, "polar")!.intent).toEqual({ whole: true, wholeAt: 7 });
+  });
+  it("the label is what was heard / the person's tap, whatever the mode; «целиком» is a separate mark", () => {
+    const heard = { state: "speaking", reason: "speech", quote: "Kā tu?", words: 2, language: "lv" } as const;
+    expect(roleText({ role: "speaking", words: 2, mine: false }, heard)).toBe("говорят: «Kā tu?»");
+    expect(roleText({ role: "broll", words: 0, mine: true }, heard)).toBe("только картинка (вы выбрали)");
+    expect(roleText({ role: "broll", words: 0, mine: false }, { state: "broll", reason: "silent", quote: "", words: 0, language: null })).toBe("без речи → подсъём");
+    const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
+    const roles = readFileSync("src/app/(app)/content/video/clip-roles.tsx", "utf8");
+    // every clip's chip is its role (no forced «broll» in whole mode), tappable; the whole mark beside it
+    expect(start).toMatch(/<RoleChip name=\{it\.name\} role=\{role\} heard=\{heardOf\(it\)\}/u);
+    expect(start).not.toMatch(/wholeBroll|whole=\{wholeMain\}/u);
+    expect(start).toMatch(/data-testid="start-item-whole"[^>]*>\{t\("montage\.roles\.wholeMark"\)\}/u);
+    expect(roles).not.toMatch(/montage\.roles\.(whole|brollWhole)"/u);
+    const ru = JSON.parse(readFileSync("src/messages/ru/montage.json", "utf8")) as Record<string, string>;
+    expect(ru["montage.roles.whole"]).toBeUndefined();
+    expect(ru["montage.roles.brollWhole"]).toBeUndefined();
+    expect(ru["montage.roles.wholeMark"]).toBe("целиком");
+    expect(ru["montage.intent.why.several"]).toMatch(/несколько видео/u);
   });
 });

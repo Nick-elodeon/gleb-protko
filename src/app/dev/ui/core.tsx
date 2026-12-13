@@ -118,7 +118,7 @@ export function Core() {
 
       <Section id="c-setup" title="SetupItem">
         <ul className="card divide-y divide-line px-4">
-          {setup.map(([s, t]) => <SetupItem key={t} status={s} title={t} gives="Предложения «Да/Нет» вместо цифр" action={s === "done" ? undefined : { label: "Подключить" }} note={s === "partial" ? "данные из отчёта; API ждёт одобрения Google" : undefined} tip={<InfoTip text="Зачем это нужно и сколько займёт." />} />)}
+          {setup.map(([s, t]) => <SetupItem key={t} status={s} title={t} gives="Предложения «Да/Нет» вместо цифр" action={s === "done" ? undefined : { label: "Подключить" }} note={s === "partial" ? "данные из отчёта; прямой доступ ждёт одобрения Google" : undefined} tip={<InfoTip text="Зачем это нужно и сколько займёт." />} />)}
           <SetupItem status="todo" title="Kanāls atbildēm klientiem (WhatsApp Business)" gives={LV_WHY} action={{ label: "Uzzināt, kas vajadzīgs" }} />
         </ul>
       </Section>

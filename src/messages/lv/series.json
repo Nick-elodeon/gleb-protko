@@ -45,7 +45,7 @@
   "series.inSeries": "Sērijas ieraksts ↻ {label}. To var atvērt un labot atsevišķi (pēc labošanas tam vajadzēs savu apstiprinājumu). Pārcelt vai dzēst sēriju — kalendārā, «⋯».",
   "series.window": "Katrs datums ir atsevišķs ieraksts: to var atvērt un labot. Ieraksti 60 dienām uz priekšu parādīsies uzreiz, pārējie — tuvāk termiņam.",
   "series.sticker.toggle": "Vajag uzlīmi: saite / aptauja / mūzika — publicēšu pats pēc atgādinājuma",
-  "series.sticker.hint": "Instagram neliek uzlīmes caur API. Noteiktajā laikā bots Telegram atsūtīs gatavo stāstu, saiti un piezīmi; pēc publicēšanas nospiediet pogu ar ✅.",
+  "series.sticker.hint": "Instagram neļauj uzlīmes pievienot automātiski. Noteiktajā laikā bots Telegram atsūtīs gatavo stāstu, saiti un piezīmi; pēc publicēšanas nospiediet pogu ar ✅.",
   "series.sticker.link": "Saite",
   "series.sticker.note": "Ko pievienot",
   "series.sticker.notePh": "Aptauja, mūzika…",
@@ -92,6 +92,7 @@
   "series.note.auto": "Ieraksts pats iznāks {where} šajā laikā.",
   "series.note.manual": "{where} — manuāli: šajā laikā pienāks atgādinājums ar gatavu paketi.",
   "series.note.none": "Izvēlieties, kur publicēt ierakstu.",
+  "series.note.sticker": "Šajā laikā atsūtīsim stāstu uz Telegram — pievienojiet uzlīmi un publicējiet.",
   "series.dates.dayFor": "Cita diena {date} vietā",
   "series.cancel": "Atcelt",
   "series.slotHint": "Tuvākais brīvais laiks pēc zīmola grafika. Var izvēlēties citu."

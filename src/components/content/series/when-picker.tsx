@@ -123,13 +123,20 @@ export const confirmLabel = (n: number, first?: Date | null) => {
   return n > 1 ? tl("series.go.manyFrom", { n, when: momentLabel(first) }) : tl("series.go.oneAt", { when: momentLabel(first) });
 };
 
-/** «Пост выйдет сам в Instagram и Facebook в это время» — from the channels the post really goes to (`instagram`, `manual:facebook`, …). */
-export function channelsNote(channels: readonly string[]): string {
+/**
+ * «Пост выйдет сам в Instagram и Facebook в это время» — from the channels the post really goes to (`instagram`, `manual:facebook`, …).
+ * Round 3: a story with a sticker never goes to Instagram by itself (posts.ts `stickerChannels`): «В это время пришлём сторис в Telegram —
+ * добавьте стикер и выложите», and the other networks (Facebook) keep their own line.
+ */
+export function channelsNote(channels: readonly string[], opts: { sticker?: boolean } = {}): string {
   const name = (n: string) => (n === "facebook" ? "Facebook" : n === "threads" ? "Threads" : "Instagram");
   const join = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${tl("series.and")} ${xs[xs.length - 1]}`);
-  const auto = [...new Set(channels.filter((c) => !c.startsWith("manual:")).map(name))];
-  const manual = [...new Set(channels.filter((c) => c.startsWith("manual:")).map((c) => name(c.slice(7))))];
-  const parts = [auto.length ? tl("series.note.auto", { where: join(auto) }) : "", manual.length ? tl("series.note.manual", { where: join(manual) }) : ""].filter(Boolean);
+  const net = (c: string) => (c.startsWith("manual:") ? c.slice(7) : c);
+  const viaTelegram = !!opts.sticker && channels.some((c) => net(c) === "instagram");
+  const rest = viaTelegram ? channels.filter((c) => net(c) !== "instagram") : channels;
+  const auto = [...new Set(rest.filter((c) => !c.startsWith("manual:")).map(name))];
+  const manual = [...new Set(rest.filter((c) => c.startsWith("manual:")).map((c) => name(c.slice(7))))];
+  const parts = [viaTelegram ? tl("series.note.sticker") : "", auto.length ? tl("series.note.auto", { where: join(auto) }) : "", manual.length ? tl("series.note.manual", { where: join(manual) }) : ""].filter(Boolean);
   return parts.length ? parts.join(" ") : tl("series.note.none");
 }
 
@@ -289,7 +296,8 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
             {showDates ? tl("series.hide") : tl("series.show", { n: check.n })}
           </button>
           {showDates && (
-            <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto pr-1" data-testid="series-dates">
+            // round 3: the dates open inline in the dialog's own scroll (no second scroll box inside the scrolling window)
+            <ul className="mt-2 space-y-1" data-testid="series-dates">
               {listed.map((o) => {
                 const gone = plan.exdates.includes(o.date);
                 const day = plan.shifts[o.date] ?? o.date;
@@ -315,20 +323,19 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
       )}
 
       {story && (
+        // round 3: the sticker fields are always in place (disabled while off): ticking the box never moves the window under the cursor
         <div className="space-y-2 rounded-xl border border-line p-3" data-testid="story-sticker">
           <label className="flex items-start gap-2 text-sm font-semibold">
             <input type="checkbox" className="mt-0.5 h-5 w-5" checked={plan.sticker.on} disabled={disabled} onChange={(e) => set({ sticker: { ...plan.sticker, on: e.target.checked } })} />
             {tl("series.sticker.toggle")}
           </label>
-          {plan.sticker.on && (
-            <>
-              <p className="text-xs text-muted">{tl("series.sticker.hint")}</p>
-              <label className="block text-sm"><span className="label">{tl("series.sticker.link")}</span>
-                <input type="url" className="input" placeholder="https://" value={plan.sticker.link} maxLength={500} disabled={disabled} onChange={(e) => set({ sticker: { ...plan.sticker, link: e.target.value } })} /></label>
-              <label className="block text-sm"><span className="label">{tl("series.sticker.note")}</span>
-                <input type="text" className="input" placeholder={tl("series.sticker.notePh")} value={plan.sticker.note} maxLength={500} disabled={disabled} onChange={(e) => set({ sticker: { ...plan.sticker, note: e.target.value } })} /></label>
-            </>
-          )}
+          <p className="text-xs text-muted">{tl("series.sticker.hint")}</p>
+          <fieldset disabled={disabled || !plan.sticker.on} aria-hidden={!plan.sticker.on || undefined} className={clsx("space-y-2 transition-opacity", !plan.sticker.on && "opacity-40")} data-testid="story-sticker-fields">
+            <label className="block text-sm"><span className="label">{tl("series.sticker.link")}</span>
+              <input type="url" className="input" placeholder="https://" value={plan.sticker.link} maxLength={500} onChange={(e) => set({ sticker: { ...plan.sticker, link: e.target.value } })} /></label>
+            <label className="block text-sm"><span className="label">{tl("series.sticker.note")}</span>
+              <input type="text" className="input" placeholder={tl("series.sticker.notePh")} value={plan.sticker.note} maxLength={500} onChange={(e) => set({ sticker: { ...plan.sticker, note: e.target.value } })} /></label>
+          </fieldset>
         </div>
       )}
     </div>

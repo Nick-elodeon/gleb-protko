@@ -25,7 +25,7 @@ async function dueManual(postId: string, now: Date) {
 
 /** The text of the reminder (HTML for Telegram): what to add, the link to copy, the note. */
 export function stickerReminderText(p: { storySticker: { link?: string; note?: string } | null; scheduledAt: Date | null }): string {
-  const lines = ["📌 <b>Пора выложить сторис вручную</b>", "Instagram не ставит стикеры через API: выложите сторис из приложения и добавьте стикер."];
+  const lines = ["📌 <b>Пора выложить сторис вручную</b>", "Instagram не даёт поставить стикер автоматически: выложите сторис из приложения и добавьте стикер."];
   if (p.storySticker?.link) lines.push("", "Ссылка (нажмите, чтобы скопировать):", `<code>${tgm.escapeHtml(p.storySticker.link)}</code>`);
   if (p.storySticker?.note) lines.push("", "Что добавить:", `<code>${tgm.escapeHtml(p.storySticker.note)}</code>`);
   lines.push("", "Когда выложите, нажмите «✅ Выложил».");

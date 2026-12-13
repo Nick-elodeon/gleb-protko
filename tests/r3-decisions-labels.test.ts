@@ -72,3 +72,17 @@ describe("Queue in the glossary words", () => {
     expect(c!.group).toBe("scheduled");
   });
 });
+
+describe("«Когда выпустить?» for a story with a sticker", () => {
+  it("says the story comes to Telegram (not «выйдет сам в Instagram»); Facebook keeps its own line; no «API» in the hint", async () => {
+    const { channelsNote } = await import("@/components/content/series/when-picker");
+    expect(channelsNote(["instagram", "facebook"], { sticker: true })).toBe("В это время пришлём сторис в Telegram — добавьте стикер и выложите. Пост выйдет сам в Facebook в это время.");
+    expect(channelsNote(["instagram"], { sticker: true })).toBe("В это время пришлём сторис в Telegram — добавьте стикер и выложите.");
+    expect(channelsNote(["instagram", "facebook"])).toBe("Пост выйдет сам в Instagram и Facebook в это время.");
+    expect(t("series.sticker.hint")).not.toMatch(/API/);
+    const { readFileSync } = await import("node:fs");
+    const picker = readFileSync("src/components/content/series/when-picker.tsx", "utf8");
+    expect(picker).not.toMatch(/max-h-64 space-y-1 overflow-y-auto/);
+    expect(picker).toMatch(/data-testid="story-sticker-fields"/);
+  });
+});

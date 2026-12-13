@@ -62,3 +62,13 @@ describe("decision card: post without «Правило предложило», �
     expect(html).toContain("Одобрить и запланировать");
   });
 });
+
+describe("Queue in the glossary words", () => {
+  it("«Ждёт одобрения», «Запланировано», «Вышло»; an approved post waiting to be sent is «Запланировано»", async () => {
+    const q = await import("@/lib/content/publish/queue-view");
+    expect(q.GROUP_ORDER.map((g) => q.GROUP_LABEL[g])).toEqual(["Требует внимания", "Публикуется", "Запланировано", "Ждёт одобрения", "Вышло"]);
+    expect(Object.values(q.RECOVERY_TEXT).join(" ")).not.toMatch(/Ждёт решения|Готово к публикации|Опубликовано/);
+    const c = q.classify({ status: "approved", scheduledAt: null } as never, [], new Date());
+    expect(c!.group).toBe("scheduled");
+  });
+});

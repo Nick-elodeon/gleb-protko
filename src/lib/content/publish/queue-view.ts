@@ -12,14 +12,16 @@ import { openCardPostIds } from "@/lib/content/awaiting-approval";
 
 type Del = typeof schema.publicationDeliveries.$inferSelect;
 export type QueueGroup = "attention" | "publishing" | "scheduled" | "ready" | "review" | "published";
-export const GROUP_ORDER: QueueGroup[] = ["attention", "publishing", "scheduled", "ready", "review", "published"];
+/** Round 3: the glossary words — «Ждёт одобрения», «Запланировано», «Вышло». An approved post that waits to be sent is «Запланировано» too
+ *  (the old «Готово к публикации» chip read as a third state); the `ready` group stays in the type for old links (`?g=ready`) and is empty. */
+export const GROUP_ORDER: QueueGroup[] = ["attention", "publishing", "scheduled", "review", "published"];
 export const GROUP_LABEL: Record<QueueGroup, string> = {
-  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Готово к публикации", review: "Ждёт одобрения", published: "Опубликовано",
+  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Запланировано", review: "Ждёт одобрения", published: "Вышло",
 };
 export type Recovery = "retry" | "uncertain" | "partial" | "late" | "manual_due" | "sending" | "scheduled" | "ready" | "review" | "done";
 export const RECOVERY_TEXT: Record<Recovery, string> = {
-  retry: "Не получилось: можно повторить", uncertain: "Итог неизвестен: сверьте вручную", partial: "Опубликовано частично", late: "Задерживается: время прошло",
-  manual_due: "Пора публиковать вручную", sending: "Идёт публикация", scheduled: "Ждёт своего времени", ready: "Одобрено, ждёт отправки", review: "Ждёт решения", done: "Готово",
+  retry: "Не получилось: можно повторить", uncertain: "Итог неизвестен: сверьте вручную", partial: "Вышло не везде", late: "Задерживается: время прошло",
+  manual_due: "Пора публиковать вручную", sending: "Идёт публикация", scheduled: "Ждёт своего времени", ready: "Одобрен, выходит в ближайшие минуты", review: "Ждёт одобрения", done: "Вышло",
 };
 /** Scheduled and not started for longer than this = «задерживается» (SA PUB-19). */
 export const DELAYED_AFTER_MS = 10 * 60_000;
@@ -61,7 +63,7 @@ export function classify(post: Post, deliveries: Del[], now: Date, cardOpen?: bo
     switch (post.status) {
       case "ready": return cardOpen === false ? null : { group: "review", recovery: "review", late: false };
       case "pending_approval": return { group: "review", recovery: "review", late: false };
-      case "approved": return { group: "ready", recovery: "ready", late: false };
+      case "approved": return { group: "scheduled", recovery: "ready", late: false };
       case "scheduled": return { group: "scheduled", recovery: "scheduled", late: !!post.scheduledAt && now.getTime() - post.scheduledAt.getTime() > DELAYED_AFTER_MS };
       case "publishing": return { group: "publishing", recovery: "sending", late: false };
       case "failed": return { group: "attention", recovery: "retry", late: false };
@@ -82,9 +84,9 @@ export function classify(post: Post, deliveries: Del[], now: Date, cardOpen?: bo
     const when = Math.min(...queued.map((d) => (d.scheduledAt ?? d.createdAt).getTime()));
     if (autoQueued.length && now.getTime() - when > DELAYED_AFTER_MS) return { group: "attention", recovery: "late", late: true };
     if (!autoQueued.length && manualQueued.length && now.getTime() >= when) return { group: "attention", recovery: "manual_due", late: false };
-    return when > now.getTime() + 60_000 ? { group: "scheduled", recovery: "scheduled", late: false } : { group: "ready", recovery: "ready", late: false };
+    return when > now.getTime() + 60_000 ? { group: "scheduled", recovery: "scheduled", late: false } : { group: "scheduled", recovery: "ready", late: false };
   }
-  return published === ds.length || (auto.length && auto.every((d) => d.status === "published")) ? { group: "published", recovery: "done", late: false } : { group: "ready", recovery: "ready", late: false };
+  return published === ds.length || (auto.length && auto.every((d) => d.status === "published")) ? { group: "published", recovery: "done", late: false } : { group: "scheduled", recovery: "ready", late: false };
 }
 
 export function buildQueue(posts: Post[], deliveries: Del[], now = new Date(), ideaTitles: ReadonlyMap<string, string> = new Map(), openCards?: ReadonlySet<string>) {

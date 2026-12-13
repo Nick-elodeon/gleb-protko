@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import type { MaterialItem } from "@/lib/db/schema/pool";
@@ -1599,7 +1599,9 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
     lost: sql<boolean>`${schema.assets.originalMissingAt} is not null`,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     // montage results (drafts, b-roll cuts, remix renders, exports) are working files: never offered as original footage
-    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), libraryMaterial()))
+    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), libraryMaterial(),
+      // owner 13.12: a material moved to «Архив»/«Корзина» is not offered (the same rule as «Студия» and «Материалы»)
+      notInArray(schema.materialItems.state, ["trashed", "archived"])))
     .orderBy(sql`${schema.materialItems.createdAt} desc`).limit(limit * 2);
   return rows.filter((r) => (!r.business || s.businesses.includes(r.business)) && can(s, "pool.read", { type: "material", business: r.business, dataClass: r.dataClass } as never)).slice(0, limit);
 }

@@ -140,3 +140,13 @@ describe("«Новый пост» and the format names", () => {
     expect(readFileSync("src/app/(app)/content/plan/realise/[id]/page.tsx", "utf8")).toMatch(/safeReturnTo\(sp\.returnTo \?\? sp\.from\)/);
   });
 });
+
+describe("editor text toolbar", () => {
+  it("is a row of its own above the slide, never floating over the hint", async () => {
+    const { readFileSync } = await import("node:fs");
+    const panel = readFileSync("src/app/(app)/content/posts/[id]/carousel-panel.tsx", "utf8");
+    const bar = panel.slice(panel.indexOf('data-testid="le-floating"') - 400, panel.indexOf('data-testid="le-floating"'));
+    expect(bar).not.toMatch(/absolute|-translate-y-full/);
+    expect(panel.indexOf('data-testid="le-floating"')).toBeLessThan(panel.indexOf("<div ref={stageRef}"));
+  });
+});

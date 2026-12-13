@@ -476,15 +476,16 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
         {/* stage */}
         <section className="order-1 grid justify-items-center gap-3 xl:order-none" aria-label={t("content.cw.slide")}>
+          {/* round 3: the text toolbar is a row of its own above the slide (it floated over the hint and covered it) */}
+          {editing && canvasMode && (
+            <div className="flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-line bg-white p-1 shadow-sm" style={{ width: stageWidth }} role="toolbar" aria-label={t("content.le.floating")} data-testid="le-floating">
+              <span className="min-w-0 truncate px-2 text-xs font-semibold">{ed.selected ? layerLabel(ed.selected) : ""}</span>
+              <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.smaller")} onClick={() => ed.nudgeSize(-6)}>A−</button>
+              <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.bigger")} onClick={() => ed.nudgeSize(6)}>A+</button>
+              <button type="button" className="btn-quiet min-h-[36px] px-2 text-xs" aria-label={t("content.le.allProps")} onClick={() => { setTab("look"); window.setTimeout(() => document.getElementById("le-size")?.focus(), 0); }}>{t("content.le.props")}</button>
+            </div>
+          )}
           <div ref={stageRef} className={clsx("relative transition-opacity", designing && "pointer-events-none opacity-50")} style={{ width: stageWidth }} aria-busy={Boolean(designing)}>
-            {editing && canvasMode && (
-              <div className="absolute left-1/2 top-[-6px] z-10 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-xl border border-line bg-white p-1 shadow-pop" role="toolbar" aria-label={t("content.le.floating")} data-testid="le-floating">
-                <span className="whitespace-nowrap px-2 text-xs font-semibold">{ed.selected ? layerLabel(ed.selected) : ""}</span>
-                <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.smaller")} onClick={() => ed.nudgeSize(-6)}>A−</button>
-                <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.bigger")} onClick={() => ed.nudgeSize(6)}>A+</button>
-                <button type="button" className="btn-quiet min-h-[36px] px-2 text-xs" aria-label={t("content.le.allProps")} onClick={() => { setTab("look"); window.setTimeout(() => document.getElementById("le-size")?.focus(), 0); }}>{t("content.le.props")}</button>
-              </div>
-            )}
             {editing && canvasMode ? <div className="shadow-pop rounded-2xl"><EditorCanvas ed={ed} onPick={() => setTab((x) => (x === "ai" ? "look" : x))} /></div> : <div className="relative w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
               {urls[index] ? (
                 <button type="button" className="block h-full w-full cursor-zoom-in" aria-label={t("content.cw.openLarge", { n: index + 1 })} onClick={() => setViewer(true)} data-testid="cw-open-viewer">

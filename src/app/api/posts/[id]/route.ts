@@ -16,6 +16,7 @@ import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { MetaAudioSchema } from "@/lib/content/publish/meta-audio";
 import { businessPhotoRows } from "@/lib/pool/business-photos";
+import { StickerSchema } from "@/lib/content/series/schema";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,8 @@ const Patch = z.object({
   music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
   /** Instagram sound for a Reel (Audio API, `content/publish/meta-audio.ts`); null removes it. Does not re-render the video. */
   metaAudio: MetaAudioSchema.nullable().optional(),
+  /** Stage 2: a story that needs an Instagram sticker — reminded in Telegram at its time instead of the API (null = an ordinary story). */
+  storySticker: StickerSchema.nullable().optional(),
   videoOptions: z.object({
     removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional(),
     musicAssetId: z.string().uuid().nullish(),
@@ -61,6 +64,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   if (body.metaAudio && post.format !== "reel") throw new HttpError(400, "Музыку Instagram можно добавить только к Reels: к фото и каруселям её добавляют в самом приложении.");
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания», тогда можно менять картинки");
+  if (body.storySticker !== undefined && ["approved", "scheduled"].includes(post.status) && JSON.stringify(body.storySticker) !== JSON.stringify(post.storySticker)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания, тогда можно включить или выключить стикер");
   if (body.scheduledAt !== undefined && ["approved", "scheduled"].includes(post.status)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания и выберите новое время");
   if (body.scheduledAt && new Date(body.scheduledAt).getTime() < Date.now() - 120_000) throw new HttpError(400, "Это время уже прошло. Выберите время позже");
   // The form sends the options it knows: what it does not send (the AI cut, the music) stays as it was.

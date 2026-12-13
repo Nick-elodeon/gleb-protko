@@ -4,9 +4,11 @@ import { route, json, parseBody } from "@/lib/http";
 import { requireSession, HttpError } from "@/lib/auth";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { db, schema } from "@/lib/db";
-import { parseRigaLocal } from "@/lib/time";
 import { getIdea, createIdea, dropIdea, deleteIdea } from "@/lib/content/d/ideas";
 import { organize } from "@/lib/content/d/library";
+import { SeriesSpecSchema } from "@/lib/content/series/schema";
+import { SERIES_MAX_POSTS, expandSeries, seriesProblem, wallToInstant } from "@/lib/content/series/rule";
+import { copyPostRow, createSeries } from "@/lib/content/series/service";
 import { logEvent } from "@/lib/posts";
 
 /**
@@ -16,7 +18,11 @@ import { logEvent } from "@/lib/posts";
  */
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("copy"), ideaId: z.string().uuid().optional(), postId: z.string().uuid().optional(), dates: z.array(Ymd).min(1).max(31), time: z.string().regex(/^\d{2}:\d{2}$/) }),
+  z.object({
+    action: z.literal("copy"), ideaId: z.string().uuid().optional(), postId: z.string().uuid().optional(), dates: z.array(Ymd).min(1).max(SERIES_MAX_POSTS), time: z.string().regex(/^\d{2}:\d{2}$/),
+    /** Stage 2: the same picker as «Когда выйдет» — a rule («Повторять») or chosen days; the copies of a post become a series (↻, «⋯» scopes). */
+    spec: SeriesSpecSchema.optional(),
+  }),
   z.object({ action: z.literal("delete"), ideaId: z.string().uuid().optional(), postId: z.string().uuid().optional() }),
 ]);
 
@@ -40,12 +46,13 @@ export const POST = route(async (req: Request) => {
     return json({ ok: true, removed: 1 });
   }
 
-  const at = (d: string) => parseRigaLocal(`${d}T${b.time}`);
   if (b.ideaId) {
     const idea = await getIdea(s, b.ideaId);
+    if (b.spec && seriesProblem(b.spec)) throw new HttpError(400, "Даты указаны неверно.");
+    const days = b.spec ? expandSeries(b.spec) : b.dates.map((date) => ({ date, time: b.time }));
     let n = 0;
-    for (const d of b.dates) {
-      await createIdea(s, { title: idea.title, format: idea.format as never, pillar: idea.pillar ?? undefined, hook: idea.hook ?? "", cta: idea.cta ?? "", business: idea.business as never, date: d, time: b.time, details: { timeSet: true, copiedFrom: idea.id } } as never);
+    for (const d of days) {
+      await createIdea(s, { title: idea.title, format: idea.format as never, pillar: idea.pillar ?? undefined, hook: idea.hook ?? "", cta: idea.cta ?? "", business: idea.business as never, date: d.date, time: d.time, details: { timeSet: true, copiedFrom: idea.id } } as never);
       n++;
     }
     return json({ ok: true, created: n });
@@ -54,20 +61,14 @@ export const POST = route(async (req: Request) => {
   const [p] = await db().select().from(schema.posts).where(and(eq(schema.posts.id, b.postId!), isNull(schema.posts.deletedAt)));
   if (!p) throw new HttpError(404, "Пост не найден.");
   assertBiz(s, p.business);
-  const [ver] = p.currentVersion ? await db().select().from(schema.postVersions).where(and(eq(schema.postVersions.postId, p.id), eq(schema.postVersions.version, p.currentVersion))) : [];
-  const status = LIVE.has(p.status) || p.status === "pending_approval" ? (p.outputAssetIds.length ? "ready" : "draft") : p.status === "generating" ? "draft" : p.status;
-  let n = 0;
-  for (const d of b.dates) {
-    const { id: _id, createdAt: _c, updatedAt: _u, publishedAt: _p, igMediaIds: _ig, igPermalink: _pl, telegramMessageId: _tm, approvedBy: _a, launchKey: _l, archivedAt: _ar, deletedAt: _d, ideaId: _i, error: _e, attempts: _at, ...rest } = p;
-    void _id; void _c; void _u; void _p; void _ig; void _pl; void _tm; void _a; void _l; void _ar; void _d; void _i; void _e; void _at;
-    const [copy] = await db().insert(schema.posts).values({ ...rest, status: status as never, scheduledAt: at(d), createdBy: s.userId, updatedAt: new Date() } as never).returning({ id: schema.posts.id });
-    if (ver) {
-      const { id: _vid, postId: _vp, createdAt: _vc, ...v } = ver;
-      void _vid; void _vp; void _vc;
-      await db().insert(schema.postVersions).values({ ...v, postId: copy.id } as never);
-    }
-    await logEvent(copy.id, "copied", `Копия поста ${p.id.slice(0, 8)} на ${d} ${b.time}`, s.name || "web");
-    n++;
-  }
-  return json({ ok: true, created: n });
+  // the copies of a post are one series of their own (each its own post with its own approval; nothing is scheduled by itself)
+  const spec = b.spec ?? { mode: "dates" as const, dates: b.dates, time: b.time };
+  if (seriesProblem(spec)) throw new HttpError(400, "Даты указаны неверно.");
+  const first = expandSeries(spec)[0];
+  if (!first) throw new HttpError(400, "Выберите хотя бы одну дату.");
+  const copyId = await copyPostRow(p, wallToInstant(first.date, first.time), { userId: s.userId });
+  await logEvent(copyId, "copied", `Копия поста ${p.id.slice(0, 8)} с ${first.date} ${first.time}`, s.name || "web");
+  const r = await createSeries(s, copyId, { spec, approve: false });
+  return json({ ok: true, created: r.created, later: r.later, seriesId: r.seriesId });
 });
+

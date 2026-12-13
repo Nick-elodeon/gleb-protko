@@ -87,7 +87,7 @@ export const STATUS_KEY: Record<StatusKey, CalKey> = {
   approved: 'cal.state.approved', scheduled: 'cal.state.scheduled', published: 'cal.state.published', failed: 'cal.state.failed',
 };
 /** The short second line of a status: the chip's tooltip and the screen-reader label. «not confirmed» has a longer line in the card (`cal.sub.unconfirmed`). */
-export const SUB_KEY: Record<SubKey, CalKey> = { publishing: 'cal.sub.publishing', unconfirmed: 'cal.sub.unconfirmed.short', partial: 'cal.sub.partial' };
+export const SUB_KEY: Record<SubKey, CalKey> = { publishing: 'cal.sub.publishing', unconfirmed: 'cal.sub.unconfirmed.short', partial: 'cal.sub.partial', manual: 'cal.sub.manual' };
 /** The group title of the day panel for a status. */
 export const GROUP_KEY: Record<StatusKey, CalKey> = {
   failed: 'cal.day.group.failed', review: 'cal.day.group.review', generating: 'cal.day.group.generating', scheduled: 'cal.day.group.scheduled',

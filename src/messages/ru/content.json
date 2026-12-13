@@ -763,6 +763,7 @@
   "content.cal.sub.unconfirmed": "Соцсеть не подтвердила пост. Проверьте аккаунт",
   "content.cal.sub.unconfirmed.short": "Не подтверждена",
   "content.cal.sub.partial": "Опубликована не везде",
+  "content.cal.sub.manual": "Ждёт ручной выкладки",
   "content.cal.card.unconfirmed": "Соцсеть не подтвердила публикацию. Откройте аккаунт и проверьте, вышел ли пост. Повторно не отправляем.",
   "content.cal.legend.aria": "Статусы: показать или скрыть",
   "content.cal.kind.idea": "Идея",

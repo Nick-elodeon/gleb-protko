@@ -6,13 +6,13 @@ import type { CalendarEntry, CalendarState } from './types';
  */
 export type StatusKey = 'idea' | 'generating' | 'draft' | 'review' | 'approved' | 'scheduled' | 'published' | 'failed';
 /** A second line under the status, never a status of its own. (`client` joins them with the client-review chips.) */
-export type SubKey = 'publishing' | 'unconfirmed' | 'partial';
+export type SubKey = 'publishing' | 'unconfirmed' | 'partial' | 'manual';
 
 /** What needs a decision stands first, then what is moving, then what is done: failed → review → generating → scheduled → approved → draft → published → idea. */
 export const STATUS_ORDER: readonly StatusKey[] = ['failed', 'review', 'generating', 'scheduled', 'approved', 'draft', 'published', 'idea'];
 export const STATUSES: readonly StatusKey[] = ['idea', 'generating', 'draft', 'review', 'approved', 'scheduled', 'published', 'failed'];
 
-type StatusInput = Pick<CalendarEntry, 'state'>;
+type StatusInput = Pick<CalendarEntry, 'state'> & { manual?: true };
 
 /**
  * An unconfirmed delivery (UNKNOWN) is written once and never changes: nothing checks it later, a resend is refused. So it goes straight to the
@@ -32,6 +32,7 @@ export function subOf(entry: StatusInput): SubKey | undefined {
   if (entry.state === 'publishing') return 'publishing';
   if (entry.state === 'partial') return 'partial';
   if (entry.state === 'uncertain') return 'unconfirmed';
+  if (entry.manual) return 'manual';
   return undefined;
 }
 

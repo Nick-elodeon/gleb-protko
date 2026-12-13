@@ -55,9 +55,15 @@ export type CalendarEntry = {
   ie?: import('@/lib/content/ie/schema').IdeaEngineMeta;
   /** Panel: the idea's first phrase. */
   hook?: string;
+  /** Stage 2: one post of a series («↻», «Серия: пн, ср 08:00»); every occurrence is still its own post. */
+  series?: CalendarSeries;
+  /** A story with a sticker whose time has come: it waits to be put out by hand (Telegram reminder, «Выложил»). */
+  manual?: true;
   /** Version token for 409: the idea's plannedAt, or `<deliveryId>|<scheduledAt>` of every queued delivery joined with ','. */
   rev: string;
 };
+
+export type CalendarSeries = { id: string; mode: 'rule' | 'dates'; freq: 'weekly' | 'daily' | 'weekdays' | null; interval: number; byWeekday: number[]; time: string; date: string };
 
 export type CalendarResponse = {
   serverNow: string;

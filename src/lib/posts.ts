@@ -488,7 +488,9 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   const problem = scheduleProblem(at);
   if (problem) throw new UserError(problem, 400);
   const future = at.getTime() > Date.now() + 60_000;
-  const channels = opts.channels?.length ? opts.channels : await defaultChannels(post, opts.format);
+  const wanted = opts.channels?.length ? opts.channels : await defaultChannels(post, opts.format);
+  // Stage 2 (owner 13.12): a story that needs a sticker never goes through the Instagram API — it waits as a manual package with a Telegram reminder
+  const channels = post.storySticker ? stickerChannels(wanted) : wanted;
   // Deliveries first (idempotent, under a lock on the post): if every target is blocked (already published, unknown outcome) we stop here.
   const plan = await ensureDeliveries(postId, { channels, format: opts.format, at, approvalId: opts.approvalId ?? null });
   if (!plan.created.length && !plan.updated.length) throw new UserError(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.", 409);
@@ -505,6 +507,9 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   if (post.currentVersion > 0) await import("./content/editor/signals").then((m) => m.recordApproval(postId, opts.userId ?? null)).catch(() => undefined);
   return { at, future, deliveries: [...plan.created, ...plan.updated].length, blocked: plan.blocked };
 }
+
+/** A story with a sticker: its Instagram target becomes the manual package (the reminder brings the files at the time). */
+export const stickerChannels = (channels: readonly string[]): string[] => [...new Set(channels.map((c) => (c === "instagram" ? "manual:instagram" : c)))];
 
 export async function rejectPost(postId: string, actor = "owner") {
   // Atomic: a post that is going out right now (or is out) cannot be «rejected» — that would only hide a live publication.
@@ -612,6 +617,8 @@ export async function publishPost(postId: string, opts: { finalAttempt?: boolean
     throw err;
   }
   await settlePostStatus(postId);
+  // a story with a sticker: its manual package is due — the Telegram reminder with the files, the link and «Выложил» (once per time)
+  if (post.storySticker) await import("./content/series/sticker").then((m) => m.remindStickerStory(postId)).catch((e) => console.error("[sticker]", e));
   if (res.failures.length) await notifyFailure(postId, `Публикация не удалась: ${res.failures.join("; ")}`);
   if (res.retryError) throw res.retryError; // pg-boss retries with backoff; only «certainly not published» errors get here
 }

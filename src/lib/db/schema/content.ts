@@ -66,13 +66,67 @@ export const posts = pgTable("posts", {
   archivedAt: ts("archived_at"),
   /** Library «Удалить» (0049): soft delete with «Отменить»; hidden from the Library. Only never-published drafts get it. */
   deletedAt: ts("deleted_at"),
+  /** Stage 2 «Повторять» (0050): the series this post is one occurrence of (`post_series`); every occurrence is its own post. */
+  seriesId: uuid("series_id"),
+  /** The occurrence's own local day (YYYY-MM-DD, Europe/Riga) in its series: its key, kept when the post is moved to another time. */
+  seriesDate: text("series_date"),
+  /**
+   * Stage 2 (0050, owner 13.12): a story that needs an Instagram sticker (link, poll, question, music, location) the API cannot put.
+   * Set = the story is not sent to Instagram: at its time a Telegram reminder brings the ready files, the link and the note, and «Выложил»
+   * marks it published by hand. Null = an ordinary story.
+   */
+  storySticker: jsonb("story_sticker").$type<{ link?: string; note?: string }>(),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [
   index("posts_status_idx").on(t.status),
   index("posts_scheduled_idx").on(t.scheduledAt),
   uniqueIndex("posts_launch_key_idx").on(t.createdBy, t.business, t.launchKey).where(sql`${t.launchKey} is not null`),
+  // one post per day of a series, deleted ones included (a removed day is never made again by the window job)
+  uniqueIndex("posts_series_date_idx").on(t.seriesId, t.seriesDate).where(sql`${t.seriesId} is not null`),
 ]);
+
+/**
+ * Stage 2 (0050): a repeat of a post — «каждый понедельник в 08:00 до 31 января» (`mode` rule) or chosen days (`mode` dates).
+ * The posts are made one per day (a copy of the source post with its current version) for the next 60 days; a daily job makes the next ones.
+ * Approving the series once approves each made occurrence through the usual `approvePost` (the send-time checks run per post);
+ * a post whose content differs from `approvedHash` waits for its own approval.
+ */
+export const postSeries = pgTable("post_series", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  business: businessEnum("business").notNull(),
+  sourcePostId: uuid("source_post_id").notNull(),
+  /** rule | dates */
+  mode: text("mode").$type<"rule" | "dates">().notNull(),
+  /** weekly | daily | weekdays (rule only) */
+  freq: text("freq").$type<"weekly" | "daily" | "weekdays">(),
+  interval: integer("interval").notNull().default(1),
+  /** ISO weekdays 1 = Monday … 7 = Sunday (weekly). */
+  byWeekday: jsonb("by_weekday").$type<number[]>().notNull().default([]),
+  /** Wall-clock HH:MM in `tz`. */
+  time: text("time").notNull(),
+  tz: text("tz").notNull().default("Europe/Riga"),
+  startDate: text("start_date").notNull(),
+  /** Inclusive end day (rule); the last chosen day (dates). */
+  untilDate: text("until_date").notNull(),
+  /** mode dates: the chosen days, and a time per day where it differs from `time`. */
+  dates: jsonb("dates").$type<string[]>().notNull().default([]),
+  times: jsonb("times").$type<Record<string, string>>().notNull().default({}),
+  /** Removed days: never made (again). */
+  exdates: jsonb("exdates").$type<string[]>().notNull().default([]),
+  /** Where and how the occurrences go out (as the publish dialog chose); empty = the post's default channels. */
+  channels: jsonb("channels").$type<string[]>().notNull().default([]),
+  format: text("format").$type<"feed" | "story">(),
+  approvedBy: uuid("approved_by"),
+  approvedAt: ts("approved_at"),
+  /** `postFingerprint` of the content that was approved: a new occurrence with the same content is approved by the series. */
+  approvedHash: text("approved_hash"),
+  paused: boolean("paused").notNull().default(false),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  deletedAt: ts("deleted_at"),
+}, (t) => [index("post_series_business_idx").on(t.business)]);
 
 export const postEvents = pgTable("post_events", {
   id: uuid("id").primaryKey().defaultRandom(),

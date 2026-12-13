@@ -375,6 +375,21 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
     if (await pult.handlePultCallback(q, chatId, q.from ? await linkedUser(String(q.from.id)) : null)) return;
   }
   if (action === "pb" && chatId) return handlePoolCallback(q, chatId, a1, a2);
+  // «✅ Выложил» under a sticker-story reminder (content/series/sticker.ts): the manual package is marked published by the linked person
+  if (action === "mpub" && chatId && a1) {
+    const u = q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;
+    if (!u) return void await tgAnswer(q.id, "Привяжите Telegram: Настройки → Профиль → «Привязать Telegram»");
+    try {
+      const { can } = await import("./auth/can");
+      const p = await getPost(a1);
+      const sess = await sessionFromUser(u);
+      if (!sess.businesses.includes(p.business) || !can(sess, "content.write", { type: "post", business: p.business })) return void await tgAnswer(q.id, "Нет права отмечать публикации.");
+      await (await import("./content/series/sticker")).markStickerPublished(a1, { userId: u.id, name: u.name || "telegram" });
+      return void await tgAnswer(q.id, "Отмечено: сторис выложена ✅");
+    } catch (e) {
+      return void await tgAnswer(q.id, (e as Error).message.slice(0, 180));
+    }
+  }
   if ((action === "pub" || action === "slot" || action === "rej") && chatId && a1) {
     // One decision path (approval.decide: rights, audit, checks); there is no direct publishing from a button.
     const u = q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;

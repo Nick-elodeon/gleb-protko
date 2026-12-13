@@ -525,6 +525,13 @@ async function main() {
     console.log("[content-digest]", JSON.stringify(await runEveningDigest()));
   });
   await b.schedule(Q.contentDigest, "0 19 * * *", null, { tz, retryLimit: 1, expireInSeconds: 30 * 60, singletonKey: "content-digest" });
+  // Stage 2: series of posts — the next posts of every live series (60-day window). Idempotent (one post per series day, unique index).
+  await b.work(Q.seriesExtend, { localConcurrency: 1 }, async () => {
+    const { extendAllSeries } = await import("@/lib/content/series/service");
+    const r = await extendAllSeries();
+    if (r.created || r.failed) console.log("[series-extend]", JSON.stringify(r));
+  });
+  await b.schedule(Q.seriesExtend, "35 4 * * *", null, { tz, retryLimit: 1, expireInSeconds: 30 * 60, singletonKey: "series-extend" });
   await b.work(Q.contentReminders, { localConcurrency: 1 }, async () => {
     const { runSlotReminders } = await import("@/lib/content/d/digest");
     const r = await runSlotReminders();

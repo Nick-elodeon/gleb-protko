@@ -16,6 +16,9 @@ export type PostSource = {
   caption: string; brief: string; cover: string | null; error: string | null; ideaId: string | null; flag?: CalendarFlag;
   /** The approver's right to move a post that stands in the schedule. */
   canApprove: boolean;
+  /** Stage 2: the series the post belongs to, and whether a sticker story waits to be put out by hand. */
+  series?: import('./types').CalendarSeries;
+  manualWait?: boolean;
 };
 export type IdeaSource = {
   id: string; business: string | null; source: string; format: string; status: string; plannedAt: Date; title: string; hook: string; postId: string | null; details: unknown;
@@ -100,6 +103,7 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
     ...(accounts.length ? { accounts } : {}),
     ...(failedReason ? { reason: failedReason } : {}), ...(link ? { permalink: link } : {}),
     ...(post.flag ? { flag: post.flag } : {}), ...(needsApprove ? { live: true as const } : {}),
+    ...(post.series ? { series: post.series } : {}), ...(post.manualWait && state !== 'published' ? { manual: true as const } : {}),
     move: movable ? 'publication' : null,
     rev: at.toISOString(),
   });

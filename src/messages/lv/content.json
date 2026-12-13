@@ -763,6 +763,7 @@
   "content.cal.sub.unconfirmed": "Tīkls neapstiprināja publikāciju. Pārbaudiet kontu",
   "content.cal.sub.unconfirmed.short": "Nav apstiprināta",
   "content.cal.sub.partial": "Publicēta ne visur",
+  "content.cal.sub.manual": "Gaida manuālu publicēšanu",
   "content.cal.card.unconfirmed": "Tīkls neapstiprināja publikāciju. Atveriet kontu un pārbaudiet, vai tā ir iznākusi. Atkārtoti nesūtām.",
   "content.cal.legend.aria": "Statusi: rādīt vai slēpt",
   "content.cal.kind.idea": "Ideja",

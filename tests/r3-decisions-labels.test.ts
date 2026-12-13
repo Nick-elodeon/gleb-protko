@@ -86,3 +86,21 @@ describe("«Когда выпустить?» for a story with a sticker", () => 
     expect(picker).toMatch(/data-testid="story-sticker-fields"/);
   });
 });
+
+describe("«Проверьте перед одобрением» without internal codes", () => {
+  it("layer ids become element names; words stay; roles are plain", async () => {
+    const { elementName } = await import("@/lib/content/editor/element-name");
+    expect(elementName("deco-opt-ticker-t", 3)).toBe("бегущая строка");
+    expect(elementName("headline", 1)).toBe("заголовок");
+    expect(elementName("plate-h1", 2)).toBe("плашка");
+    expect(elementName("x-91-z", 4)).toBe("элемент на слайде 4");
+    expect(elementName("Логотип в углу", 1)).toBe("Логотип в углу");
+    const { roleLabel } = await import("@/components/content/carousel/labels");
+    expect([roleLabel("hook"), roleLabel("use-case"), roleLabel("objection"), roleLabel("cta")]).toEqual(["Первый слайд", "Основной", "Основной", "Призыв"]);
+    expect(t("content.cw.zip")).toBe("Скачать слайды");
+    const { readFileSync } = await import("node:fs");
+    const panel = readFileSync("src/app/(app)/content/posts/[id]/carousel-panel.tsx", "utf8");
+    expect(panel).not.toMatch(/data-testid="cw-zip">ZIP</);
+    expect(panel).toMatch(/\{!pageTitle && <h2/);
+  });
+});

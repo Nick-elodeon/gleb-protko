@@ -6,10 +6,8 @@ import { t } from "@/i18n";
 
 const pick = (map: Record<string, () => string>, key: string | undefined | null, fallback = "") => (key && map[key] ? map[key]!() : fallback);
 
-export const roleLabel = (r: string | undefined) => pick({
-  hook: () => t("content.cw.role.hook"), problem: () => t("content.cw.role.problem"), benefit: () => t("content.cw.role.benefit"), "product-detail": () => t("content.cw.role.productDetail"),
-  comparison: () => t("content.cw.role.comparison"), objection: () => t("content.cw.role.objection"), "use-case": () => t("content.cw.role.useCase"), cta: () => t("content.cw.role.cta"),
-}, r, r ?? "");
+/** Round 3: plain roles a person understands — «Первый слайд», «Основной», «Призыв» (not «Зацепка», «Сценарий», «Ответ на сомнение»). */
+export const roleLabel = (r: string | undefined) => (r === "hook" ? t("content.cw.role.hook") : r === "cta" ? t("content.cw.role.cta") : r ? t("content.cw.role.main") : "");
 export const strategyLabel = (s: string) => pick({
   "catalog-image": () => t("content.cv.strategy.catalog"), "generated-context": () => t("content.cv.strategy.generated"), typographic: () => t("content.cv.strategy.typographic"), infographic: () => t("content.cv.strategy.infographic"),
 }, s, s);

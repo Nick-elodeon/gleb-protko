@@ -19,6 +19,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen } from "@/components/content/post-when";
 import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
+import { elementName } from "@/lib/content/editor/element-name";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
 import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
@@ -359,7 +360,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             <span className={clsx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", running ? "bg-primary/10 text-primary" : planned || p.status === "published" ? "bg-ok/10 text-ok-text" : "bg-stone-2 text-ink-2")} data-testid="cw-status"><i className="h-1.5 w-1.5 rounded-full bg-current" />{running ? t("content.cw.status.revising") : statusText}</span>
             <span>{formatLabel(format)}</span>
           </p>
-          <h2 className="line-clamp-2 break-words text-lg font-bold" title={title}>{title}</h2>
+          {/* round 3: the page already shows the post's name as its title — once is enough */}
+          {!pageTitle && <h2 className="line-clamp-2 break-words text-lg font-bold" title={title}>{title}</h2>}
         </div>
         <div className="ml-auto flex items-center gap-2">
           {/* the design is changed for the whole carousel in one click from the header (SA: the template switch sits on the workspace, not inside a tab) */}
@@ -392,6 +394,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                 <Link role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href="/decisions">{t("content.cw.decisions")}</Link>
                 <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />
                 <p className="px-3 pb-0.5 text-xs text-muted">{t("content.cw.formats")}</p>
+                {/* round 3: «Скачать слайды» (all slides in one file) lives here, not as a «ZIP» button in the bar */}
+                {!zipPrimary && <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=zip`} data-testid="cw-zip">{t("content.cw.zip")}</a>}
                 <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=png&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "PNG" })}</a>
                 <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "JPEG" })}</a>
                 {packageReady && <a role="menuitem" className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/posts/${postId}/package?download=1`} download data-testid="cw-package">{t("content.postPage.package")}</a>}
@@ -548,7 +552,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                     </div>
                   ) : <p className="text-sm text-muted">{t("content.cw.noClaims")}</p>}
                   {q && [...q.blocks, ...q.warns].some((i) => i.slide === index + 1) && (
-                    <ul className="space-y-1 text-sm">{[...q.blocks.map((i) => ({ ...i, stop: true })), ...q.warns.map((i) => ({ ...i, stop: false }))].filter((i) => i.slide === index + 1).map((i, k) => <li key={k} className={i.stop ? "text-bad-text" : "text-ink-2"}>{i.stop ? <b>{t("content.cw.stop")} </b> : "• "}{i.label}{i.detail ? ` — ${i.detail}` : ""}</li>)}</ul>
+                    <ul className="space-y-1 text-sm">{[...q.blocks.map((i) => ({ ...i, stop: true })), ...q.warns.map((i) => ({ ...i, stop: false }))].filter((i) => i.slide === index + 1).map((i, k) => <li key={k} className={i.stop ? "text-bad-text" : "text-ink-2"}>{i.stop ? <b>{t("content.cw.stop")} </b> : "• "}{i.label}{elementName(i.detail, i.slide) ? ` — ${elementName(i.detail, i.slide)}` : ""}</li>)}</ul>
                   )}
                 </section>
               ) : (
@@ -558,7 +562,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                   {q && (q.blocks.length > 0 || q.warns.length > 0) && (
                     <div><h3 className="text-sm font-bold">{t("content.cw.checks")}</h3>
                       <ul className="mt-1 space-y-1 text-sm" data-testid="checks">
-                        {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>{t("content.cw.stop")}</b> {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
+                        {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>{t("content.cw.stop")}</b> {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}{elementName(i.detail, i.slide) ? ` — ${elementName(i.detail, i.slide)}` : ""}</li>)}
                         {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}</li>)}
                       </ul>
                     </div>
@@ -655,7 +659,6 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
           <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.redo")} disabled={!canRedo} onClick={redo} data-testid="cw-redo">↷</button>
           {dirty.includes(index) && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => (canvasMode ? ed.resetSlide() : setDraft(index, { headline: slides[index]!.copy.headline, body: slides[index]!.copy.body }))}>{t("content.cw.reset")}</button>}
         </>}
-        {!zipPrimary && <a className="btn-ghost inline-flex min-h-[44px] items-center" href={`/api/content/carousel/${postId}/export?kind=zip`} aria-label={t("content.cw.zipAria")} data-testid="cw-zip">ZIP</a>}
         {!readOnly && !editing && !dirty.length && !locked && !running && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => { setMode("edit"); setTab("ai"); }} data-testid="cw-request">{t("content.cw.requestChanges")}</button>}
         <button type="button" className="btn-primary min-h-[44px]" disabled={primary.disabled} aria-busy={busy || undefined} onClick={primary.onClick} data-testid={primary.testid}>{primary.label}</button>
       </div>

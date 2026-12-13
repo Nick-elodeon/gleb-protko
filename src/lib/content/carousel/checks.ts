@@ -7,6 +7,7 @@ import type { QualityIssue } from "@/lib/content-core/carousel-quality-gate";
 import type { SlideLayer } from "./render";
 import { t } from "@/i18n";
 import { languageLeak } from "../language-guard";
+import { elementName } from "../editor/element-name";
 
 const LANG_LEAK_LABEL = "Русские слова в тексте на другом языке";
 
@@ -75,7 +76,7 @@ export function assessVersion(o: {
   const lint = lintSlideLayouts(o.layers.map((l) => l.layout), { brandColors: o.brandColors, slides: o.composition.slides.map((s) => ({ role: s.role, strategy: s.visual.strategy })) });
   for (const l of lint) {
     if (issues.some((i) => i.code === l.rule && i.slide === l.slide)) continue;
-    issues.push({ code: l.rule, slide: l.slide, severity: LINT_BLOCKS.has(l.rule) && l.severity === "error" ? "block" : "warn", label: LINT_LABEL[l.rule] ?? l.rule, detail: l.element ?? "" });
+    issues.push({ code: l.rule, slide: l.slide, severity: LINT_BLOCKS.has(l.rule) && l.severity === "error" ? "block" : "warn", label: LINT_LABEL[l.rule] ?? l.rule, detail: elementName(l.element, l.slide) });
   }
   for (const l of o.layers) if (l.overflow) issues.push({ code: "TEXT_CUT", slide: l.slide, severity: "warn", label: t("content.checks.tekstSokraschenPodMaket"), detail: l.note ?? "" });
   // «Повтор заголовков» приходит отдельной строкой на каждую пару слайдов: сводим в одну («слайды 2–5»).

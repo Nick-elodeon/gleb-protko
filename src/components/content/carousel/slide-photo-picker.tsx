@@ -14,11 +14,13 @@ import type { MaterialPhoto } from "@/lib/pool/business-photos";
 
 type Data = { photos: MaterialPhoto[]; slides: (string | null)[] };
 
-export function SlidePhotoPicker({ postId, slideIndex, aspect, busy, onClose, onApply, onPreview }: {
+export function SlidePhotoPicker({ postId, slideIndex, aspect, busy, onClose, onApply, onPreview, title }: {
   postId: string; slideIndex: number; aspect: string; busy: boolean;
+  /** the dialog title (a story frame says «кадр»); default «Фото для слайда N» */
+  title?: string;
   onClose: () => void;
   /** «Поставить»: the caller saves it for this slide only */
-  onApply: (assetId: string) => void | Promise<void>;
+  onApply: (assetId: string, photo: MaterialPhoto) => void | Promise<void>;
   /** the photo to show on the slide while choosing (null = the slide as it was) */
   onPreview: (src: string | null) => void;
 }) {
@@ -41,10 +43,10 @@ export function SlidePhotoPicker({ postId, slideIndex, aspect, busy, onClose, on
   const pick = (p: MaterialPhoto) => { setSel(p); onPreview(p.src); };
   const cancel = () => { onPreview(null); onClose(); };
   return (
-    <Dialog open onClose={cancel} size="lg" title={t("content.slidePhoto.title", { n: slideIndex + 1 })} persistent={busy}
+    <Dialog open onClose={cancel} size="lg" title={title ?? t("content.slidePhoto.title", { n: slideIndex + 1 })} persistent={busy}
       footer={<>
         <button type="button" className="btn-ghost min-h-[44px]" onClick={cancel} disabled={busy} data-testid="slide-photo-cancel">{t("content.slidePhoto.cancel")}</button>
-        <button type="button" className="btn-primary min-h-[44px]" disabled={!sel || busy || sel.assetId === here} onClick={() => sel && void onApply(sel.assetId)} data-testid="slide-photo-apply">{busy ? t("content.slidePhoto.applying") : t("content.slidePhoto.apply")}</button>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={!sel || busy || sel.assetId === here} onClick={() => sel && void onApply(sel.assetId, sel)} data-testid="slide-photo-apply">{busy ? t("content.slidePhoto.applying") : t("content.slidePhoto.apply")}</button>
       </>}>
       <div className="space-y-3" data-testid="slide-photo-picker">
         <div className="flex items-center gap-3">

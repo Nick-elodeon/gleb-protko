@@ -1844,5 +1844,8 @@
   "content.carBrief.moreHint": "Цель, формат кадра, дизайн, ссылки и пустая карусель без автотекста — в студии.",
   "content.carBrief.moreOpen": "Открыть студию",
   "content.carBrief.createCarousel": "Карусель",
-  "content.carBrief.createCarouselHint": "Фото + задание — и всё"
+  "content.carBrief.createCarouselHint": "Фото + задание — и всё",
+  "content.slidePhoto.frameTitle": "Фото из материалов — кадр {n}",
+  "content.slidePhoto.frameButton": "Фото из материалов",
+  "content.slidePhoto.frameSet": "Фото выбрано. Нажмите «Сохранить» — кадр перерисуется."
 }

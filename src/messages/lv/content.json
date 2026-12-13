@@ -1844,5 +1844,8 @@
   "content.carBrief.moreHint": "Mērķis, kadra formāts, dizains, saites un tukšs karuselis bez automātiskā teksta — studijā.",
   "content.carBrief.moreOpen": "Atvērt studiju",
   "content.carBrief.createCarousel": "Karuselis",
-  "content.carBrief.createCarouselHint": "Foto + uzdevums — un viss"
+  "content.carBrief.createCarouselHint": "Foto + uzdevums — un viss",
+  "content.slidePhoto.frameTitle": "Foto no materiāliem — kadrs {n}",
+  "content.slidePhoto.frameButton": "Foto no materiāliem",
+  "content.slidePhoto.frameSet": "Foto izvēlēts. Nospiediet «Saglabāt» — kadrs tiks pārzīmēts."
 }

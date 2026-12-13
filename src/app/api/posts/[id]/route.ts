@@ -15,6 +15,7 @@ import { approvePost, rejectPost, unschedulePost, reschedulePost, getPost, logEv
 import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { MetaAudioSchema } from "@/lib/content/publish/meta-audio";
+import { businessPhotoRows } from "@/lib/pool/business-photos";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -48,6 +49,15 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const post = await getPost(id);
   assertBiz(s, post.business);
   const needsRender = Boolean(body.frames || body.videoOptions);
+  if (body.frames) {
+    // owner 13.12 «в сториз заменить фото, как в каруселях»: a frame may take any photo of THIS business (+ «Общее») from Материалы, never another brand's
+    const known = new Set<string>([...(post.sourceAssetIds ?? []), ...(post.frames ?? []).map((f) => f.assetId).filter((x): x is string => !!x)]);
+    const fresh = [...new Set(body.frames.map((f) => f.assetId).filter((x): x is string => !!x && !known.has(x)))];
+    if (fresh.length) {
+      const ok = new Set((await businessPhotoRows(post.business, 5000)).map((r) => r.a.id));
+      if (fresh.some((x) => !ok.has(x))) throw new HttpError(400, "Это фото не из материалов этого бизнеса.");
+    }
+  }
   if (body.metaAudio && post.format !== "reel") throw new HttpError(400, "Музыку Instagram можно добавить только к Reels: к фото и каруселям её добавляют в самом приложении.");
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания», тогда можно менять картинки");

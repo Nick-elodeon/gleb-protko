@@ -16,6 +16,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
 import { postBuildPhase } from "@/lib/content/post-progress";
+import { SlidePhotoPicker } from "@/components/content/carousel/slide-photo-picker";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -43,6 +44,9 @@ export function PostEditor(props: {
   const { post } = props;
   const router = useRouter();
   const [frames, setFrames] = useState<Frame[]>(post.frames);
+  // «Фото из материалов» for one frame (owner 13.12: stories like carousels): the frame index, and the thumbs of photos picked there
+  const [photoFor, setPhotoFor] = useState<number | null>(null);
+  const [pickedThumbs, setPickedThumbs] = useState<Record<string, string>>({});
   const [caption, setCaption] = useState(post.caption);
   const [tags, setTags] = useState(post.hashtags.join(" "));
   const [vo, setVo] = useState<VO>(post.videoOptions);
@@ -335,8 +339,8 @@ export function PostEditor(props: {
                   </select>
                   {frames.length > 1 && <button onClick={() => setFrames(frames.filter((_, j) => j !== i))} className="ml-auto text-xs font-bold text-bad-text">{tl("content.editor.udalitKadr")}</button>}
                 </div>
-                {t && t.photo !== "none" && props.sources.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
+                {t && t.photo !== "none" && (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {t.photo === "optional" && (
                       <button onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: null } : x)))} className={clsx("h-14 w-11 rounded-md border-2 text-micro font-bold", !f.assetId ? "border-primary" : "border-line")}>{tl("content.editor.bezFoto")}</button>
                     )}
@@ -346,6 +350,12 @@ export function PostEditor(props: {
                         {s.kind === "image" ? <img src={mediaUrl(s, "thumb")} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
                       </button>
                     ))}
+                    {f.assetId && !props.sources.some((s) => s.id === f.assetId) && (
+                      <span className="h-14 w-11 overflow-hidden rounded-md border-2 border-primary bg-stone-2" aria-hidden>
+                        {pickedThumbs[f.assetId] && /* eslint-disable-next-line @next/next/no-img-element */ <img src={pickedThumbs[f.assetId]} alt="" className="h-full w-full object-cover" />}
+                      </span>
+                    )}
+                    {!published && <button type="button" className="btn-ghost min-h-[44px] px-3 text-sm" onClick={() => setPhotoFor(i)} data-testid={`frame-photo-${i}`}>{tl("content.slidePhoto.frameButton")}</button>}
                   </div>
                 )}
                 {t?.fields.map((fd) => {
@@ -397,6 +407,18 @@ export function PostEditor(props: {
           <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>{tl("content.editor.udalitPost")}</button></div>
         )}
         {post.status === "scheduled" && <p className="text-xs text-muted">{tl("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
+        {photoFor !== null && frames[photoFor] && (
+          <SlidePhotoPicker postId={post.id} slideIndex={photoFor} aspect={post.format === "story" ? "9 / 16" : "4 / 5"} busy={false}
+            title={tl("content.slidePhoto.frameTitle", { n: photoFor + 1 })}
+            onPreview={() => {}} onClose={() => setPhotoFor(null)}
+            onApply={(assetId, photo) => {
+              const at = photoFor;
+              setPickedThumbs((m) => ({ ...m, [assetId]: photo.thumb }));
+              setFrames((fs) => fs.map((x, j) => (j === at ? { ...x, assetId } : x)));
+              setPhotoFor(null);
+              setMsg({ ok: true, text: tl("content.slidePhoto.frameSet") });
+            }} />
+        )}
         <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("content.wp3.redoAskTitle")}
           description={post.format === "reel" ? tl("content.wp3.redoAskReel") : tl("content.wp3.redoAskText")} confirmLabel={tl("content.wp3.redoAskSave")} cancelLabel={tl("content.common.otmena")} busy={!!busy}
           onConfirm={async () => { setRedoAsk(false); if (await save()) await redo(); }} />

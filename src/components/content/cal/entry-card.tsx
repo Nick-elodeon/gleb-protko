@@ -19,7 +19,6 @@ import { Repeat } from './cal-icons';
 import type { ViewCtx } from './view-context';
 import { EntryMenu } from './entry-menu';
 import { entryPrimary } from '@/lib/content/ui/primary';
-import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
 
 const MAIN_LABEL: Record<CalendarEntry['status'], CalKey> = {
   idea: 'cal.card.main.idea', generating: 'cal.card.main.generating', draft: 'cal.card.main.draft', review: 'cal.card.main.review', approved: 'cal.card.main.approved',
@@ -101,8 +100,8 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
             : entry.contentId
               ? <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false} data-testid="calendar-entry-open">{tl("series.panel.open")}</Link>
               : <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false}>{t(mainLabelKey({ status: entry.status, sub: entry.sub }))}</Link>}
-        <EntryMenu ctx={ctx} entry={entry} onMove={movable ? onMove : null} showOpen={false} className="cal-icon-btn cal-card-more" planHref={plan}
-          extra={canWrite && entry.kind === 'idea' && entry.ideaId ? <IdeaAnalyseButton ideaId={entry.ideaId} again={!!entry.ie} onDone={ctx.reload}/> : null}/>
+        {/* round 3: «Разобрать заново» and the other idea items come from the one idea list of EntryMenu (= the plan's idea window) */}
+        <EntryMenu ctx={ctx} entry={entry} onMove={movable ? onMove : null} showOpen={false} className="cal-icon-btn cal-card-more" planHref={plan}/>
       </div>
       {main === 'approve' ? <p className="cal-card-hint">{tl("series.panel.approveHint")}</p> : null}
       {link && net ? <a className="cal-btn" href={link} target="_blank" rel="noopener noreferrer">{t('cal.act.openPost', { net })}</a> : null}

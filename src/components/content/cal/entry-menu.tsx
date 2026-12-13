@@ -13,6 +13,8 @@ import { t as tl } from '@/i18n';
 import { WhenPicker, initialPlan, planCheck, planSpec, UNTIL_DEFAULT_DAYS, type WhenPlan } from '@/components/content/series/when-picker';
 import { expandSeries, isoWeekday } from '@/lib/content/series/rule';
 import { SeriesScopeDialog } from './series-scope';
+import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
+import { ideaMenuKeys, ideaMenuLabel } from '@/lib/content/idea-menu';
 
 const RIGA = 'Europe/Riga';
 const rigaParts = (iso: string) => {
@@ -85,6 +87,10 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const [nowOpen, setNowOpen] = useState(false);
   const now = !!ctx.canWrite?.(entry) && canPostNow(entry);
   const post = !!entry.contentId && entry.kind !== 'idea';
+  // round 3: an idea has the same «⋯» items as the plan's idea window (idea-menu.ts); «Убрать из плана» instead of «Удалить»
+  const idea = entry.kind === 'idea' && !!entry.ideaId && !!ctx.canWrite?.(entry);
+  const ideaKeys = idea ? ideaMenuKeys({ analysed: !!entry.ie, threads: !!entry.ie?.channels.some((c) => c.network === 'threads'), used: entry.status !== 'idea', business: true }) : [];
+  const [labBusy, setLabBusy] = useState(false);
   // stage 2: a post of a series asks «Только эту · Эту и следующие · Всю серию» for «Перенести» and «Удалить»
   const [scope, setScope] = useState<'move' | 'delete' | null>(null);
   const inSeries = !!entry.series && !!entry.contentId;
@@ -134,11 +140,11 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     document.addEventListener('pointerdown', outside);
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', again); window.removeEventListener('scroll', again, true); document.removeEventListener('pointerdown', outside); };
   }, [open, reposition]);
-  // the first item takes the focus once the menu is placed (a hidden element cannot)
+  // the first neutral item takes the focus once the menu is placed (a hidden element cannot) — never «Удалить» / «Убрать из плана»
   const placed = !!place;
-  useEffect(() => { if (open && placed) items()[0]?.focus(); }, [open, placed]);
+  useEffect(() => { if (open && placed) (items().find((el) => !el.hasAttribute('data-danger') && !(el as HTMLButtonElement).disabled) ?? items()[0])?.focus(); }, [open, placed]);
 
-  if (!move && !make && !target && !post && !planHref && !extra) return null;
+  if (!move && !make && !target && !post && !planHref && !extra && !ideaKeys.length) return null;
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (!open) return;
     const list = items();
@@ -165,9 +171,17 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
         <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
         {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
       </div> : null}
+      {ideaKeys.filter((key) => key !== 'drop').map((key) => key === 'analyse'
+        ? <IdeaAnalyseButton key={key} ideaId={entry.ideaId!} again={!!entry.ie} onDone={ctx.reload} menuItem/>
+        : key === 'lab'
+          ? <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} disabled={labBusy} data-testid="cal-idea-lab" onClick={async () => {
+              setLabBusy(true);
+              try { await fetch('/api/content/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'lab', id: entry.ideaId }) }); close(false); ctx.reload(); } finally { setLabBusy(false); }
+            }}>{ideaMenuLabel(key, { analysed: !!entry.ie })}</button>
+          : <Link key={key} role="menuitem" href={`/content/plan?idea=${entry.ideaId}&more=${key}`} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid={`cal-idea-${key}`}>{ideaMenuLabel(key, { analysed: !!entry.ie })}</Link>)}
       {extra ? <div className="cal-menu-extra">{extra}</div> : null}
       {/* «Удалить» last, apart from the rest; red only when pointed at */}
-      {target ? <><hr className="cal-menu-sep" aria-hidden="true"/><button type="button" role="menuitem" className="cal-menu-item" data-danger="" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{t('cal.act.delete')}</button></> : null}
+      {target ? <><hr className="cal-menu-sep" aria-hidden="true"/><button type="button" role="menuitem" className="cal-menu-item" data-danger="" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{idea ? ideaMenuLabel('drop', { analysed: false }) : t('cal.act.delete')}</button></> : null}
     </div>, document.body) : null}
     {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="md" title={tl("series.copy.title", { title: entry.title })} description={tl("series.copy.hint")}
       footer={<>
@@ -204,8 +218,8 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
           setNowOpen(false); ctx.reload();
         } finally { setBusy(false); }
       }}/>
-    <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} busy={busy} danger title={t('cal.delete.title', { title: entry.title })}
-      description={note ?? t('cal.delete.text')} confirmLabel={t('cal.delete.yes')} cancelLabel={t('cal.copy.cancel')}
+    <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} busy={busy} danger title={idea ? tl('content.cal.drop.title', { title: entry.title }) : t('cal.delete.title', { title: entry.title })}
+      description={note ?? (idea ? tl('content.cal.drop.text') : t('cal.delete.text'))} confirmLabel={idea ? ideaMenuLabel('drop', { analysed: false }) : t('cal.delete.yes')} cancelLabel={t('cal.copy.cancel')}
       onConfirm={async () => { const j = await send({ action: 'delete' }); if (j) setDelOpen(false); }}/>
   </span>;
 }

@@ -1,6 +1,6 @@
 "use client";
 import { MontageBoard } from "@/components/content/ie/montage-board";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PlanList } from "./plan-list";
@@ -31,6 +31,7 @@ import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
+import { ideaMenuKeys, ideaMenuLabel } from "@/lib/content/idea-menu";
 
 /** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
 const ideaWeekOf = (list: readonly IdeaView[], id: string | null): string | null => { const d = id ? list.find((x) => x.id === id)?.date : null; return d ? mondayOf(d) : null; };
@@ -448,7 +449,8 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
   // «⋯» opens one of these below the idea (they need a field: the language of the Threads post, the new idea's request)
-  const [more, setMore] = useState<"threads" | "replace" | null>(null);
+  // the calendar's «⋯» lands here with `more=threads|replace` (the same items, done in this window)
+  const [more, setMore] = useState<"threads" | "replace" | null>(() => { try { const m = new URLSearchParams(window.location.search).get("more"); return m === "threads" || m === "replace" ? m : null; } catch { return null; } });
   // «Сделать пост Threads» is offered only for an idea that is meant for Threads too (its channels), never for every idea
   const threadsOn = !!it.ie?.channels.some((c) => c.network === "threads");
   return (
@@ -472,12 +474,19 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
         {!it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
         {canWrite && !it.threads && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            {/* round 3: the same «⋯» as the calendar's side panel (idea-menu.ts): «Разобрать заново» here too, «Убрать из плана» last */}
             <IdeaMore label={t("content.planBoard.ideaMore")} items={[
-              { key: "lab", label: it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu"), onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy },
-              ...(threadsOn && it.business ? [{ key: "threads", label: t("content.threadsFromIdea.button"), onClick: () => setMore("threads") }] : []),
-              ...(!used ? [{ key: "replace", label: t("content.planBoard.zamenit"), onClick: () => setMore("replace") }] : []),
-              ...(it.status === "dropped" ? [{ key: "restore", label: t("content.planBoard.vernut"), onClick: () => void onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas")) }]
-                : !used ? [{ key: "drop", label: t("content.planBoard.ubrat"), onClick: () => void onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana")), danger: true }] : []),
+              ...ideaMenuKeys({ analysed: !!it.ie, threads: threadsOn, used, business: !!it.business }).map((key): IdeaMoreItem => {
+                const label = ideaMenuLabel(key, { analysed: !!it.ie, inLab: !!it.labItemId });
+                switch (key) {
+                  case "analyse": return { key, label, onClick: onAnalyse, disabled: !!busy || dirty || !!it.ieQueued };
+                  case "threads": return { key, label, onClick: () => setMore("threads") };
+                  case "replace": return { key, label, onClick: () => setMore("replace") };
+                  case "lab": return { key, label, onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy };
+                  case "drop": return { key, label, onClick: () => void onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana")), danger: true };
+                }
+              }).filter((x) => !(x.key === "drop" && it.status === "dropped")),
+              ...(it.status === "dropped" ? [{ key: "restore", label: t("content.planBoard.vernut"), onClick: () => void onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas")) }] : []),
             ]} />
           </div>
         )}
@@ -522,9 +531,9 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
 
 /** A6: the analysis of the idea in its window — the scores with «?», or the button that makes them (and the state while it runs). */
 function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; dirty: boolean; busy: string | null; onAnalyse: () => void }) {
-  const button = (again: boolean) => (
-    <button type="button" className={again ? "btn-quiet" : "btn-quiet px-3"} disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
-      {busy === "analyse" ? "…" : again ? t("content.ieAnalyse.again") : t("content.ieAnalyse.button")}
+  const button = () => (
+    <button type="button" className="btn-quiet px-3" disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
+      {busy === "analyse" ? "…" : t("content.ieAnalyse.button")}
     </button>
   );
   return (
@@ -534,18 +543,14 @@ function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaV
       {it.ie ? (
         <>
           <IdeaInsight ie={it.ie} />
-          {canWrite && !it.ieQueued && (
-            <div className="flex flex-wrap items-center gap-2">
-              {it.ieStale && <span className="text-micro text-warn-text">{t("content.ieAnalyse.stale")}</span>}
-              {button(true)}
-            </div>
-          )}
+          {/* round 3: «Разобрать заново» is an item of «⋯» (as in the calendar); the stale note stays here */}
+          {canWrite && !it.ieQueued && it.ieStale && <p className="text-micro text-warn-text">{t("content.ieAnalyse.stale")}</p>}
         </>
       ) : !it.ieQueued && (
         <div className="space-y-2 rounded-lg border border-dashed border-line p-3">
           <p className="font-semibold">{t("content.ieAnalyse.none")}</p>
           <p className="text-micro text-muted">{t("content.ieAnalyse.what")}</p>
-          {canWrite && button(false)}
+          {canWrite && button()}
         </div>
       )}
     </section>
@@ -597,7 +602,9 @@ type IdeaMoreItem = { key: string; label: string; onClick: () => void; disabled?
 /** «⋯» of the idea window: the actions that are not «Сделать пост»; closes on Escape, an outside click or a pick. */
 function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  // round 3: opens upwards when there is no room below (it went past the bottom edge of the window)
+  const [up, setUp] = useState(false);
+  const root = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
@@ -605,16 +612,27 @@ function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
     document.addEventListener("pointerdown", down); document.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key, true); };
   }, [open]);
+  useLayoutEffect(() => {
+    if (!open) { setUp(false); return; }
+    const button = root.current?.getBoundingClientRect(), box = menu.current?.getBoundingClientRect();
+    if (button && box) setUp(button.bottom + 6 + box.height > window.innerHeight - 8 && button.top - 6 - box.height >= 8);
+    // the focus goes to the first neutral item — never to «Убрать из плана»
+    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([data-danger]):not(:disabled)')?.focus();
+  }, [open]);
   if (!items.length) return null;
+  const safe = items.filter((x) => !x.danger), danger = items.filter((x) => x.danger);
+  const item = (it: IdeaMoreItem) => (
+    <button key={it.key} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }} data-testid={`idea-more-${it.key}`} data-danger={it.danger ? "" : undefined}
+      className={clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-ink hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" : "hover:bg-stone-2")}>{it.label}</button>
+  );
   return (
     <div className="relative" ref={root}>
       <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={label} title={label} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="idea-more">⋯</button>
       {open && (
-        <div className="absolute left-0 top-[calc(100%+6px)] z-30 min-w-[220px] rounded-2xl border border-line bg-white p-2 shadow-pop" role="menu">
-          {items.map((it) => (
-            <button key={it.key} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }} data-testid={`idea-more-${it.key}`}
-              className={clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-bad-text hover:bg-bad/5" : "hover:bg-stone-2")}>{it.label}</button>
-          ))}
+        <div ref={menu} className={clsx("absolute left-0 z-30 min-w-[220px] rounded-2xl border border-line bg-white p-2 shadow-pop", up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]")} role="menu" data-up={up ? "" : undefined}>
+          {safe.map(item)}
+          {danger.length > 0 && safe.length > 0 && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}
+          {danger.map(item)}
         </div>
       )}
     </div>

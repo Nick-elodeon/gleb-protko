@@ -4,7 +4,7 @@ import { route, json, parseBody } from "@/lib/http";
 import { requireSession, HttpError } from "@/lib/auth";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { db, schema } from "@/lib/db";
-import { getIdea, createIdea, dropIdea, deleteIdea } from "@/lib/content/d/ideas";
+import { getIdea, createIdea, dropIdea } from "@/lib/content/d/ideas";
 import { organize } from "@/lib/content/d/library";
 import { SeriesSpecSchema } from "@/lib/content/series/schema";
 import { SERIES_MAX_POSTS, expandSeries, seriesProblem, wallToInstant } from "@/lib/content/series/rule";
@@ -36,9 +36,8 @@ export const POST = route(async (req: Request) => {
   if (b.action === "delete") {
     if (b.ideaId) {
       const idea = await getIdea(s, b.ideaId);
+      // round 3: «Убрать из плана» — the same as the plan's idea window: the idea goes to «Убранные идеи» (restorable), never deleted for good
       if (idea.status !== "dropped") await dropIdea(s, idea.id);
-      // an idea with a post draft stays among «Убранные» (its draft is kept); one without is deleted for good
-      try { await deleteIdea(s, idea.id); } catch { /* kept as «убранная» */ }
       return json({ ok: true, removed: 1 });
     }
     const r = await organize(s, [b.postId!], { op: "delete" });

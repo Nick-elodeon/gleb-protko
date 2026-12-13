@@ -104,3 +104,21 @@ describe("«Проверьте перед одобрением» without interna
     expect(panel).toMatch(/\{!pageTitle && <h2/);
   });
 });
+
+describe("one idea «⋯» for the plan window and the calendar", () => {
+  it("same items in the same order, «Убрать из плана» last; menus open upwards and focus a neutral item", async () => {
+    const { ideaMenuKeys, ideaMenuLabel } = await import("@/lib/content/idea-menu");
+    expect(ideaMenuKeys({ analysed: true, threads: true, used: false, business: true })).toEqual(["analyse", "threads", "replace", "lab", "drop"]);
+    expect(ideaMenuKeys({ analysed: false, threads: false, used: true, business: true })).toEqual(["analyse", "lab"]);
+    expect(ideaMenuLabel("drop", { analysed: false })).toBe("Убрать из плана");
+    expect(ideaMenuLabel("analyse", { analysed: true })).toBe("Разобрать заново");
+    const { readFileSync } = await import("node:fs");
+    const board = readFileSync("src/app/(app)/content/plan/plan-board.tsx", "utf8");
+    const menu = readFileSync("src/components/content/cal/entry-menu.tsx", "utf8");
+    expect(board).toMatch(/ideaMenuKeys\(/); expect(menu).toMatch(/ideaMenuKeys\(/);
+    expect(board).toMatch(/bottom-\[calc\(100%\+6px\)\]/);
+    expect(board).toMatch(/:not\(\[data-danger\]\)/);
+    expect(menu).toMatch(/hasAttribute\('data-danger'\)/);
+    expect(readFileSync("src/app/api/content/calendar/copy/route.ts", "utf8")).not.toMatch(/deleteIdea\(/);
+  });
+});

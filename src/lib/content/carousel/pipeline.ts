@@ -28,6 +28,8 @@ export type CreateCarouselInput = {
   launchKey?: string | null;
   /** «Понял так» (owner 13.12): what the person's text decided (slides, photo per slide, language, tone, CTA); the brief stays verbatim. */
   plan?: BriefPlan | null;
+  /** owner 13.12: a single «Пост» / «Сторис» is made in the same editor as ONE slide, the post keeps its own format (feed photo / story) */
+  postFormat?: "carousel" | "post" | "story";
 };
 
 /** Log only: the idempotency itself is the unique index posts (created_by, business, launch_key), 0041. */
@@ -42,7 +44,7 @@ export async function createCarouselPost(i: CreateCarouselInput): Promise<Post &
   // the photos go to the builder in slide order (an assigned photo on its slide, the rest of the pick in the person's order)
   const assetIds = plan ? orderedPhotos(picked, plan) : picked;
   const language = plan?.language ?? i.language;
-  const p = await createPost({ format: "carousel", business: i.business, language, brief: i.request.trim(), assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt, launchKey: i.launchKey });
+  const p = await createPost({ format: i.postFormat ?? "carousel", business: i.business, language, brief: i.request.trim(), assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt, launchKey: i.launchKey });
   // the same keyed request again (a race, «Назад», a second tab): that carousel, nothing new written or queued
   if (p.reused) return p;
   const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null, ...(i.format || i.design || plan ? { carouselOptions: { ...(i.format ? { format: i.format } : {}), ...(i.design ? { design: i.design } : {}), ...(plan ? { plan } : {}) } } : {}) }).where(eq(schema.posts.id, p.id)).returning();
@@ -57,7 +59,7 @@ const phase = (postId: string, name: (typeof PHASES)[number] | "manual" | "faile
 async function load(postId: string) {
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!p) throw new UserError("Пост не найден.", 404 as never);
-  if (p.format !== "carousel") throw new UserError("Это не карусель.", 400);
+  if (p.format !== "carousel" && !(p.preset && (p.format === "post" || p.format === "story"))) throw new UserError("Это не карусель.", 400);
   if (isLocked(p.status)) throw new UserError("Пост уже запланирован или опубликован — менять его нельзя.", 409);
   return p;
 }

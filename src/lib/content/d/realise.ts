@@ -124,7 +124,7 @@ export async function realiseState(idea: Idea): Promise<RealiseState> {
   const postId = rec?.postId ?? idea.postId ?? null;
   const [post] = postId ? await db().select({ id: schema.posts.id, status: schema.posts.status, error: schema.posts.error, updatedAt: schema.posts.updatedAt, format: schema.posts.format }).from(schema.posts).where(eq(schema.posts.id, postId)) : [];
   let phase: string | null = null;
-  if (post?.status === "generating" && post.format === "carousel") {
+  if (post?.status === "generating" && (post.format === "carousel" || post.format === "post" || post.format === "story")) {
     const [ev] = await db().select({ type: schema.postEvents.type }).from(schema.postEvents).where(and(eq(schema.postEvents.postId, post.id), like(schema.postEvents.type, "carousel.%"))).orderBy(desc(schema.postEvents.createdAt)).limit(1);
     phase = ev?.type.startsWith("carousel.") ? ev.type.slice(9) : null;
   }
@@ -254,10 +254,10 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
       let postId: string;
       // owner 13.12 «возвращай редактор»: a single «Пост» is built like a carousel of ONE slide, so it opens in the same editor
       // (plaques, design, «Фото из материалов»); a one-slide post is published as a single photo (adapters.ts)
-      if (input.format === "carousel" || input.format === "post") {
+      if (input.format === "carousel" || input.format === "post" || input.format === "story") {
         const { createCarouselPost, queueGenerate } = await import("@/lib/content/carousel/pipeline");
-        const plan = input.format === "post" ? { slides: 1, photoBySlide: input.plan?.photoBySlide?.slice(0, 1) ?? [], language: input.plan?.language ?? null, tone: input.plan?.tone ?? null, cta: input.plan?.cta ?? null } : input.plan ?? null;
-        const post = await createCarouselPost({ business, request, language, assetIds: photos, plan, ideaId: id, origin: "plan", userId: by, scheduledAt, ...(input.format === "post" ? { format: "4:5" as const } : {}) });
+        const plan = input.format !== "carousel" ? { slides: 1, photoBySlide: input.plan?.photoBySlide?.slice(0, 1) ?? [], language: input.plan?.language ?? null, tone: input.plan?.tone ?? null, cta: input.plan?.cta ?? null } : input.plan ?? null;
+        const post = await createCarouselPost({ business, request, language, assetIds: photos, plan, ideaId: id, origin: "plan", userId: by, scheduledAt, ...(input.format !== "carousel" ? { format: input.format === "story" ? "9:16" as const : "4:5" as const, postFormat: input.format } : {}) });
         postId = post.id;
         await linkIdeaToPost(id, postId, by);
         await queueGenerate(postId, { actorId: by });

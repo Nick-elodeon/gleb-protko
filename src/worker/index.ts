@@ -78,11 +78,11 @@ async function ingestAsset({ assetId }: { assetId: string }) {
 
 /** At startup: posts left in "generating" by the previous process (restart during an update) are queued again. */
 async function resumeGenerating(bootAt: Date) {
-  const rows = await db().select({ id: schema.posts.id, format: schema.posts.format }).from(schema.posts)
+  const rows = await db().select({ id: schema.posts.id, format: schema.posts.format, preset: schema.posts.preset }).from(schema.posts)
     .where(and(eq(schema.posts.status, "generating"), lt(schema.posts.updatedAt, bootAt), gt(schema.posts.updatedAt, new Date(bootAt.getTime() - 24 * 3600_000))));
   for (const r of rows) {
     const key = `gen-resume:${r.id}:${bootAt.getTime()}`;
-    if (r.format === "carousel") await enqueue(Q.generateCarousel, { postId: r.id, actorId: null }, { singletonKey: key });
+    if (r.format === "carousel" || (r.preset && (r.format === "post" || r.format === "story"))) await enqueue(Q.generateCarousel, { postId: r.id, actorId: null }, { singletonKey: key });
     else await enqueue(Q.generatePost, { postId: r.id }, { singletonKey: key });
   }
   if (rows.length) console.log(`[worker] resumed generating=${rows.length}`);

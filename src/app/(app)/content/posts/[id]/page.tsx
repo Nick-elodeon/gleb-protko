@@ -54,7 +54,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   // The same rule as the «approve» branch of the API: publishing is a decision, nobody approves their own request.
   const canApprove = can(session, "approval.decide", { type: "post", business: post.business, authorId: session?.role === "owner" ? null : post.createdBy });
   const planOn = flags["content.plan"] === true;
-  const carouselMode = post.format === "carousel" && Boolean(post.preset) && flags["content.carousel"];
+  const carouselMode = (post.format === "carousel" || post.format === "post" || post.format === "story") && Boolean(post.preset) && flags["content.carousel"];
   const backWeek = post.scheduledAt ? differenceInCalendarDays(startOfWeek(toZonedTime(post.scheduledAt, tz), { weekStartsOn: 1 }), startOfWeek(toZonedTime(new Date(), tz), { weekStartsOn: 1 })) / 7 : 0;
   const fallbackBack = post.scheduledAt || !planOn
     ? { href: `/content/plan?view=calendar${backWeek ? `&w=${backWeek}` : ""}`, label: tl("content.postPage.kalendar") }

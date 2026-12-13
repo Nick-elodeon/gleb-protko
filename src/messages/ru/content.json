@@ -1847,5 +1847,21 @@
   "content.carBrief.createCarouselHint": "Фото + задание — и всё",
   "content.slidePhoto.frameTitle": "Фото из материалов — кадр {n}",
   "content.slidePhoto.frameButton": "Фото из материалов",
-  "content.slidePhoto.frameSet": "Фото выбрано. Нажмите «Сохранить» — кадр перерисуется."
+  "content.slidePhoto.frameSet": "Фото выбрано. Нажмите «Сохранить» — кадр перерисуется.",
+  "content.cal.act.copy": "Копировать на дни…",
+  "content.cal.act.delete": "Удалить",
+  "content.cal.copy.title": "Копировать «{title}»",
+  "content.cal.copy.from": "С какого дня",
+  "content.cal.copy.to": "По какой день",
+  "content.cal.copy.time": "Время",
+  "content.cal.copy.hint": "Каждый день в это время появится такая же копия. Копии ничего не публикуют сами.",
+  "content.cal.copy.go": "{n, plural, one{Сделать # копию} few{Сделать # копии} many{Сделать # копий} other{Сделать # копии}}",
+  "content.cal.copy.done": "{n, plural, one{Готова # копия} few{Готовы # копии} many{Готово # копий} other{Готово # копии}}",
+  "content.cal.copy.bad": "Выберите дни: «по» не раньше «с», не больше 31 дня.",
+  "content.cal.copy.cancel": "Отмена",
+  "content.cal.delete.title": "Удалить «{title}»?",
+  "content.cal.delete.text": "Идея уйдёт из плана, пост — в удалённые. Вернуть можно в Библиотеке.",
+  "content.cal.delete.yes": "Удалить",
+  "content.cal.delete.done": "Удалено",
+  "content.cal.fail": "Не получилось: {error}"
 }

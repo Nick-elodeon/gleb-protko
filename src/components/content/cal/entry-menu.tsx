@@ -7,11 +7,31 @@ import { canMakeAs, MAKE_AS, type MakeAs } from '@/lib/content/cal/links';
 import type { CalKey } from '@/lib/content/cal/text';
 import type { CalendarEntry } from '@/lib/content/cal/types';
 import type { ViewCtx } from './view-context';
+import { Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm';
+
+const RIGA = 'Europe/Riga';
+const rigaParts = (iso: string) => {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: RIGA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso));
+  const g = (k: string) => f.find((x) => x.type === k)?.value ?? '00';
+  return { day: `${g('year')}-${g('month')}-${g('day')}`, time: `${g('hour') === '24' ? '00' : g('hour')}:${g('minute')}` };
+};
+const plusDays = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** Every day from `from` to `to` inclusive (max 31), or null when the range is wrong. */
+export const daysBetween = (from: string, to: string): string[] | null => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return null;
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length <= 31; d = plusDays(d, 1)) out.push(d);
+  return out.length > 31 ? null : out;
+};
+/** Copy / delete work on a plan idea and on a panel post that is not out yet (owner 13.12: «копировать и удалять из календаря»). */
+const copyTarget = (entry: CalendarEntry) => (entry.ideaId && entry.kind === 'idea' ? { ideaId: entry.ideaId } : entry.contentId && entry.kind !== 'published' ? { postId: entry.contentId } : null);
+
 
 const MAKE_LABEL: Record<MakeAs, CalKey> = { carousel: 'cal.format.carousel', story: 'cal.format.story', post: 'cal.format.photo', reel: 'cal.format.video', threads: 'cal.format.threads' };
 
 /** Whether the «⋯» menu has anything to offer for this entry: «Перенести» for a movable one, «Сделать как» for an idea. */
-export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true }));
+export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (canMove && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true }));
 
 const EDGE = 8, GAP = 4;
 /** Where the floating menu stands: under «⋯» with the right edges together; above it when the window ends below; always inside the window. */
@@ -47,6 +67,26 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
   const move = !!onMove && ctx.canDrag(entry);
   const make = ctx.canMake(entry) && canMakeAs(entry, { canCreate: true });
+  const target = onMove ? copyTarget(entry) : null;
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [delOpen, setDelOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const start = rigaParts(entry.at);
+  const [from, setFrom] = useState(() => plusDays(start.day, 1));
+  const [to, setTo] = useState(() => plusDays(start.day, 7));
+  const [time, setTime] = useState(start.time);
+  const days = daysBetween(from, to);
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true); setNote(null);
+    try {
+      const r = await fetch('/api/content/calendar/copy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, ...body }) });
+      const j = await r.json().catch(() => ({})) as { error?: string; created?: number };
+      if (!r.ok) { setNote(t('cal.fail', { error: j.error ?? String(r.status) })); return null; }
+      ctx.reload();
+      return j;
+    } finally { setBusy(false); }
+  };
   const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
 
   const close = useCallback((focusBack: boolean) => { setOpen(false); setPlace(null); if (focusBack) button.current?.focus(); }, []);
@@ -78,7 +118,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const placed = !!place;
   useEffect(() => { if (open && placed) items()[0]?.focus(); }, [open, placed]);
 
-  if (!move && !make) return null;
+  if (!move && !make && !target) return null;
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (!open) return;
     const list = items();
@@ -96,10 +136,29 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden' }}>
       {showOpen ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)}>{t('cal.act.open')}</Link> : null}
       {move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
+      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{t('cal.act.copy')}</button> : null}
+      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); setDelOpen(true); }}>{t('cal.act.delete')}</button> : null}
       {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
         <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
         {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
       </div> : null}
     </div>, document.body) : null}
+    {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="sm" title={t('cal.copy.title', { title: entry.title })} description={t('cal.copy.hint')}
+      footer={<>
+        <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setCopyOpen(false)}>{t('cal.copy.cancel')}</button>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !days} data-testid="cal-copy-go"
+          onClick={async () => { if (!days) return; const j = await send({ action: 'copy', dates: days, time }); if (j) { setCopyOpen(false); setNote(null); } }}>{t('cal.copy.go', { n: days?.length ?? 0 })}</button>
+      </>}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.from')}</span><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)}/></label>
+        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.to')}</span><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)}/></label>
+        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.time')}</span><input type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)}/></label>
+      </div>
+      {!days ? <p className="mt-2 text-sm text-bad-text" role="alert">{t('cal.copy.bad')}</p> : null}
+      {note ? <p className="mt-2 text-sm text-bad-text" role="alert">{note}</p> : null}
+    </Dialog> : null}
+    <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} busy={busy} danger title={t('cal.delete.title', { title: entry.title })}
+      description={note ?? t('cal.delete.text')} confirmLabel={t('cal.delete.yes')} cancelLabel={t('cal.copy.cancel')}
+      onConfirm={async () => { const j = await send({ action: 'delete' }); if (j) setDelOpen(false); }}/>
   </span>;
 }

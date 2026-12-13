@@ -1847,5 +1847,21 @@
   "content.carBrief.createCarouselHint": "Foto + uzdevums — un viss",
   "content.slidePhoto.frameTitle": "Foto no materiāliem — kadrs {n}",
   "content.slidePhoto.frameButton": "Foto no materiāliem",
-  "content.slidePhoto.frameSet": "Foto izvēlēts. Nospiediet «Saglabāt» — kadrs tiks pārzīmēts."
+  "content.slidePhoto.frameSet": "Foto izvēlēts. Nospiediet «Saglabāt» — kadrs tiks pārzīmēts.",
+  "content.cal.act.copy": "Kopēt uz dienām…",
+  "content.cal.act.delete": "Dzēst",
+  "content.cal.copy.title": "Kopēt «{title}»",
+  "content.cal.copy.from": "No kuras dienas",
+  "content.cal.copy.to": "Līdz kurai dienai",
+  "content.cal.copy.time": "Laiks",
+  "content.cal.copy.hint": "Katru dienu šajā laikā parādīsies tāda pati kopija. Kopijas pašas neko nepublicē.",
+  "content.cal.copy.go": "{n, plural, one{Izveidot # kopiju} other{Izveidot # kopijas}}",
+  "content.cal.copy.done": "{n, plural, one{Gatava # kopija} other{Gatavas # kopijas}}",
+  "content.cal.copy.bad": "Izvēlieties dienas: «līdz» ne agrāk par «no», ne vairāk kā 31 diena.",
+  "content.cal.copy.cancel": "Atcelt",
+  "content.cal.delete.title": "Dzēst «{title}»?",
+  "content.cal.delete.text": "Ideja pazudīs no plāna, ieraksts — uz dzēstajiem. Atjaunot var Bibliotēkā.",
+  "content.cal.delete.yes": "Dzēst",
+  "content.cal.delete.done": "Izdzēsts",
+  "content.cal.fail": "Neizdevās: {error}"
 }

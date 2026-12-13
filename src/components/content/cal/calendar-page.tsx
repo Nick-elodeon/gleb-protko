@@ -20,6 +20,7 @@ import { useEntryMover } from './calendar-dnd';
 import { fullDay, fullDayOn, groupByDay, longDay, monthOf, monthTitle, shortDay, verdictKey, weekRange } from './calendar-format';
 import { ChipPreview, useChipPreview } from './chip-preview';
 import { DayPanel } from './day-panel';
+import { EntryPanel } from './entry-card';
 import { clock } from '@/lib/content/cal/day-layout';
 import { DayView } from './day-view';
 import { ActiveFilters, FilterControl, type FilterValue } from './filter-sheet';
@@ -115,6 +116,8 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const [quick, setQuick] = useState<{ day: string; trigger: HTMLElement | null; minutes?: number } | null>(null);
   const [sheet, setSheet] = useState<{ entry: CalendarEntry; trigger: HTMLElement | null } | null>(null);
   const [saved, setSaved] = useState<MoveNotice | null>(null);
+  // stage 2: a press on a card opens the post in a side panel; the calendar stays in view
+  const [entryPanel, setEntryPanel] = useState<{ key: string; trigger: HTMLElement | null } | null>(null);
 
   const canDrag = useCallback((entry: CalendarEntry) => !!entry.move && writable.has(entry.brand) && !moves.pending.has(entry.key), [writable, moves.pending]);
   const canAdd = useCallback((day: string) => writable.size > 0 && day >= today, [writable, today]);
@@ -134,10 +137,25 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
     });
   }, [moves, calendar, zoneName]);
 
+  const [liveCopy, setLive] = useState('');
+  // Alt / Option + drag: a copy at the same time on the dropped day (an idea → a new idea; a post → its own post that waits for approval)
+  const copyTo = useCallback(async (entry: CalendarEntry, day: string, minutes?: number) => {
+    const target = entry.kind === 'idea' && entry.ideaId ? { ideaId: entry.ideaId } : entry.contentId ? { postId: entry.contentId } : null;
+    if (!target) return;
+    const time = minutes !== undefined ? clock(minutes) : new Intl.DateTimeFormat('en-GB', { timeZone: zoneName, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(entry.at));
+    try {
+      const r = await fetch('/api/content/calendar/copy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, action: 'copy', dates: [day], time }) });
+      if (!r.ok) { setSaved({ tone: 'error', key: 'cal.move.fail', day }); return; }
+      setLive(tl("series.dnd.copy", { date: fullDay(locale, day) }));
+      void calendar.reload();
+    } catch { /* the toast of the next load says it */ }
+  }, [zoneName, calendar, locale]);
+
   const mover = useEntryMover({
     enabled: !readOnly && hydrated, dayOf, days, canDrag,
     verdict: (entry, day) => canMove(entry, day, { now: new Date(calendar.nowMs()), zone: zoneName }),
     onMove: (entry, day) => { void moveTo(entry, day); },
+    onCopy: (entry, day) => { void copyTo(entry, day); },
     say: {
       grab: (entry, day) => t('cal.kb.grab', { title: entry.title, date: fullDay(locale, day) }),
       over: (entry, day, verdict) => `${t('cal.kb.over', { title: entry.title, date: fullDay(locale, day) })}${verdict.ok ? '' : `. ${t(verdictKey(verdict.reason))}`}`,
@@ -145,7 +163,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
       cancel: (entry, day) => t('cal.kb.cancel', { title: entry.title, date: fullDay(locale, day) }),
     },
   });
-  const preview = useChipPreview(!!mover.dragging || !!panel || !!quick || !!sheet);
+  const preview = useChipPreview(!!mover.dragging || !!panel || !!quick || !!sheet || !!entryPanel);
   const { hide: hidePreview } = preview;
   useEffect(() => { if (mover.dragging) hidePreview(); }, [mover.dragging, hidePreview]);
 
@@ -167,7 +185,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const ctx: ViewCtx = {
     locale, zone: zoneName, t, today, focusDay, setFocusDay: setFocusState, hrefFor, makeHref, canMake, mover, canDrag, canWrite: (entry: CalendarEntry) => !readOnly && writable.has(entry.brand), canAdd, addOn: openQuick,
     openDay: (day, trigger) => setPanel({ day, trigger }), openDayView, planHref, nowMs: calendar.nowMs, previewEnter: preview.enter, previewLeave: preview.leave,
-    occasionsOn: (day) => occasionsByDay.get(day) ?? NO_OCCASIONS, slotsOn: (day) => slotsByDay.get(day) ?? NO_SLOTS, reload: () => { void calendar.reload(); },
+    copyAt: (entry, day, minutes) => { void copyTo(entry, day, minutes); }, occasionsOn: (day) => occasionsByDay.get(day) ?? NO_OCCASIONS, slotsOn: (day) => slotsByDay.get(day) ?? NO_SLOTS, reload: () => { void calendar.reload(); },
   };
 
   // Navigation: the period moves by a month, a week; «Сегодня» drops the date from the address.
@@ -175,7 +193,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const goToday = () => { calendar.setQuery({ date: undefined }); setFocusState(null); };
   const setView = (next: CalendarView) => calendar.setQuery({ view: next });
   const keys = useRef({ step, goToday, setView, blocked: false });
-  useEffect(() => { keys.current = { step, goToday, setView, blocked: !!panel || !!quick || !!sheet || !!mover.dragging }; });
+  useEffect(() => { keys.current = { step, goToday, setView, blocked: !!panel || !!quick || !!sheet || !!entryPanel || !!mover.dragging }; });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || keys.current.blocked) return;
@@ -282,13 +300,26 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
           </div> : null}</>}
     </section> : null}
 
-    <div className="cal-body" data-loading={loading ? '' : undefined}>{body}</div>
+    <div className="cal-body" data-loading={loading ? '' : undefined} onClickCapture={(event) => {
+      // the day view has its own card beside the hours; elsewhere a plain press on a card opens the side panel instead of leaving the calendar
+      if (shown.view === 'day' || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || mover.suppressed()) return;
+      const link = (event.target as HTMLElement).closest?.('a[data-cal-entry]');
+      const key = link?.getAttribute('data-cal-entry');
+      if (!key || !shown.entries.some((entry) => entry.key === key)) return;
+      event.preventDefault(); event.stopPropagation();
+      setEntryPanel({ key, trigger: link as HTMLElement });
+    }}>{body}</div>
+    <p className="cal-sr" role="status" aria-live="polite">{liveCopy}</p>
 
     {shown.data.undatedCount > 0 ? <p className="cal-undated"><Link className="cal-link" href="/content/plan?view=ideas" prefetch={false}>{t('cal.tip.undated')}: {shown.data.undatedCount}</Link></p> : null}
     <p id="cal-shortcuts" className="cal-sr">{t('cal.a11y.shortcuts')}</p>
     <p className="cal-sr" role="status" aria-live="polite">{mover.live}</p>
     <p className="cal-sr" role="status">{!loading ? t('cal.a11y.loaded', { n: shown.entries.length }) : ''}</p>
 
+    {entryPanel && (() => {
+      const entry = (shown.data.entries.find((item) => item.key === entryPanel.key));
+      return entry ? <EntryPanel ctx={ctx} entry={entry} day={dayOf(entry)} trigger={entryPanel.trigger} onClose={() => setEntryPanel(null)} onMove={readOnly ? null : moveEntry} canWrite={!readOnly && writable.has(entry.brand)}/> : null;
+    })()}
     {panel ? <DayPanel ctx={ctx} day={panel.day} entries={panelEntries} trigger={panel.trigger} onClose={() => setPanel(null)} onAdd={canAdd(panel.day) ? (trigger) => openQuick(panel.day, trigger) : null} onMoveEntry={readOnly ? null : moveEntry}/> : null}
     {quick ? <QuickAdd t={t} locale={locale} zone={zoneName} day={quick.day} minutes={quick.minutes} brands={writableBrands} defaultBrand={firstWritable} trigger={quick.trigger}
       onClose={() => setQuick(null)} navigate={(href) => router.push(href)}

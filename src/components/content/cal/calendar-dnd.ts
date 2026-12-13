@@ -25,6 +25,8 @@ export type MoverOptions = {
   verdict: (entry: CalendarEntry, day: string) => MoveVerdict;
   canDrag: (entry: CalendarEntry) => boolean;
   onMove: (entry: CalendarEntry, day: string) => void;
+  /** Alt / Option held when the pointer lets go: a copy goes to that day, the entry stays (stage 2). */
+  onCopy?: (entry: CalendarEntry, day: string) => void;
   say: {
     grab: (entry: CalendarEntry, day: string) => string;
     over: (entry: CalendarEntry, day: string, verdict: MoveVerdict) => string;
@@ -104,6 +106,7 @@ export function useEntryMover(options: MoverOptions) {
       const day = wasDrag ? dayUnder(up.clientX, up.clientY) : null;
       if (wasDrag) swallowClick();
       stop();
+      if (day && up.altKey && optionsRef.current.onCopy) { optionsRef.current.onCopy(entry, day); return; }
       // A refused day still goes to onMove: the move hook says why (the past, 10 minutes, the Threads week) instead of staying silent.
       if (day && day !== optionsRef.current.dayOf(entry)) optionsRef.current.onMove(entry, day);
     }
@@ -192,5 +195,7 @@ export function useEntryMover(options: MoverOptions) {
   };
   /** Callback ref for the hint element (a ref object in the result would make the whole result a ref to the React compiler). */
   const hintEl = useCallback((el: HTMLDivElement | null) => { hintRef.current = el; }, []);
-  return { drag, grab, live, bind, dropState, hintEl, dragging: drag?.key ?? grab?.key ?? null };
+  /** True right after a drag let go: the click that follows belongs to the drag, not to «open». */
+  const suppressed = useCallback(() => suppress.current, []);
+  return { drag, grab, live, bind, dropState, hintEl, suppressed, dragging: drag?.key ?? grab?.key ?? null };
 }

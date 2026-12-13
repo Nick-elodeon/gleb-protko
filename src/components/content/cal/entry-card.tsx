@@ -13,6 +13,9 @@ import { FormatIcon, NetworkGlyph, StatusIcon } from './calendar-chip';
 import { EntryExtras } from './cal-extras';
 import { failureLine, subLine } from './entry-status-text';
 import { useLayerShield } from './layer-shield';
+import { t as tl } from '@/i18n';
+import { seriesLabel } from '@/components/content/series/series-text';
+import { Repeat } from './cal-icons';
 import type { ViewCtx } from './view-context';
 
 const MAIN_LABEL: Record<CalendarEntry['status'], CalKey> = {
@@ -81,11 +84,23 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
       <FormatIcon format={entry.format} size={13}/><span>{t(formatKey(entry.format))}</span><span aria-hidden="true">·</span>
       <span>{time ? `${fullDay(locale, day)}, ${time}` : fullDay(locale, day)}</span>
     </p>
+    {entry.series ? <p className="cal-card-series" data-testid="calendar-entry-series"><Repeat aria-hidden="true" size={14}/>{seriesLabel(entry.series)}</p> : null}
     <EntryExtras entry={entry} canWrite={canWrite} onDone={ctx.reload}/>
     {entry.accounts?.length ? <Accounts ctx={ctx} accounts={entry.accounts}/> : null}
     {!canWrite ? <p className="cal-card-viewer">{t('cal.card.viewer')}</p> : null}
     <div className="cal-card-actions">
-      <Link className="cal-btn cal-btn-primary cal-card-main" href={entry.kind === 'idea' && ctx.canMake(entry) ? ctx.makeHref(entry, (MAKE_AS as readonly string[]).includes(entry.format) ? entry.format as MakeAs : 'post') : ctx.hrefFor(entry)} prefetch={false}>{t(mainLabelKey({ status: entry.status, sub: entry.sub, ...(entry.kind === 'idea' && ctx.canMake(entry) ? { format: entry.format } : {}) }))}</Link>
+      {/* stage 2: one clear main action — an idea «Сделать пост», a post that waits «Одобрить и запланировать» (on the post: preview first), else «Открыть пост» */}
+      {entry.kind === 'idea' && ctx.canMake(entry)
+        ? <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.makeHref(entry, (MAKE_AS as readonly string[]).includes(entry.format) ? entry.format as MakeAs : 'post')} prefetch={false} data-testid="calendar-entry-make">{tl("series.panel.make")}</Link>
+        : entry.contentId && entry.status === 'review' && canWrite
+          ? <>
+            <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false} data-testid="calendar-entry-approve">{tl("series.go.one")}</Link>
+            <p className="cal-card-hint">{tl("series.panel.approveHint")}</p>
+          </>
+          : entry.contentId
+            ? <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false} data-testid="calendar-entry-open">{tl("series.panel.open")}</Link>
+            : <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false}>{t(mainLabelKey({ status: entry.status, sub: entry.sub }))}</Link>}
+      {entry.contentId && entry.status === 'review' && canWrite ? <Link className="cal-btn" href={ctx.hrefFor(entry)} prefetch={false}>{tl("series.panel.open")}</Link> : null}
       {link && net ? <a className="cal-btn" href={link} target="_blank" rel="noopener noreferrer">{t('cal.act.openPost', { net })}</a> : null}
       {make ? <div role="group" aria-label={t('cal.act.makeAs')} className="cal-card-make">
         <p className="cal-card-label" aria-hidden="true">{t('cal.act.makeAs')}</p>

@@ -115,8 +115,10 @@ function MultiMonth({ picked, onToggle, today }: { picked: readonly string[]; on
  * The picker. `allowSeries` false (a post that already is one of a series) shows only «Один раз».
  * `story` shows the sticker switch (owner 13.12: stickers / links / polls / music → a Telegram reminder instead of the API).
  */
-export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, disabled }: {
+export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, disabled, modes = ["once", "dates", "repeat"] }: {
   plan: WhenPlan; setPlan: (fn: (p: WhenPlan) => WhenPlan) => void; allowSeries?: boolean; story?: boolean; disabled?: boolean;
+  /** Which choices the segmented control offers (the calendar «Повторить» has no «Один раз»). */
+  modes?: WhenMode[];
 }) {
   const [showDates, setShowDates] = useState(false);
   const today = instantToWall(new Date()).date;
@@ -140,7 +142,7 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
         <span className="label" id="when-mode">{tl("series.mode.label")}</span>
         {allowSeries
           ? <Segmented label={tl("series.mode.label")} value={plan.mode} disabled={disabled} onChange={changeMode}
-              options={[{ v: "once", label: tl("series.mode.once") }, { v: "dates", label: tl("series.mode.dates") }, { v: "repeat", label: tl("series.mode.repeat") }]} />
+              options={([{ v: "once", label: tl("series.mode.once") }, { v: "dates", label: tl("series.mode.dates") }, { v: "repeat", label: tl("series.mode.repeat") }] as { v: WhenMode; label: string }[]).filter((o) => modes.includes(o.v))} />
           : null}
       </div>
 

@@ -9,6 +9,10 @@ import type { CalendarEntry } from '@/lib/content/cal/types';
 import type { ViewCtx } from './view-context';
 import { Dialog } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm';
+import { t as tl } from '@/i18n';
+import { WhenPicker, initialPlan, planCheck, planSpec, type WhenPlan } from '@/components/content/series/when-picker';
+import { expandSeries } from '@/lib/content/series/rule';
+import { SeriesScopeDialog } from './series-scope';
 
 const RIGA = 'Europe/Riga';
 const rigaParts = (iso: string) => {
@@ -71,13 +75,15 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const target = ctx.canWrite?.(entry) ? copyTarget(entry) : null;
   const [copyOpen, setCopyOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
+  // stage 2: a post of a series asks «Только эту · Эту и следующие · Всю серию» for «Перенести» and «Удалить»
+  const [scope, setScope] = useState<'move' | 'delete' | null>(null);
+  const inSeries = !!entry.series && !!entry.contentId;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const start = rigaParts(entry.at);
-  const [from, setFrom] = useState(() => plusDays(start.day, 1));
-  const [to, setTo] = useState(() => plusDays(start.day, 7));
-  const [time, setTime] = useState(start.time);
-  const days = daysBetween(from, to);
+  // «Повторить на другие дни…»: the same picker as «Когда выйдет» — every day from tomorrow for a week at the same time by default
+  const [plan, setPlan] = useState<WhenPlan>(() => ({ ...initialPlan(null), mode: 'repeat', freq: 'daily', time: start.time, start: plusDays(start.day, 1), until: plusDays(start.day, 7), dates: [plusDays(start.day, 1)] }));
+  const check = planCheck(plan);
   const send = async (body: Record<string, unknown>) => {
     setBusy(true); setNote(null);
     try {
@@ -136,28 +142,33 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
       onClick={() => { if (open) close(false); else setOpen(true); }} onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}><Ellipsis aria-hidden="true" size={18}/></button>
     {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden' }}>
       {showOpen ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)}>{t('cal.act.open')}</Link> : null}
-      {move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
-      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{t('cal.act.copy')}</button> : null}
-      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); setDelOpen(true); }}>{t('cal.act.delete')}</button> : null}
+      {inSeries ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-edit">{tl("series.edit")}</Link> : null}
+      {inSeries && target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-series-move" onClick={() => { close(false); setScope('move'); }}>{t('cal.act.move')}</button>
+        : move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
+      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{tl("series.copy.menu")}</button> : null}
+      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{t('cal.act.delete')}</button> : null}
       {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
         <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
         {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
       </div> : null}
     </div>, document.body) : null}
-    {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="sm" title={t('cal.copy.title', { title: entry.title })} description={t('cal.copy.hint')}
+    {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="md" title={tl("series.copy.title", { title: entry.title })} description={tl("series.copy.hint")}
       footer={<>
         <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setCopyOpen(false)}>{t('cal.copy.cancel')}</button>
-        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !days} data-testid="cal-copy-go"
-          onClick={async () => { if (!days) return; const j = await send({ action: 'copy', dates: days, time }); if (j) { setCopyOpen(false); setNote(null); } }}>{t('cal.copy.go', { n: days?.length ?? 0 })}</button>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !check.n || !!check.problem} data-testid="cal-copy-go"
+          onClick={async () => {
+            const spec = planSpec(plan);
+            const first = spec ? expandSeries(spec)[0] : null;
+            if (!spec || !first) return;
+            const j = await send({ action: 'copy', dates: [first.date], time: first.time, spec });
+            if (j) { setCopyOpen(false); setNote(null); }
+          }}>{tl("series.copy.go", { n: check.n })}</button>
       </>}>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.from')}</span><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)}/></label>
-        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.to')}</span><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)}/></label>
-        <label className="block text-sm"><span className="mb-1 block font-semibold">{t('cal.copy.time')}</span><input type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)}/></label>
-      </div>
-      {!days ? <p className="mt-2 text-sm text-bad-text" role="alert">{t('cal.copy.bad')}</p> : null}
+      <WhenPicker plan={plan} setPlan={setPlan} modes={['dates', 'repeat']} disabled={busy}/>
       {note ? <p className="mt-2 text-sm text-bad-text" role="alert">{note}</p> : null}
     </Dialog> : null}
+    {scope && entry.contentId ? <SeriesScopeDialog ctx={ctx} entry={entry} postId={entry.contentId} action={scope} onClose={() => setScope(null)}
+      onMoveOne={onMove && ctx.canDrag(entry) ? () => { setScope(null); onMove(entry, button.current); } : null}/> : null}
     <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} busy={busy} danger title={t('cal.delete.title', { title: entry.title })}
       description={note ?? t('cal.delete.text')} confirmLabel={t('cal.delete.yes')} cancelLabel={t('cal.copy.cancel')}
       onConfirm={async () => { const j = await send({ action: 'delete' }); if (j) setDelOpen(false); }}/>

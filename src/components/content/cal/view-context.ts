@@ -42,6 +42,8 @@ export type ViewCtx = {
   occasionsOn: (day: string) => readonly CalendarOccasion[];
   /** Panel: the free posting slots of the businesses on a day. */
   slotsOn: (day: string) => readonly CalendarSlot[];
+  /** Stage 2: Alt / Option + drag on the hours puts a copy at that time (the entry stays). */
+  copyAt?: (entry: CalendarEntry, day: string, minutes: number) => void;
   /** Panel: read the calendar again (an idea was analysed). */
   reload: () => void;
 };

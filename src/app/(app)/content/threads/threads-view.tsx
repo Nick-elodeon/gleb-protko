@@ -182,7 +182,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
           <div className="space-y-2">
             <input className="input" value={focus} maxLength={600} onChange={(e) => setFocus(e.target.value)} placeholder="Пожелание на неделю (необязательно): тема, повод, что не повторять" aria-label="Пожелание на неделю" />
             <div className="flex flex-wrap items-center gap-2">
-              <button className="btn-primary min-h-[44px]" disabled={waiting || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{waiting ? "Собираем…" : hasDrafts ? "Перегенерировать неделю" : "Собрать неделю"}</button>
+              <button className="btn-primary min-h-[44px]" disabled={waiting || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{waiting ? "Готовлю…" : hasDrafts ? "Предложить заново" : "Предложить посты"}</button>
               {posts.length > 0 && <button className="btn-ghost min-h-[44px]" onClick={copyWeek}>Копировать неделю</button>}
               {past && <span className="text-small text-muted">Неделя прошла: собрать можно текущую или следующую.</span>}
             </div>
@@ -212,7 +212,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
           </div>
 
           {!posts.length && !waiting && (
-            <EmptyState kind="first" title="На этой неделе постов пока нет" text="Нажмите «Собрать неделю»: потом одобрите, поправите или уберёте каждый пост." />
+            <EmptyState kind="first" title="На этой неделе постов пока нет" text="Нажмите «Предложить посты»: потом одобрите, поправите или уберёте каждый пост." />
           )}
 
           <div className="space-y-5">

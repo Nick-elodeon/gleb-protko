@@ -1668,7 +1668,7 @@
   "content.wp4.threads.doneLater": "Nedēļa sagatavota",
   "content.wp4.threads.elapsed": "{s} s",
   "content.wp4.threads.keptEdited": "Jūsu labotie melnraksti nav aiztikti: {n}.",
-  "content.wp4.threads.lost": "Nedēļas ieraksti neatnāca 5 minūtēs. Nospiediet «Ieteikt ierakstus nedēļai» vēlreiz.",
+  "content.wp4.threads.lost": "Nedēļas ieraksti neatnāca 5 minūtēs. Nospiediet «Ieteikt ierakstus» vēlreiz.",
   "content.wp4.threads.phase.read": "Skatām plānu un iepriekšējos ierakstus",
   "content.wp4.threads.phase.write": "Rakstām nedēļas ierakstus",
   "content.wp4.threads.phase.check": "Pārbaudām noteikumus un saglabājam",

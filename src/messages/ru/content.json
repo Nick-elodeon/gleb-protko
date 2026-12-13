@@ -1668,7 +1668,7 @@
   "content.wp4.threads.doneLater": "Неделя собрана",
   "content.wp4.threads.elapsed": "{s} с",
   "content.wp4.threads.keptEdited": "Ваши поправленные черновики не тронуты: {n}.",
-  "content.wp4.threads.lost": "Посты недели не пришли за 5 минут. Нажмите «Предложить посты на неделю» ещё раз.",
+  "content.wp4.threads.lost": "Посты недели не пришли за 5 минут. Нажмите «Предложить посты» ещё раз.",
   "content.wp4.threads.phase.read": "Смотрим план и прошлые посты",
   "content.wp4.threads.phase.write": "Пишем посты недели",
   "content.wp4.threads.phase.check": "Проверяем правила и сохраняем",

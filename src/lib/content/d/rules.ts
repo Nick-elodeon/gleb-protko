@@ -57,7 +57,7 @@ defineRule({
       if (!owners[0]) return { status: "skipped", reason: "no-owner" };
       await withTx((tx) => createTaskOnce(tx, {
         title: `Собрать контент-план недели: ${business === "polar" ? "Polar" : "HomeStory"}`, assigneeId: owners[0], business, dueAt: new Date(now.getTime() + 8 * 3_600_000),
-        refKey: `content:week_plan:${business}:${monday}`, description: "Откройте «Контент → План» и нажмите «Собрать неделю». Идеи и черновики появятся только после вашего утверждения.", labels: ["content"],
+        refKey: `content:week_plan:${business}:${monday}`, description: "Откройте «Контент → План» и нажмите «Предложить идеи на неделю». Идеи и черновики появятся только после вашего одобрения.", labels: ["content"],
       }, SYSTEM));
       return { status: "succeeded", steps: [{ action: "task", status: "ok" }] };
     }

@@ -65,8 +65,11 @@ describe("feed: filter and types", () => {
     const [c] = (await tf.buildTodayFeed(owner)).cards;
     expect(c.model.kind).toBe("post.publish");
     expect(c.model.type).toBe("yesno");
-    expect(c.model.title).toBe("Одобрить «Кухня в Иманте» для Instagram");
-    expect(c.model.yesLabel).toMatch(/^Одобрить и выложить в Instagram/);
+    // round 3: one way to approve a post — its «Когда выпустить?» window (the post's own channels), the glossary title
+    expect(c.model.title).toBe("Одобрить «Кухня в Иманте»");
+    expect(c.model.yesLabel).toBe("Одобрить и запланировать");
+    expect(c.model.yesHref).toMatch(/^\/content\/posts\/[0-9a-f-]{36}\?approve=1&returnTo=%2F$/);
+    expect(c.model.effect).toMatch(/«Когда выпустить\?»/);
     expect(c.model.undo).toMatch(/после выхода только вручную в Instagram/);
     expect(c.model.preview?.imageUrls).toEqual(["/api/files/x/y.jpg"]);
     expect(c.model.deadlineLabel).toMatch(/^ответ до /);

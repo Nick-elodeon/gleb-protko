@@ -79,6 +79,8 @@ export type DecisionCardModel = {
   deadlineLabel?: string;
   /** Честный глагол на «Да» (describe.ts): «Опубликовать в Instagram завтра 12:00». */
   yesLabel?: string;
+  /** Round 3: «Да» opens a page instead of deciding here (a post: its «Когда выпустить?» window with the post's own channels). */
+  yesHref?: string;
   /** Тип manual: главное действие-ссылка. */
   manualPrimary?: { label: string; href: string };
   /** Кнопка «Другой формат» (только для yesno, если есть вариант). */

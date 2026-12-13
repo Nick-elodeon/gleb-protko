@@ -9,6 +9,8 @@ import type { Capabilities } from "./access";
 import { kindLabel, safeTitle } from "@/lib/approvals/kind-text";
 import { chipOf, chipLabel } from "./rank";
 import { t as tl, intlLocale } from "@/i18n";
+import { postNetworksText, type PostNetwork } from "@/lib/approvals/post-label";
+import { humanizeIsoText } from "./human-time";
 
 const TZ = "Europe/Riga";
 const day = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(d);
@@ -91,11 +93,15 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
   const firstSentence = why.split(/(?<=[.!?])\s/)[0] ?? "";
   const manual = verbs.type === "manual";
   const href = v.kind === "post.publish" && v.entity ? v.entity.href : v.entity?.href ?? "/decisions";
+  // round 3: a post is approved in ONE place — its «Когда выпустить?» window, with the post's own channels (IG + FB), the same as on the
+  // post page; «Одобрить и выложить в Instagram завтра 18:00» (Instagram only, a time nobody chose) is gone from «Сегодня»
+  const nets = Array.isArray(v.preview.networks) ? (v.preview.networks as PostNetwork[]).filter((n) => n === "instagram" || n === "facebook") : [];
+  const postWindow = v.kind === "post.publish" && !manual && v.preview.origin !== "video" && v.entity?.type === "post" ? `${v.entity.href}${v.entity.href.includes("?") ? "&" : "?"}approve=1&returnTo=${encodeURIComponent("/")}` : null;
   return {
     id: v.id, kind: v.kind, type: verbs.type, business: v.business ?? "all",
     topic: chip === "other" ? (/^[a-z]+\.[a-z_]+$/i.test(v.kindLabel) ? kindLabel(v.kind) : v.kindLabel) : chipLabel(chip),
     source: v.source.kind === "human" ? { kind: "human", name: v.source.name ?? undefined } : { kind: v.source.kind },
-    title: short(safeTitle(v.kind, v.title), 90),
+    title: short(humanizeIsoText(safeTitle(v.kind, v.title), c.now), 90),
     preview: {
       ...(imageKey ? { imageUrls: [`/api/files/${imageKey}`] } : {}),
       ...(v.kind === "message.send" && text ? { text: short(text, 280) } : {}),
@@ -105,12 +111,13 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
     },
     ...(client && !hideClient ? { external: { label: tl("decisions.cardModel.izSoobscheniyaKlienta"), text: client } } : {}),
     ...(hideClient ? { externalHidden: true } : {}),
-    effect: verbs.effect, undo: verbs.undo, effectMore: verbs.more,
+    effect: postWindow ? tl("decisions.postCard.effect", { where: nets.length ? postNetworksText(nets) : "Instagram" }) : verbs.effect, undo: verbs.undo, effectMore: verbs.more,
     ...(firstSentence ? { why: short(firstSentence, 140), ...(why.length > firstSentence.length ? { whyMore: short(why, 240) } : {}) } : {}),
     ...(v.amountCents != null ? { amountCents: v.amountCents } : {}),
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),
     ...(left ? { deadlineLabel: left <= c.now ? tl("decisions.format.srokVyshel") : tl("decisions.cardModel.otvetDo", { left: dayLabel(left, c.now) }) } : {}),
-    yesLabel: verbs.yes,
+    yesLabel: postWindow ? tl("decisions.postCard.yes") : verbs.yes,
+    ...(postWindow ? { yesHref: postWindow } : {}),
     ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? tl("decisions.cardModel.otkryt"), href: /^ads\./.test(v.kind) ? manualHref(v) ?? ADS_MANAGER : href } } : {}),
     ...(v.entity ? { openHref: v.entity.href, openLabel: tl("decisions.cardModel.otkrytVRazdele") } : {}),
     ...(v.exec ? { exec: { state: v.exec.state, text: v.exec.text } } : {}),

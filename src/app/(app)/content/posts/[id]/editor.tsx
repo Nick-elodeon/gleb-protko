@@ -139,6 +139,14 @@ export function PostEditor(props: {
   }
 
   const images = props.outputs;
+  // round 3: a post card of «Сегодня» / «Ждут меня» opens the post with `?approve=1`: THIS «Когда выпустить?» window, the one way to approve
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("approve") !== "1") return;
+    if (canApprove && !planned && !published && !working && images.length > 0 && !needsMontage) setSchedOpen(true);
+    try { const url = new URL(window.location.href); url.searchParams.delete("approve"); window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`); } catch { /* only the address */ }
+    // once, on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // «⋯»: everything that is not the main step of the post (redesign 13.12)
   const files = props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio");
   const moreItems: MoreItem[] = [

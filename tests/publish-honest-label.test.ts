@@ -43,7 +43,7 @@ describe("честная метка карточки post.publish", () => {
   it("Instagram подключён: «Опубликовать … в Instagram», глагол «Да» — публикация, сама она не уходит", async () => {
     setIg(true);
     const { a, preview } = await card();
-    expect(a.title).toMatch(/^Одобрить «.+» для Instagram$/u);
+    expect(a.title).toMatch(/^Одобрить «.+»$/u); // round 3: the glossary title, the channels are in the line
     expect(preview.manual).toBe(false);
     const v = verbs.verbsFor("post.publish", { instagram: !preview.manual });
     expect(v.type).toBe("yesno");
@@ -76,7 +76,7 @@ describe("честная метка карточки post.publish", () => {
     expect(hs.label).toMatch(/опубликуете сами/u);
     const { a, preview } = await card();
     expect(preview.manual).toBe(false);
-    expect(a.title).toMatch(/для Instagram$/u);
+    expect(a.title).toMatch(/^Одобрить «.+»$/u);
     expect(a.summary).toContain("Instagram @polarclub");
     // пост HomeStory на ту же сетку не уходит: у бизнеса нет своего аккаунта
     const hp = await mkPost({ origin: "photo", format: "carousel", status: "ready", caption: "Шторы в гостиной", business: "homestory" }, 3);

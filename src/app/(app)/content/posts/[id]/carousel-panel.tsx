@@ -247,6 +247,18 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [w0, h0] = formatAspect(d?.post.format ?? "4:5").split("/").map((x) => Number(x.trim()));
   const stageFit = useStageFit(stageRef, barRef, (w0 || 4) / (h0 || 5), `${mode}-${d?.post.format}-${d?.post.outputAssetIds.length ? 1 : 0}`);
 
+  // round 3: «Одобрить и запланировать» of a post card on «Сегодня» / «Ждут меня» lands here with `?approve=1` and opens THIS window —
+  // one way to approve a post, with its own channels and time (the card used to approve for Instagram only, at a time nobody chose)
+  const askedApprove = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (askedApprove.current === null) askedApprove.current = new URLSearchParams(window.location.search).get("approve") === "1";
+    if (!askedApprove.current || !d) return;
+    askedApprove.current = false;
+    const x = d.post;
+    if (canApprove && x.outputAssetIds.length > 0 && x.quality?.pass && !["generating", "approved", "scheduled", "publishing", "published"].includes(x.status)) setPublishOpen(true);
+    try { const url = new URL(window.location.href); url.searchParams.delete("approve"); window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`); } catch { /* only the address */ }
+  }, [d, canApprove]);
+
   if (!d) return <div className="card p-6 text-sm text-muted" role="status">{err ?? t("content.cw.loading")}</div>;
   const p = d.post, q = p.quality, generating = p.status === "generating";
   const hasSlides = p.outputAssetIds.length > 0;

@@ -50,7 +50,7 @@ export function cardActions(m: DecisionCardModel): ActionView[] {
   if (!s) {
     if (m.type === "manual") return [...primary, A("done", tl("common.common.sdelano"), "ghost"), A("handoff", tl("common.common.peredatIspolnitelyu"), "ghost"), A("not_needed", tl("common.common.neNuzhno"), "quiet")];
     // «Другой формат» — ссылка в студию с теми же фото (`altHref`); без адреса остаётся кнопкой с действием `other_format`
-    return [A("yes", tl("decisions.decisionCard.da"), "primary"), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", tl("decisions.decisionCard.net"), "ghost"), A("comment", tl("decisions.decisionCard.kommentariy"), "ghost")];
+    return [A("yes", tl("decisions.decisionCard.da"), "primary", m.yesHref), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", tl("decisions.decisionCard.net"), "ghost"), A("comment", tl("decisions.decisionCard.kommentariy"), "ghost")];
   }
   switch (s) {
     case "undo_window": case "scheduled": return [A("undo", tl("common.common.otmenit"), "ghost")];
@@ -149,7 +149,8 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
           {m.business !== "all" && <BizDot biz={m.business} />}
           <span className="min-w-0 break-words font-medium text-ink">{m.topic}</span>
-          <span className="inline-flex items-center gap-1">{m.source.kind === "ai" && <Icon name="spark" className="h-3.5 w-3.5 text-ai" />}{sourceLabel(m.source)}</span>
+          {/* round 3: «Правило предложило» on a post said nothing to the owner — a post card names no source unless a person or the AI made it */}
+          {!(m.kind === "post.publish" && m.source.kind === "rule") && <span className="inline-flex items-center gap-1">{m.source.kind === "ai" && <Icon name="spark" className="h-3.5 w-3.5 text-ai" />}{sourceLabel(m.source)}</span>}
           {m.deadlineLabel && !exec && <span>{m.deadlineLabel}</span>}
           <StatusBadge className="ml-auto" tone={risk.tone} label={risk.word} />
           {!exec && (

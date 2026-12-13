@@ -11,6 +11,7 @@
  * Wave 2B (this file): the union gets approvals (`approvals.status='pending'` on me / my role / my delegation, snoozed ones hidden)
  * and failures of automation (owner only); «Решено» gets decided approvals, the new tab «Истекло» the expired ones with the reason.
  */
+import { humanizeIsoText } from "./human-time";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
@@ -174,7 +175,13 @@ function sortMine(items: DecisionItem[]): DecisionItem[] {
     : b.at.getTime() - a.at.getTime()));
 }
 
+/** Round 3: no raw ISO moment reaches a person — «до 2026-12-03T07:05:22.966Z» → «до 3 дек, 09:05» (human-time.ts). */
+const human = (items: DecisionItem[]): DecisionItem[] => items.map((i) => ({ ...i, title: humanizeIsoText(i.title), ...(i.body ? { body: humanizeIsoText(i.body) } : {}) }));
+
 export async function decisionsFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
+  return human(await rawFeed(s, tab, filters));
+}
+async function rawFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
   if (tab === "mentions") return byKind(await notificationItems(s, { kinds: MENTION_KINDS }), filters.kind);
   if (tab === "expired") return byKind(await approvalItems(s, filters, "expired"), filters.kind);
   if (tab === "resolved") {

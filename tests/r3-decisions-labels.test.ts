@@ -1,0 +1,64 @@
+/**
+ * Round 3 (14.12): «Ждут меня» in the glossary words — «Одобрить «…»», «Карусель · LV · IG + FB», tags «Пост» / «Задача», «Ждут вас: N»,
+ * human moments instead of ISO, and on «Сегодня» the post card opens the post's «Когда выпустить?» window (no «Правило предложило»).
+ */
+import { describe, expect, it } from "vitest";
+import { humanizeIsoText, humanMoment } from "@/lib/decisions/human-time";
+import { postCardLine, postCardTitle, postNetworksText } from "@/lib/approvals/post-label";
+import { toCardModel } from "@/lib/decisions/card-model";
+import { t } from "@/i18n";
+import type { ApprovalView } from "@/lib/approvals/views";
+
+describe("human moments", () => {
+  it("«до 2026-12-03T07:05:22.966Z» → «до 3 дек, 09:05» (Riga)", () => {
+    const now = new Date("2026-12-14T10:00:00Z");
+    expect(humanizeIsoText("Ответить до 2026-12-03T07:05:22.966Z", now, "ru-RU")).toBe("Ответить до 3 дек, 09:05");
+    expect(humanizeIsoText("с 2026-12-03T09:05 по 2026-12-04T10:00+02:00", now, "ru-RU")).toBe("с 3 дек, 09:05 по 4 дек, 10:00");
+    expect(humanMoment(new Date("2027-01-02T08:00:00Z"), now, "ru-RU")).toBe("2 янв 2027, 10:00");
+    expect(humanizeIsoText("Без даты", now)).toBe("Без даты");
+  });
+});
+
+describe("post card words", () => {
+  it("title and line", () => {
+    expect(postCardTitle("Новая сессия холода")).toBe("Одобрить «Новая сессия холода»");
+    expect(postCardLine({ format: "carousel", language: "lv", networks: ["instagram", "facebook"] })).toBe("Карусель · LV · IG + FB");
+    expect(postCardLine({ format: "post", language: "ru", networks: [] })).toBe("Фото · RU");
+    expect(postNetworksText(["instagram", "facebook"])).toBe("Instagram + Facebook");
+  });
+  it("header sheet words", () => {
+    expect(t("decisions.quick.t", { n: 13 })).toBe("Ждут вас: 13");
+    expect(t("decisions.quick.resheniyaZhdutVas", { n: 13 })).toBe("Ждут вас: 13");
+    expect(t("decisions.quick.otkrytResheniya")).toBe("Открыть всё, что ждёт вас");
+    expect(t("decisions.quick.tagPost")).toBe("Пост");
+    expect(t("decisions.quick.tagTask")).toBe("Задача");
+  });
+  it("«Сегодня»: the post card opens «Когда выпустить?» with the post's channels; no IG-only verb", () => {
+    const v = {
+      id: "a1", kind: "post.publish", kindLabel: "Пост", group: "content", primary: "", title: "Опубликовать «Зима» в Instagram", summary: "", why: "",
+      business: "polar", risk: "low", status: "pending", reversible: false, amountCents: null, checks: [], preview: { manual: false, networks: ["instagram", "facebook"], text: "Зима" },
+      payload: { when: "slot" }, editable: [], entity: { type: "post", id: "11111111-1111-1111-1111-111111111111", label: "Пост", href: "/content/posts/11111111-1111-1111-1111-111111111111" },
+      requestedBy: null, requestedByName: null, assigneeName: null, createdAt: "2026-12-14T08:00:00.000Z", expiresAt: null, snoozedUntil: null, undoUntil: null, batchKey: null,
+      decidedAt: null, decidedByName: null, decidedVia: null, comment: null, rejectReason: null, closedReason: null, executedAt: null, execError: null,
+      stale: false, green: true, notGreenReason: null, canDecide: true, mine: false, effect: "publish", source: { kind: "rule", name: null }, exec: null, shadow: false, proposalId: null,
+    } as unknown as ApprovalView;
+    const m = toCardModel(v, { now: new Date("2026-12-14T10:00:00Z"), caps: { adsWrite: false, messageChannel: false, instagram: { polar: true, homestory: false } } });
+    expect(m.yesLabel).toBe("Одобрить и запланировать");
+    expect(m.yesHref).toBe("/content/posts/11111111-1111-1111-1111-111111111111?approve=1&returnTo=%2F");
+    expect(m.effect).toContain("Instagram + Facebook");
+    expect(m.yesLabel).not.toMatch(/Instagram/);
+  });
+});
+
+describe("decision card: post without «Правило предложило», «Да» is a link to the window", () => {
+  it("renders", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { DecisionCard } = await import("@/components/ui/decision-card");
+    const model = { id: "a1", kind: "post.publish", type: "yesno", business: "polar", topic: "Контент", source: { kind: "rule" }, title: "Одобрить «Зима»", effect: "e", undo: "u", risk: "warn", yesLabel: "Одобрить и запланировать", yesHref: "/content/posts/x?approve=1" } as never;
+    const html = renderToStaticMarkup(createElement(DecisionCard, { model }));
+    expect(html).not.toContain("Правило предложило");
+    expect(html).toContain('href="/content/posts/x?approve=1"');
+    expect(html).toContain("Одобрить и запланировать");
+  });
+});

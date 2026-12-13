@@ -10,6 +10,7 @@ import { kindSpec } from "./registry";
 import type { ExecState, KindEffect } from "@/lib/contracts";
 import { execState, manualText } from "./exec-state";
 import { loadCapabilities } from "@/lib/decisions/access";
+import { postCardLine, postCardTitle, type PostNetwork } from "./post-label";
 
 const A = schema.approvals;
 
@@ -45,6 +46,36 @@ export type ApprovalView = {
 };
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/**
+ * Round 3: the title and the line of every pending post card from the live post — «Одобрить «…»», «Карусель · LV · IG + FB» — with the
+ * networks the post really goes to (the connected Instagram / Facebook of its business, as the «Когда выпустить?» window offers).
+ * A card of a manual package (nothing connected) keeps its own words.
+ */
+async function livePostLabels(rows: Approval[]): Promise<Map<string, { title: string; summary: string; networks: PostNetwork[] }>> {
+  const out = new Map<string, { title: string; summary: string; networks: PostNetwork[] }>();
+  const mine = rows.filter((r) => r.status === "pending" && r.kind === "post.publish" && r.entityType === "post" && r.entityId && /^[0-9a-f-]{36}$/i.test(r.entityId));
+  if (!mine.length) return out;
+  const P = schema.posts;
+  const posts = await db().select({ id: P.id, business: P.business, format: P.format, language: P.language, caption: P.caption, brief: P.brief, composition: P.composition })
+    .from(P).where(inArray(P.id, [...new Set(mine.map((r) => r.entityId!))]));
+  const { activeConnectionFor } = await import("@/lib/content/publish/connections");
+  const { postName } = await import("./describe");
+  const nets = new Map<string, PostNetwork[]>();
+  for (const b of new Set(posts.map((p) => p.business))) {
+    const on: PostNetwork[] = [];
+    for (const n of ["instagram", "facebook"] as const) if (await activeConnectionFor(b, n).catch(() => null)) on.push(n);
+    nets.set(b, on);
+  }
+  const byId = new Map(posts.map((p) => [p.id, p]));
+  for (const r of mine) {
+    const p = byId.get(r.entityId!);
+    const networks = p ? nets.get(p.business) ?? [] : [];
+    if (!p || !networks.length || (r.preview as { origin?: unknown }).origin === "video") continue;
+    out.set(r.id, { title: postCardTitle(postName(p)), summary: postCardLine({ format: p.format, language: p.language, networks }), networks });
+  }
+  return out;
+}
 
 /** Pending approvals that wait for this person: they may decide, assigned to them or to nobody, not snoozed. */
 export async function pendingApprovalsFor(s: Session, opts: { kind?: string; business?: string; includeSnoozed?: boolean; now?: Date } = {}): Promise<Approval[]> {
@@ -91,6 +122,7 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
     .from(schema.aiProposals).where(inArray(schema.aiProposals.approvalId, rows.map((r) => r.id)));
   const propOf = new Map(props.filter((p) => p.approvalId).map((p) => [p.approvalId as string, p]));
   const caps = approvedIds.length ? await loadCapabilities().catch(() => null) : null;
+  const posts = await livePostLabels(rows);
   return Promise.all(rows.map(async (a): Promise<ApprovalView> => {
     const spec = kindSpec(a.kind);
     const pending = a.status === "pending";
@@ -113,9 +145,11 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
       rejectReason: a.rejectReason, reversible: a.reversible === "yes", scheduledAt: queued, manual,
       proposal: prop ? { status: prop.status, undoUntil: prop.undoUntil, executedAt: prop.executedAt, error: prop.status === "failed" ? prop.blockedReason : null, at: prop.updatedAt } : null }, now);
     return {
-      id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary, title: a.title, summary: a.summary, why: a.why,
+      id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary,
+      // round 3: a post card reads from the live post in the glossary words (an old card said «Опубликовать «…» в Instagram»)
+      title: posts.get(a.id)?.title ?? a.title, summary: posts.get(a.id)?.summary ?? a.summary, why: a.why,
       business: a.business, risk: a.risk, status: a.status, reversible: a.reversible === "yes", amountCents: a.amountCents,
-      checks: a.checks, preview: a.preview, payload: { ...a.payload, ...(a.editedPayload ?? {}) }, editable: spec.editable ?? [], entity,
+      checks: a.checks, preview: posts.get(a.id) ? { ...a.preview, networks: posts.get(a.id)!.networks } : a.preview, payload: { ...a.payload, ...(a.editedPayload ?? {}) }, editable: spec.editable ?? [], entity,
       requestedBy: a.requestedBy, requestedByName: a.requestedBy ? name.get(a.requestedBy) ?? null : null, assigneeName: a.assigneeUserId ? name.get(a.assigneeUserId) ?? null : null,
       createdAt: a.createdAt.toISOString(), expiresAt: iso(a.expiresAt), snoozedUntil: iso(a.snoozedUntil), undoUntil: iso(a.undoUntil), batchKey: a.batchKey,
       decidedAt: iso(a.decidedAt), decidedByName: a.decidedBy ? name.get(a.decidedBy) ?? null : null, decidedVia: a.decidedVia, comment: a.comment, rejectReason: a.rejectReason,

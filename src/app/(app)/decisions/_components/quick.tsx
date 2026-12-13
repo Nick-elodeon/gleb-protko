@@ -14,6 +14,8 @@ type Groups = Record<FeedGroup, number>;
 const GROUP_TITLE: Record<FeedGroup, (n: number) => string> = { posts: (n) => t("decisions.groups.posts", { n }), decisions: (n) => t("decisions.groups.decisions", { n }), tasks: (n) => t("decisions.groups.tasks", { n }) };
 const KIND: Record<string, string> = { get outbox() { return t("decisions.common.otpravitVruchnuyu"); }, get review() { return t("decisions.quick.proverit"); }, get mention() { return t("decisions.quick.upominanie"); }, get assignment() { return t("decisions.quick.naznachenie"); }, get info() { return t("decisions.quick.kSvedeniyu"); } };
 const HINT_KEY = "gp.tgHintDismissed";
+/** Round 3: the tag says what the row is — «Пост» to approve, «Задача» for technical work, else the kind («Решение» only for a real decision). */
+const tagOf = (i: Pick<Item, "kind" | "group">): string => i.group === "posts" ? t("decisions.quick.tagPost") : i.group === "tasks" ? t("decisions.quick.tagTask") : KIND[i.kind] ?? t("decisions.quick.reshenie2");
 
 /**
  * Шапка: «✓ N» — быстрый просмотр «Ждут меня» в Sheet (SPEC §1.2). Плюс одноразовая подсказка «Привяжите Telegram»
@@ -62,7 +64,7 @@ export function DecisionsQuick() {
                 {items.filter((i) => (i.group ?? "decisions") === g).map((i) => (
                   <li key={i.id}>
                     <Link href={i.kind === "outbox" ? `/decisions?kind=outbox&task=${i.id.split(":")[1]}` : i.kind === "review" ? "/decisions" : i.href} onClick={() => setOpen(false)} className="flex min-h-[52px] items-start gap-3 px-1 py-2.5 hover:bg-stone">
-                      <span className="mt-0.5 shrink-0 rounded-full bg-stone-2 px-2 py-0.5 text-micro font-semibold text-muted">{KIND[i.kind] ?? t("decisions.quick.reshenie2")}</span>
+                      <span className="mt-0.5 shrink-0 rounded-full bg-stone-2 px-2 py-0.5 text-micro font-semibold text-muted">{tagOf(i)}</span>
                       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{i.title}</span>{i.body && <span className="block truncate text-xs text-muted">{i.body}</span>}</span>
                     </Link>
                   </li>

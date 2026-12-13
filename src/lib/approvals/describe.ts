@@ -11,6 +11,7 @@ import { dm } from "@/lib/time";
 import type { ApprovalPolicy } from "./policy";
 import { hash, postFingerprint } from "./registry";
 import { checkPost, defaultFormat, resolveTargets, targetLabel } from "@/lib/content/publish/deliveries";
+import { postCardTitle } from "./post-label";
 
 export type Described = {
   title: string; summary: string; preview: Record<string, unknown>; checks: ApprovalCheck[]; risk: ApprovalRisk;
@@ -91,7 +92,7 @@ export async function describePost(postId: string): Promise<Described | null> {
     };
   }
   return {
-    title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : `Одобрить «${name}» для Instagram`,
+    title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : postCardTitle(name),
     summary: `${fmtLang(p.format, p.language)} уйдёт: ${where.join("; ") || "в Instagram"}. Время: ближайшее свободное время или «сейчас». Facebook и Threads можно добавить в списке каналов.`,
     preview: { text: caption, name, manual, origin: p.origin ?? null, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", FORMAT_WORD[p.format] ?? p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows, ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
     // A post that went out cannot be recalled by the panel: it is deleted by hand in Instagram (03-spec §4.3). Before it goes out «Отменить» works (ExecState `scheduled`).

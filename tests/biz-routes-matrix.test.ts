@@ -198,6 +198,7 @@ const CASES: Record<string, Case> = {
   "posts/[id] PATCH": hs({ p: id("pPost"), b: () => ({ caption: "y" }) }),
   "posts/[id] POST": hs({ p: id("pPost"), b: () => ({ action: "reject" }) }),
   "posts/[id] DELETE": hs({ p: id("pPost") }),
+  "posts/[id]/series POST": hs({ p: id("pPost"), b: () => ({ action: "delete", scope: "one" }) }),
   "posts POST": hs({ b: () => ({ business: "polar", format: "carousel", brief: "x", autoGenerate: false }) }),
   "seo/[id] POST": none("SEO-проверка по id: `cancelSeoAudit/createSeoTasks(s, id)` сверяют предприятие проверки"),
   "seo POST": hs({ b: () => ({ business: "polar", url: "https://example.com" }) }),

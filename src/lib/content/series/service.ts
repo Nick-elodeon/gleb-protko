@@ -196,9 +196,11 @@ export type SeriesInfo = {
   counts: Record<SeriesScope, number>;
 };
 
-async function seriesOfPost(postId: string) {
+/** The post and its series; the business is checked first, so a person of another business learns nothing about the post (403). */
+async function seriesOfPost(s: Session, postId: string) {
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!post) throw new UserError("Пост не найден.", 409);
+  assertBiz(s, post.business);
   if (!post.seriesId) throw new UserError("Этот пост не часть серии.", 409);
   const [row] = await db().select().from(schema.postSeries).where(eq(schema.postSeries.id, post.seriesId));
   if (!row) throw new UserError("Серия не найдена.", 409);
@@ -231,7 +233,7 @@ async function futureDays(post: Post, row: SeriesRow, scope: SeriesScope): Promi
 }
 
 export async function seriesInfo(s: Session, postId: string): Promise<SeriesInfo> {
-  const { post, row } = await seriesOfPost(postId);
+  const { post, row } = await seriesOfPost(s, postId);
   assertBiz(s, post.business);
   const posts = await seriesPosts(row.id);
   const out = await liveDeliveryPosts(posts.map((p) => p.id));
@@ -247,7 +249,7 @@ export async function seriesInfo(s: Session, postId: string): Promise<SeriesInfo
 
 /** «Удалить → Только эту / Эту и следующие / Всю серию»: soft delete (the Library «Отменить» restores a post as a draft); published ones stay. */
 export async function deleteInSeries(s: Session, postId: string, scope: SeriesScope): Promise<{ removed: number; kept: number }> {
-  const { post, row } = await seriesOfPost(postId);
+  const { post, row } = await seriesOfPost(s, postId);
   assertBiz(s, post.business);
   assertCan(s, "content.write", { type: "post", business: post.business }, "Нет права удалять посты.");
   const targets = await targetsOf(post, row, scope);
@@ -278,7 +280,7 @@ export async function deleteInSeries(s: Session, postId: string, scope: SeriesSc
 /** «Перенести → Эту и следующие / Всю серию»: the same days at a new time (the series makes its next posts at it too). One post moves as usual. */
 export async function retimeInSeries(s: Session, postId: string, scope: Exclude<SeriesScope, "one">, time: string, now = new Date()): Promise<{ moved: number; skipped: number }> {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserError("Время указано неверно.", 400);
-  const { post, row } = await seriesOfPost(postId);
+  const { post, row } = await seriesOfPost(s, postId);
   assertBiz(s, post.business);
   assertCan(s, "content.write", { type: "post", business: post.business }, "Нет права переносить посты.");
   const targets = await targetsOf(post, row, scope);
@@ -303,7 +305,7 @@ export async function retimeInSeries(s: Session, postId: string, scope: Exclude<
 
 /** «Одобрить серию» (a series made without the approver): every waiting occurrence with the source's content is approved at its time. */
 export async function approveSeries(s: Session, postId: string, now = new Date()): Promise<{ approved: number; failed: { date: string; reason: string }[] }> {
-  const { post, row } = await seriesOfPost(postId);
+  const { post, row } = await seriesOfPost(s, postId);
   assertBiz(s, post.business);
   approverCheck(s, post);
   const [src] = await db().select().from(schema.posts).where(eq(schema.posts.id, row.sourcePostId));

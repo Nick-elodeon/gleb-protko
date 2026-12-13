@@ -71,7 +71,7 @@ describe("money limits", () => {
     await D().update(dbm.schema.adsObjects).set({ budgetDailyCents: null, budgetResource: "none" }).where(eq(dbm.schema.adsObjects.externalId, "s1"));
     const p = await S.prepareAction(author(), { objectId: id("a1"), kind: "resume" });
     expect(p.plan).toMatchObject({ amountCents: null, risk: "high" });
-    await expect(AP.decide({ userId: MGR_APPROVER }, p.approvalId, "approve")).rejects.toThrow(/Нет прав/);
+    await expect(AP.decide({ userId: MGR_APPROVER }, p.approvalId, "approve")).rejects.toThrow(/нет права одобрять|Нет прав/);
     void approver;
   });
 

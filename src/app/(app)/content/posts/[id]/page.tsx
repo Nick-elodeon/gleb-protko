@@ -30,6 +30,10 @@ import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
 import { LintPanel } from "@/components/content/lint-panel";
 import { lintPost } from "@/lib/marketing/creative/post-lint";
 import { ackKey } from "@/lib/marketing/creative/lint";
+import { realiseState } from "@/lib/content/d/realise";
+import { realiseStageKey } from "@/lib/content/d/realise-pure";
+import { postBuildPhase } from "@/lib/content/post-progress";
+import { PreparingPost } from "@/components/content/preparing-post";
 
 export const dynamic = "force-dynamic";
 
@@ -70,13 +74,22 @@ export default async function PostPage({ params, searchParams }: { params: Promi
     : [];
 
   // E2 (sa-gap): the forecast of the plan idea the post came from (three scores and their basis)
-  const [ideaRow] = post.ideaId ? await db().select({ title: schema.contentIdeas.title, details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId)).limit(1) : [];
+  const [ideaRow] = post.ideaId ? await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId)).limit(1) : [];
   const forecast = ideaRow ? parseIdeaEngineMeta(ideaRow.details) : null;
   const forecastIdea = ideaRow?.title?.slice(0, 80) ?? "";
   // one helper for the post page, Queue and calendar (post-title.ts): idea title → brief topic without «Тема:» / «Крючок (…):» → caption
   const named = namedPostTitle({ ideaTitle: ideaRow?.title, brief: post.brief, caption: post.caption });
   // a Reels post with its montage project (made by «Реализовать» or linked in the editor): the montage opens from here (it was a dead end)
   const [montage] = post.format === "reel" ? await db().select({ id: schema.videoProjects.id, exportedAt: schema.videoProjects.exportedAt }).from(schema.videoProjects).where(eq(schema.videoProjects.postId, post.id)).orderBy(desc(schema.videoProjects.updatedAt)).limit(1) : [];
+  // redesign 13.12: while the post is still being made («Сделать пост» from the plan: a Reels montage runs, or the text is written)
+  // the page says «Готовлю пост… <шаг>» and refreshes itself — never an empty «Черновик» with «Сначала добавьте фото».
+  // A carousel shows its own creation screen (CarouselPanel), so only the other formats are covered here.
+  const realise = ideaRow && !carouselMode && !["published", "publishing"].includes(post.status) ? await realiseState(ideaRow).catch(() => null) : null;
+  const preparing: { step: string; percent: number | null } | null = realise?.status === "working" && realise.postId === post.id
+    ? { step: tl(realiseStageKey(realise)), percent: realise.progress != null ? realise.progress * 100 : null }
+    : post.status === "generating" && !carouselMode && Date.now() - post.updatedAt.getTime() <= (post.format === "reel" ? 15 : 5) * 60_000
+      ? (() => { const ph = postBuildPhase(events); return { step: ph.phase === "text" ? (post.format === "reel" ? tl("content.wp3.phaseReelText") : tl("content.wp3.phaseText")) : (post.format === "reel" ? tl("content.wp3.phaseReelBuild") : tl("content.wp3.phaseBuild")), percent: ph.percent }; })()
+      : null;
   const postTitle = named ? clipName(named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
   return (
     <div className="space-y-5">
@@ -85,7 +98,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         {/* audit 09.12 P2-1: the page says what it is — this post's name (its idea or the first line of the request), not «Студия» */}
         <h1 className="h1 mr-2 min-w-0 max-w-full truncate" title={postTitle} data-testid="post-title">{postTitle}</h1>
         <FormatBadge format={post.format} />
-        {post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : <StatusBadge status={post.status} />}
+        {preparing ? <StatusPill tone="waiting" dot={false}>{tl("content.postPage.preparingPill")}</StatusPill> : post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : <StatusBadge status={post.status} />}
         {post.scheduledAt && ["scheduled", "approved"].includes(post.status) && (
           <span className="text-sm text-muted">· {formatInTimeZone(post.scheduledAt, tz, "dd.MM HH:mm")}</span>
         )}
@@ -121,7 +134,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         </section>
       )}
       {["ready", "approved", "scheduled", "failed", "published"].includes(post.status) && <div><PackageButton postId={post.id} /></div>}
-      {carouselMode ? (
+      {preparing && realise?.status === "working" ? <PreparingPost step={preparing.step} percent={preparing.percent} /> : carouselMode ? (
         <CarouselPanel postId={post.id} back={back} canSetDesign={session?.role === "owner" || session?.role === "manager"} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
       ) : (
       <PostEditor

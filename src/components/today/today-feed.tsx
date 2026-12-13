@@ -13,8 +13,12 @@ import type { FeedCard } from "@/lib/decisions/today-feed";
 import { opensFullCard, type Chip } from "@/lib/decisions/rank";
 import { t } from "@/i18n";
 import { rejectLabel } from "@/components/ui/decision-card";
+import { groupFeed, type FeedGroup } from "@/lib/decisions/groups";
 
 export type FeedDTO = { cards: FeedCard[]; counts: Record<Chip | "all", number>; safe: { id: string; title: string }[] };
+
+/** Round 2: the group titles of «Ждёт вас» — «Посты ждут одобрения (N)», «Решения (N)», «Задачи (N)». */
+const groupTitle = (g: FeedGroup, n: number) => (g === "posts" ? t("decisions.groups.posts", { n }) : g === "tasks" ? t("decisions.groups.tasks", { n }) : t("decisions.groups.decisions", { n }));
 
 const SHOW_MS = 5000;
 const CHIPS: { value: Chip | "all"; label: string }[] = [{ value: "all", get label() { return t("common.common.vse"); } }, { value: "money", get label() { return t("common.common.dengi"); } }, { value: "clients", get label() { return t("common.common.klienty"); } }, { value: "content", get label() { return t("common.common.kontent"); } }, { value: "ads", get label() { return t("common.common.reklama"); } }];
@@ -38,6 +42,11 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
   const [batchOpen, setBatchOpen] = useState(false);
 
   const list = useMemo(() => feed.cards.filter((c) => !gone.has(c.approvalId) && (chip === "all" || c.chip === chip)), [feed.cards, gone, chip]);
+  // grouped (groups.ts): the cards keep their rank inside a group; «first 5 / 3 visible» counts across the groups in their order
+  const grouped = useMemo(() => {
+    let start = 0;
+    return groupFeed(list, (c) => ({ kind: "approval", approvalKind: c.model.kind })).map((g) => { const out = { ...g, start }; start += g.items.length; return out; });
+  }, [list]);
   const hiddenDesktop = more ? 0 : Math.max(0, list.length - 5);
   const hiddenPhone = more ? 0 : Math.max(0, list.length - 3);
   const waiting = feed.cards.length - gone.size;
@@ -126,13 +135,21 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
       <FilterChips label={t("today.todayFeed.chtoPokazat")} value={chip} onChange={(v) => setChip(v as Chip | "all")} options={CHIPS.map((c) => ({ ...c, count: c.value === "all" ? feed.counts.all : feed.counts[c.value] })).filter((o) => o.value === "all" || (o.count ?? 0) > 0 || chip === o.value)} />
 
       {list.length === 0 ? (empty ?? <p className="text-body text-muted">{t("today.todayFeed.vEtomRazdeleNichego")}</p>) : (
-        <ul className="space-y-3">
-          {list.map((c, i) => (
-            <li key={c.approvalId} className={i >= 5 && !more ? "hidden" : i >= 3 && !more ? "max-sm:hidden" : undefined}>
-              <FeedCardView model={local[c.approvalId] ? { ...c.model, exec: local[c.approvalId] } : c.model} onAction={(a, p) => act(c.model, a, p)} onRule={answerRule} busy={busy} />
-            </li>
+        // round 2 (13.12): posts to approve, other decisions and technical tasks («Сухой прогон» of data retention) are separate groups
+        <div className="space-y-4">
+          {grouped.map(({ group, items, start }) => (
+            <section key={group} data-group={group} aria-label={groupTitle(group, items.length)} className={start >= 5 && !more ? "hidden" : start >= 3 && !more ? "max-sm:hidden" : undefined}>
+              {grouped.length > 1 || group !== "decisions" ? <h3 className="mb-2 text-small font-semibold text-muted">{groupTitle(group, items.length)}</h3> : null}
+              <ul className="space-y-3">
+                {items.map((c, k) => { const i = start + k; return (
+                  <li key={c.approvalId} className={i >= 5 && !more ? "hidden" : i >= 3 && !more ? "max-sm:hidden" : undefined}>
+                    <FeedCardView model={local[c.approvalId] ? { ...c.model, exec: local[c.approvalId] } : c.model} onAction={(a, p) => act(c.model, a, p)} onRule={answerRule} busy={busy} />
+                  </li>
+                ); })}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
 
       {!more && (hiddenDesktop > 0 || hiddenPhone > 0) && (

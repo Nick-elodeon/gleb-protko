@@ -531,5 +531,8 @@
   "decisions.kindText.zapuskReklamy": "Reklāmas palaišana",
   "decisions.kindText.zapustitReklamu": "Palaist reklāmu",
   "decisions.kindText.reklamaNachnetTratitDoPotolka": "Reklāma sāks rādīties un tērēt naudu: ne vairāk par summu kartītē, līdz beigu datumam.",
-  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Apturēt var panelī ar vienu pogu."
+  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Apturēt var panelī ar vienu pogu.",
+  "decisions.groups.posts": "Ieraksti gaida apstiprinājumu ({n})",
+  "decisions.groups.decisions": "Lēmumi ({n})",
+  "decisions.groups.tasks": "Uzdevumi ({n})"
 }

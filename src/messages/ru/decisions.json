@@ -531,5 +531,8 @@
   "decisions.kindText.zapuskReklamy": "Запуск рекламы",
   "decisions.kindText.zapustitReklamu": "Запустить рекламу",
   "decisions.kindText.reklamaNachnetTratitDoPotolka": "Реклама начнёт показываться и тратить деньги: не больше суммы на карточке, до даты окончания.",
-  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Поставить на паузу можно в панели одной кнопкой."
+  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Поставить на паузу можно в панели одной кнопкой.",
+  "decisions.groups.posts": "Посты ждут одобрения ({n})",
+  "decisions.groups.decisions": "Решения ({n})",
+  "decisions.groups.tasks": "Задачи ({n})"
 }

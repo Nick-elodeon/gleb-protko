@@ -10,6 +10,7 @@ import { tipText } from "@/components/ui/info-tip";
 const lint = (await import(/* @vite-ignore */ pathToFileURL(resolve(__dirname, "../scripts/lint-copy.mjs")).href)) as {
   lintSource: (file: string, src: string) => { line: number; rule: string; msg: string }[];
   lintRetiredApprovalJson: (file: string, src: string) => { line: number; rule: string; msg: string }[];
+  retiredApprovalHit: (text: string) => string | null;
 };
 const OWNER = "src/components/today/x.tsx";
 const rules = (src: string, file = OWNER) => lint.lintSource(file, src).map((v) => v.rule);
@@ -80,6 +81,13 @@ describe("lint-copy: one approval verb in content (redesign 13.12)", () => {
     const { readFileSync } = await import("node:fs");
     for (const f of ["src/messages/ru/content.json", "src/messages/ru/decisions.json"]) expect(lint.lintRetiredApprovalJson(f, readFileSync(f, "utf8"))).toEqual([]);
     expect(lint.lintRetiredApprovalJson("src/messages/ru/content.json", '{\n  "a.b": "План утверждён"\n}\n').map((v) => v.line)).toEqual([2]);
+  });
+  it("round 2: the old words of the section are errors too («Создать план идей», «Сделать материал», «Фото-пост», «На проверке»…)", () => {
+    for (const old of ["Создать план идей", "Сделать материал", "Фото-пост", "На проверке", "Сухой прогон", "Лидер плана", "загрузить здесь (запасной путь)", "Лента 4:5"]) {
+      expect(rules(`const s = "${old}";`, "src/components/content/x.tsx"), old).toContain("approval-word");
+      expect(lint.retiredApprovalHit(old), old).toBeTruthy();
+    }
+    for (const ok of ["Предложить идеи на неделю", "Сделать пост", "Фото", "Ждёт одобрения", "Для ленты, 4:5", "Загрузить с компьютера"]) expect(lint.retiredApprovalHit(ok), ok).toBeNull();
   });
 });
 

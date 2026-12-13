@@ -20,6 +20,7 @@ import { assertContent } from "./access";
 import { getIdea, linkIdeaToPost, updateIdea } from "./ideas";
 import { ideaMachineLines, richIdeaBrief, type Fmt } from "./pure";
 import { ideaLanguageOf } from "./plan-language";
+import { QUICK_CAROUSEL_SOURCE } from "@/lib/content/carousel/quick-start";
 import { REALISE_LOST, humanRequestText, mayStart, withMachineLines, pickProblem, realiseRecordOf, realiseStateOf, type JobView, type RealiseFormat, type RealiseLang, type RealiseRecord, type RealiseState } from "./realise-pure";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
@@ -185,7 +186,11 @@ export async function realiseIdea(s: Session, id: string, input: RealiseInput): 
   const humanText = humanRequestText(input.request).slice(0, 4000);
   // the language rules and «не выдумывай…» go to the builders from here, never through the person's text box
   const machine = ideaMachineLines({ title: idea.title, details: idea.details }, { language });
-  const request = withMachineLines(humanText, machine, 4000);
+  // round 2: the screen shows the idea in plain words; the idea's full brief (scenario, slides, caption draft, CTA) goes to the builders
+  // from here as context under the person's text — never through the text box
+  const context = idea.source === QUICK_CAROUSEL_SOURCE ? "" : humanRequestText(await ideaRequest(idea, language)).trim();
+  const withContext = context && !humanText.includes(context.slice(0, 60)) ? `${humanText}\n\n${t("content.realise.contextLabel")}\n${context}` : humanText;
+  const request = withMachineLines(withContext.slice(0, 4000), machine, 4000);
   const photos = await photosOnly(input.assetIds ?? []);
   const materialIds = [...new Set(input.materialIds ?? [])];
   const problem = pickProblem(input.format, { photos: photos.length, videos: materialIds.length });

@@ -45,7 +45,7 @@ export async function requestErasure(s: Session, p: { contactId: string; force?:
       risk: "high", requestedBy: null, reversible: false, business: null, entityVersion: stamp,
       preview: { rows: [...rows, ...stays.map((x): [string, string] => ["Остаётся", x])], text: plan.blockers.length ? `Подтверждено владельцем несмотря на: ${plan.blockers.map((b) => b.text).join(" ")}` : "Клиент называется в карточке «Клиент №…» после стирания." },
       checks: [
-        { label: "Сухой прогон показан владельцу", ok: true },
+        { label: "Пробный просмотр показан владельцу", ok: true },
         { label: plan.blockers.length ? "Активные заказы или долг: подтверждено вручную" : "Активных заказов и долга нет", ok: !plan.blockers.length || !!p.force },
         { label: "Финансовые документы остаются без имени и контактов", ok: true },
       ],

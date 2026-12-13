@@ -15,7 +15,7 @@ import { withAccent } from "@/lib/montage/styles";
 import { groupIdOf, saveStyle } from "@/lib/video-editor/saved-styles";
 import type { Ed } from "./ed";
 
-const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1", source: "Как в файле" };
+const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Для ленты, 4:5", square: "Квадрат 1:1", source: "Как в файле" };
 const GROUP_LABEL: Record<string, string> = { word: "По одному слову", count2: "По 2 слова", count3: "По 3 слова", phrase: "Фразы", pause: "По паузам", sentence: "Предложениями" };
 
 /** `#rgb`, `#rrggbbaa`, `rgb(…)` → `#rrggbb` for the colour input (SA toHex). */

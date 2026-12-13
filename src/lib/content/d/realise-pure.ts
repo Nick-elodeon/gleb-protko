@@ -227,3 +227,32 @@ export function readRealiseDraft(raw: string | null): RealiseDraft | null {
 
 /** «Реализовать»: the one screen of an idea (plan board, plan list, calendar, studio links); `format` preselects another format than the idea's. */
 export const realiseHref = (ideaId: string, format?: RealiseFormat | null) => `/content/plan/realise/${encodeURIComponent(ideaId)}${format ? `?format=${format}` : ""}`;
+
+/** A line of a machine brief (shot lists, timings, «Hook (0–3 s)», «Beat 1», «Kadrs…»): never shown in «Что сделать». */
+const MACHINE_LINE = /(?:reel brief|^\s*hook\b|\bbeat\s*\d|shots? needed|on-screen text|\(\d+\s*[–-]\s*\d+\s*(?:s|с|sek)\)|^\s*\d+\s*с\s+—|сценарий ролика|слайды:|кадры сторис|^\s*(?:тема|tēma|topic)\s*:|черновик подписи|призыв\s*(?:\(|:))/iu;
+const CYRILLIC = /[Ѐ-ӿ]/u;
+const clipSentence = (s: string, max = 220) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/**
+ * Round 2: «Что смонтировать / Что сделать» shows the idea in the person's words — its title and 1–3 plain sentences in the screen's
+ * language — never the raw technical brief («Reel brief… Hook (0–3 s)… Beat 1…»). The brief itself stays on the server as hidden context
+ * (`realiseIdea` adds it). `uiCyrillic`: the screen speaks Russian, so only Russian sentences of the idea are taken; `formatLine` is the
+ * screen's own plain sentence for the format, used when the idea has nothing plain to say.
+ */
+export function plainIdeaRequest(i: { title: string; hook?: string | null; details?: Record<string, unknown> | null }, o: { uiCyrillic: boolean; formatLine: string }): string {
+  const d = (i.details ?? {}) as { angle?: unknown; why?: unknown; audience?: unknown };
+  const sameScript = (s: string) => (o.uiCyrillic ? CYRILLIC.test(s) : !CYRILLIC.test(s));
+  const sentences: string[] = [];
+  for (const raw of [d.angle, i.hook, d.why]) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    for (const line of raw.split(/\n+/)) {
+      const l = line.replace(/\s+/g, " ").trim();
+      if (!l || MACHINE_LINE.test(l) || !sameScript(l)) continue;
+      for (const s of l.split(/(?<=[.!?…])\s+/u)) if (s.trim() && sentences.length < 3 && !sentences.includes(s.trim())) sentences.push(clipSentence(s.trim()));
+    }
+    if (sentences.length >= 2) break;
+  }
+  const title = i.title.replace(/\s+/g, " ").trim().replace(/[.:;,\s]+$/u, "");
+  const body = sentences.length ? sentences.slice(0, 3).join(" ") : o.formatLine;
+  return `${title}.\n${body}`.trim();
+}

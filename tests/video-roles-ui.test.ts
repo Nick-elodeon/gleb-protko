@@ -159,7 +159,7 @@ describe("clip toggles: Основное · речь / Подсъём", () => {
     const k = ["x", "y", "z"];
     const p = roughClipPick("основное — IMG_2454", names);
     expect(clipRoles(k, { named: { main: p.main.map((i) => k[i]), broll: p.broll.map((i) => k[i]) } })).toEqual({ x: "broll", y: "speaking", z: "broll" });
-    expect(understoodText([{ name: "IMG_2454.MOV", role: "speaking" }, { name: "IMG_2450.MOV", role: "broll" }], "смех")).toBe("Понял так: основа — IMG_2454; картинка — IMG_2450; моменты: смех");
+    expect(understoodText([{ name: "IMG_2454.MOV", role: "speaking" }, { name: "IMG_2450.MOV", role: "broll" }], "смех")).toBe("Понял так: основа — IMG_2454; дополнительные кадры — IMG_2450; моменты: смех");
   });
   it("the AI maps descriptions to clips (1-based numbers); a failure falls back to the phrases", async () => {
     expect(parseClipPick({ mainClips: [2], brollClips: [], moments: "абонемент" }, 3)).toEqual({ main: [1], broll: [], moments: "абонемент", base: [] });
@@ -190,7 +190,7 @@ describe("base vs speech: «За основу возьми IMG_2454, из ост
     expect(roles).toEqual({ 2454: "speaking", 2450: "speaking", 2446: "speaking", 2447: "speaking", 2444: "speaking", 2451: "broll", 2439: "speaking" });
     expect(mainOfRoles(keys, roles, "2454")).toBe("2454");
     const line = understoodText(names.map((n, i) => ({ name: n, role: roles[keys[i]], base: i === 0 })), "диалог в фойе, где спрашивают как тебе");
-    expect(line).toBe("Понял так: основа — IMG_2454; речь также из — IMG_2450, IMG_2446, IMG_2447, IMG_2444, IMG_2439; картинка — IMG_2451; моменты: диалог в фойе, где спрашивают как тебе");
+    expect(line).toBe("Понял так: основа — IMG_2454; речь также из — IMG_2450, IMG_2446, IMG_2447, IMG_2444, IMG_2439; дополнительные кадры — IMG_2451; моменты: диалог в фойе, где спрашивают как тебе");
   });
   it("the AI answer: base + the clips whose quotes hold the moments; the others are not forced to the picture", () => {
     const p = parseClipPick({ baseClips: [1], mainClips: [2, 3, 4, 5, 7], brollClips: [], moments: "диалог в фойе" }, 7);
@@ -212,6 +212,6 @@ describe("base vs speech: «За основу возьми IMG_2454, из ост
     expect(before["2454"]).toBe("speaking");
     const after = clipRoles(keys, { named: named(p), heard: (k) => (k === "2450" ? "speaking" : null), preferMain: "2454" });
     expect(after["2450"]).toBe("speaking");
-    expect(understoodText([{ name: "IMG_2454.MOV", role: "speaking", base: true }, { name: "IMG_2450.MOV", role: "broll" }])).toBe("Понял так: основа — IMG_2454; картинка — IMG_2450");
+    expect(understoodText([{ name: "IMG_2454.MOV", role: "speaking", base: true }, { name: "IMG_2450.MOV", role: "broll" }])).toBe("Понял так: основа — IMG_2454; дополнительные кадры — IMG_2450");
   });
 });

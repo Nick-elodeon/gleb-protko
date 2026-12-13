@@ -13,7 +13,7 @@ type Del = typeof schema.publicationDeliveries.$inferSelect;
 export type QueueGroup = "attention" | "publishing" | "scheduled" | "ready" | "review" | "published";
 export const GROUP_ORDER: QueueGroup[] = ["attention", "publishing", "scheduled", "ready", "review", "published"];
 export const GROUP_LABEL: Record<QueueGroup, string> = {
-  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Готово к публикации", review: "На проверке", published: "Опубликовано",
+  attention: "Требует внимания", publishing: "Публикуется", scheduled: "Запланировано", ready: "Готово к публикации", review: "Ждёт одобрения", published: "Опубликовано",
 };
 export type Recovery = "retry" | "uncertain" | "partial" | "late" | "manual_due" | "sending" | "scheduled" | "ready" | "review" | "done";
 export const RECOVERY_TEXT: Record<Recovery, string> = {

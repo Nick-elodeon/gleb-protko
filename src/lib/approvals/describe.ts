@@ -26,7 +26,9 @@ export function postName(p: { caption: string; brief?: string | null; compositio
   const n = (p.format === "story" ? "" : first(p.caption)) || first(headline) || first(p.brief);
   return n ? short(n, max) : "без названия";
 }
-const LANG = { ru: "по-русски", lv: "по-латышски", en: "по-английски" } as const;
+/** Round 2: «Карусель · LV», never «Пост (carousel, по-латышски)» — the format in the glossary word, the language as its code. */
+const FORMAT_WORD: Record<string, string> = { post: "Фото", carousel: "Карусель", story: "Сторис", reel: "Reels" };
+const fmtLang = (format: string, language: string) => `${FORMAT_WORD[format] ?? format} · ${language.toUpperCase()}`;
 
 export async function describePost(postId: string): Promise<Described | null> {
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
@@ -83,15 +85,15 @@ export async function describePost(postId: string): Promise<Described | null> {
       preview: {
         text: caption, name: vname, manual, origin: "video", videoName: vname, how: v?.how ?? "rules", ig, igLabel: x.ig,
         ...(v?.projectId ? { videoHref: videoEditorHref(v.projectId, v.assetId) } : {}),
-        rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows], imageKey,
+        rows: [["Формат", FORMAT_WORD[p.format] ?? p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows], imageKey,
       },
       checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false, entityVersion: postFingerprint(p),
     };
   }
   return {
     title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : `Одобрить «${name}» для Instagram`,
-    summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время: слот сетки или «сейчас». Facebook и Threads можно добавить в списке каналов.`,
-    preview: { text: caption, name, manual, origin: p.origin ?? null, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows, ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
+    summary: `${fmtLang(p.format, p.language)} уйдёт: ${where.join("; ") || "в Instagram"}. Время: ближайшее свободное время или «сейчас». Facebook и Threads можно добавить в списке каналов.`,
+    preview: { text: caption, name, manual, origin: p.origin ?? null, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", FORMAT_WORD[p.format] ?? p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows, ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
     // A post that went out cannot be recalled by the panel: it is deleted by hand in Instagram (03-spec §4.3). Before it goes out «Отменить» works (ExecState `scheduled`).
     checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false,
     entityVersion: postFingerprint(p),

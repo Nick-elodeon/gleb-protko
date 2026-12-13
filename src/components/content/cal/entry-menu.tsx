@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Ellipsis } from './cal-icons';
@@ -34,8 +34,11 @@ const copyTarget = (entry: CalendarEntry) => (entry.ideaId && entry.kind === 'id
 
 const MAKE_LABEL: Record<MakeAs, CalKey> = { carousel: 'cal.format.carousel', story: 'cal.format.story', post: 'cal.format.photo', reel: 'cal.format.video', threads: 'cal.format.threads' };
 
-/** Whether the «⋯» menu has anything to offer for this entry: «Перенести» for a movable one, «Сделать как» for an idea. */
-export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake' | 'canWrite'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (!!ctx.canWrite?.(entry) && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true }));
+/** A post that may go out right now from «⋯» («Выложить сейчас», with a confirmation): made, not out yet, not being published. */
+export const canPostNow = (entry: Pick<CalendarEntry, 'kind' | 'contentId' | 'status'>) => !!entry.contentId && entry.kind !== 'idea' && entry.kind !== 'threads' && ['review', 'approved', 'scheduled'].includes(entry.status);
+
+/** Whether the «⋯» menu has anything to offer for this entry: «Перенести» for a movable one, «Сделать как» for an idea, «Изменить» for a post. */
+export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake' | 'canWrite'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (!!ctx.canWrite?.(entry) && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true })) || (!!entry.contentId && entry.kind !== 'idea');
 
 const EDGE = 8, GAP = 4;
 /** Where the floating menu stands: under «⋯» with the right edges together; above it when the window ends below; always inside the window. */
@@ -57,9 +60,13 @@ export function menuPlace(anchor: Pick<DOMRect, 'top' | 'bottom' | 'right'>, men
  * Our own menu: a button that opens a list of links and buttons. Arrow keys, Home and End move between the items, Escape and Tab close it and
  * give the focus back to «⋯», a press outside closes it. The «Сделать как» items are plain links (the same deep links as the chip), nothing starts by itself.
  */
-export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'cal-row-menu', tabIndex }: {
+export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'cal-row-menu', tabIndex, planHref = null, extra = null }: {
   ctx: ViewCtx; entry: CalendarEntry; onMove: ((entry: CalendarEntry, trigger: HTMLElement | null) => void) | null;
   showOpen?: boolean; className?: string; tabIndex?: number;
+  /** «Открыть в плане» (the side panel's card moves it here from its own buttons). */
+  planHref?: string | null;
+  /** More items of the card (e.g. «Разобрать заново»), shown before the danger part. */
+  extra?: ReactNode;
 }) {
   const { t } = ctx;
   const [open, setOpen] = useState(false);
@@ -75,6 +82,9 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const target = ctx.canWrite?.(entry) ? copyTarget(entry) : null;
   const [copyOpen, setCopyOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
+  const [nowOpen, setNowOpen] = useState(false);
+  const now = !!ctx.canWrite?.(entry) && canPostNow(entry);
+  const post = !!entry.contentId && entry.kind !== 'idea';
   // stage 2: a post of a series asks «Только эту · Эту и следующие · Всю серию» for «Перенести» and «Удалить»
   const [scope, setScope] = useState<'move' | 'delete' | null>(null);
   const inSeries = !!entry.series && !!entry.contentId;
@@ -104,7 +114,10 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     if (!anchor || !box) return;
     if (anchor.bottom < 0 || anchor.top > window.innerHeight || anchor.right < 0 || anchor.left > window.innerWidth) { close(false); return; }
     const column = button.current?.closest('.cal-page')?.getBoundingClientRect();
-    setPlace(menuPlace(anchor, box, { width: window.innerWidth, height: window.innerHeight }, column ? { left: column.left, right: column.right } : undefined));
+    // the phone's bottom bar covers the end of the window: a menu that would go under it opens upwards
+    const bar = document.querySelector<HTMLElement>('[data-bottom-nav]');
+    const barTop = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight;
+    setPlace(menuPlace(anchor, box, { width: window.innerWidth, height: Math.min(window.innerHeight, barTop) }, column ? { left: column.left, right: column.right } : undefined));
   }, [close]);
   useLayoutEffect(() => { if (open) reposition(); }, [open, reposition]);
   useEffect(() => {
@@ -125,7 +138,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const placed = !!place;
   useEffect(() => { if (open && placed) items()[0]?.focus(); }, [open, placed]);
 
-  if (!move && !make && !target) return null;
+  if (!move && !make && !target && !post && !planHref && !extra) return null;
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (!open) return;
     const list = items();
@@ -142,15 +155,19 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
       onClick={() => { if (open) close(false); else setOpen(true); }} onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}><Ellipsis aria-hidden="true" size={18}/></button>
     {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden' }}>
       {showOpen ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)}>{t('cal.act.open')}</Link> : null}
-      {inSeries ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-edit">{tl("series.edit")}</Link> : null}
+      {post ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-edit">{tl("series.edit")}</Link> : null}
       {inSeries && target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-series-move" onClick={() => { close(false); setScope('move'); }}>{t('cal.act.move')}</button>
-        : move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
+        : move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-move" onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
       {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{tl("series.copy.menu")}</button> : null}
-      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{t('cal.act.delete')}</button> : null}
+      {now ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-now" onClick={() => { close(false); setNote(null); setNowOpen(true); }}>{tl("content.editor.opublikovatSeychas")}</button> : null}
+      {planHref ? <Link role="menuitem" href={planHref} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-open-plan">{t('cal.act.openPlan')}</Link> : null}
       {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
         <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
         {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
       </div> : null}
+      {extra ? <div className="cal-menu-extra">{extra}</div> : null}
+      {/* «Удалить» last, apart from the rest; red only when pointed at */}
+      {target ? <><hr className="cal-menu-sep" aria-hidden="true"/><button type="button" role="menuitem" className="cal-menu-item" data-danger="" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{t('cal.act.delete')}</button></> : null}
     </div>, document.body) : null}
     {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="md" title={tl("series.copy.title", { title: entry.title })} description={tl("series.copy.hint")}
       footer={<>
@@ -169,6 +186,24 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     </Dialog> : null}
     {scope && entry.contentId ? <SeriesScopeDialog ctx={ctx} entry={entry} postId={entry.contentId} action={scope} onClose={() => setScope(null)}
       onMoveOne={onMove && ctx.canDrag(entry) ? () => { setScope(null); onMove(entry, button.current); } : null}/> : null}
+    <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} busy={busy} title={tl("content.editor.opublikovatSeychas2")}
+      description={note ?? tl("content.editor.postUydetVInstagramSrazu")} confirmLabel={tl("content.editor.opublikovat")} cancelLabel={t('cal.copy.cancel')}
+      onConfirm={async () => {
+        if (!entry.contentId) return;
+        setBusy(true); setNote(null);
+        try {
+          const call = (body: Record<string, unknown>) => fetch(`/api/posts/${entry.contentId}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          // a planned post leaves its old time first (the post page does the same), then goes out now
+          if (entry.status === 'approved' || entry.status === 'scheduled') {
+            const u = await call({ action: 'unschedule' });
+            if (!u.ok) { const j = await u.json().catch(() => ({})) as { error?: string }; setNote(t('cal.fail', { error: j.error ?? String(u.status) })); return; }
+          }
+          const r = await call({ action: 'approve', when: 'now' });
+          const j = await r.json().catch(() => ({})) as { error?: string };
+          if (!r.ok) { setNote(t('cal.fail', { error: j.error ?? String(r.status) })); return; }
+          setNowOpen(false); ctx.reload();
+        } finally { setBusy(false); }
+      }}/>
     <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} busy={busy} danger title={t('cal.delete.title', { title: entry.title })}
       description={note ?? t('cal.delete.text')} confirmLabel={t('cal.delete.yes')} cancelLabel={t('cal.copy.cancel')}
       onConfirm={async () => { const j = await send({ action: 'delete' }); if (j) setDelOpen(false); }}/>

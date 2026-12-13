@@ -84,7 +84,7 @@ export function DayPanel({ ctx, day, entries, trigger, onClose, onAdd, onMoveEnt
     </div>
     <footer className="cal-panel-foot">
       <button type="button" className="cal-btn" onClick={() => { onClose(); ctx.openDayView(day); }}><CalendarDays aria-hidden="true" size={16}/>{t('cal.day.open')}</button>
-      {onAdd ? <button type="button" className="cal-btn cal-btn-primary" onClick={(event) => onAdd(event.currentTarget)}><Plus aria-hidden="true" size={16}/>{t('cal.day.add')}</button> : null}
+      {onAdd ? <button type="button" className="cal-btn" onClick={(event) => onAdd(event.currentTarget)}><Plus aria-hidden="true" size={16}/>{t('cal.day.add')}</button> : null}
     </footer>
   </aside>, document.body);
 }

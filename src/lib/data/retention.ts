@@ -138,10 +138,10 @@ export async function buildRetentionReport(now = new Date(), opts: { actor?: Act
     const approval = await requestApproval(tx, {
       kind: "data.retention", entity: { type: "retention_report", id: report.id },
       title: `Хранение данных: к удалению ${words(cand.items.length, "позиция", "позиции", "позиций")} (отчёт №${report.number})`,
-      summary: "Сухой прогон: пока ничего не удалено. После вашего решения удалится только то, что в отчёте и всё ещё старше срока.",
+      summary: "Пробный просмотр: пока ничего не удалено. После вашего решения удалится только то, что в отчёте и всё ещё старше срока.",
       payload: { reportId: report.id }, risk: "high", requestedBy: null, reversible: false, business: null,
       preview: { rows, text: "Список клиентов и дат — в Настройки → Данные → Сроки хранения. Решение требует кода, если включена 2FA." },
-      checks: [{ label: "Сухой прогон: ничего не удалено", ok: true }, { label: "Удаляется без возврата после одобрения", ok: true }],
+      checks: [{ label: "Пробный просмотр: ничего не удалено", ok: true }, { label: "Удаляется без возврата после одобрения", ok: true }],
       why: "Ежедневная проверка сроков хранения (правила в настройках).", entityVersion: retentionFingerprint(cand.items, rules),
     });
     await tx.update(R).set({ approvalId: approval.id }).where(eq(R.id, report.id));

@@ -90,7 +90,7 @@ export function StatusBadge({ status }: { status: Post["status"] }) {
   return <StatusPill tone={POST_TONE[status]} dot={false}>{STATUS_TEXT[status]}</StatusPill>;
 }
 
-const FMT_TEXT = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" } as const;
+const FMT_TEXT = { story: "Сторис", post: "Фото", carousel: "Карусель", reel: "Reels" } as const;
 export function FormatBadge({ format }: { format: Post["format"] }) {
   return (
     <span className="chip bg-surface-sunken text-ink border border-line">

@@ -4,7 +4,8 @@ type Idea = Awaited<ReturnType<typeof import("@/lib/content/d/ideas").getIdea>>;
 import type { Business } from "@/lib/db/schema";
 import { ideaAssets, ideaView } from "@/lib/content/d/ideas";
 import { ideaRequest, realiseState } from "@/lib/content/d/realise";
-import { isRealiseFormat, suggestRealisePhotos, suggestRealiseVideos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
+import { isRealiseFormat, plainIdeaRequest, suggestRealisePhotos, suggestRealiseVideos, type RealiseFormat, type RealiseLang } from "@/lib/content/d/realise-pure";
+import { t } from "@/i18n";
 import { ideaLanguageOf } from "@/lib/content/d/plan-language";
 import { getBrand } from "@/lib/posts";
 import { businessPhotoRows, toMaterialPhoto } from "@/lib/pool/business-photos";
@@ -23,7 +24,12 @@ export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>,
   const langs: RealiseLang[] = ["lv", "ru", "en"];
   // a quick carousel («+ Создать», Студия): no plan text to prefill — the person's own «Что сделать» (or the earlier carousel's request)
   const quick = idea.source === QUICK_CAROUSEL_SOURCE ? String((idea.details as { quickBrief?: unknown } | null)?.quickBrief ?? "") : null;
-  const requests = quick != null ? { lv: quick, ru: quick, en: quick } : Object.fromEntries(await Promise.all(langs.map(async (l) => [l, await ideaRequest(idea, l)] as const))) as Record<RealiseLang, string>;
+  // round 2: «Что сделать» shows the idea in plain words of the screen's language (title + 1–3 sentences), never the technical brief —
+  // the brief goes to the builders from the server as hidden context (`realiseIdea`)
+  const formatLine = t("content.realise.plain.generic");
+  const plain = plainIdeaRequest({ title: idea.title, hook: idea.hook, details: idea.details as Record<string, unknown> | null }, { uiCyrillic: /[\u0400-\u04FF]/u.test(formatLine), formatLine });
+  const requests = quick != null ? { lv: quick, ru: quick, en: quick } : Object.fromEntries(langs.map((l) => [l, plain] as const)) as Record<RealiseLang, string>;
+  const brief = quick != null ? "" : await ideaRequest(idea, own);
 
   // the business's own pool photos and «Общее» (never the other brand's), newest first
   const photoRows = await businessPhotoRows(business);
@@ -47,7 +53,7 @@ export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>,
   const suggestedPhotos = suggestRealisePhotos({
     planPick: quick != null ? [] : sugPhotos,
     photos: photoRows.map(({ m, a }) => ({ assetId: a.id, safe: !m.sensitive && !m.minorsPossible, text: `${m.title ?? ""} ${a.description ?? m.description ?? ""} ${(m.tagsAi ?? []).join(" ")} ${(m.tagsManual ?? []).join(" ")}` })),
-    topic: `${idea.title} ${idea.hook ?? ""} ${requests[own]}`,
+    topic: `${idea.title} ${idea.hook ?? ""} ${requests[own]} ${brief}`,
   });
   const brand = await getBrand(business).catch(() => null);
   // «Язык видео» (Reels): the language the idea is written in when it says so, else the business's first language; the screen then

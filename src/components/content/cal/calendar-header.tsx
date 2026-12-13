@@ -39,7 +39,7 @@ export function CalendarHeader(p: HeaderProps) {
       </> : null}
     </div>
     <ViewSwitch view={p.view} onChange={p.onView} t={t} phone={p.phone}/>
-    {p.canAdd ? <button type="button" className="cal-btn cal-btn-primary cal-add-idea" aria-label={t('cal.addIdea')} onClick={(event) => p.onAdd(event.currentTarget)}><Plus aria-hidden="true" size={16}/><span className="cal-add-text">{t('cal.addIdea')}</span></button> : null}
+    {p.canAdd ? <button type="button" className="cal-btn cal-add-idea" aria-label={t('cal.addIdea')} onClick={(event) => p.onAdd(event.currentTarget)}><Plus aria-hidden="true" size={16}/><span className="cal-add-text">{t('cal.addIdea')}</span></button> : null}
     <SummaryLine counts={p.counts} t={t} zone={p.zoneNote}/>
     <div className="cal-head-filters">
       {p.legend}

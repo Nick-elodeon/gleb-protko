@@ -16,7 +16,7 @@ const LAYOUT_KEY = "gp-pool-layout";
 
 const KIND = { photo: "Фото", video: "Видео", voice: "Голос", text: "Заметка" } as const;
 const BIZ: Record<string, string> = { homestory: "HomeStory", polar: "Polar" };
-const FORMATS = [["post", "пост"], ["carousel", "карусель"], ["story", "сторис"], ["reel", "Reels"]] as const;
+const FORMATS = [["post", "пост (одно фото)"], ["carousel", "карусель"], ["story", "сторис"], ["reel", "Reels"]] as const;
 
 export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab }: { initial: PoolCard[]; nextCursor: string | null; query: Record<string, string>; canWrite: boolean; canConsent: boolean; tab: string }) {
   const [items, setItems] = useState(initial);
@@ -123,7 +123,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
               </div>
             </button>
             {!selecting && canCaption(c) && (
-              <button type="button" className="btn-primary absolute right-2 top-2 z-10 min-h-[36px] px-3 text-sm shadow" disabled={!!capBusy} onClick={() => void captions(c)} data-testid="pool-captions">
+              <button type="button" className="absolute right-2 top-2 z-10 min-h-[36px] rounded-lg bg-white/95 px-3 text-sm font-semibold text-ink shadow ring-1 ring-line hover:bg-white" disabled={!!capBusy} onClick={() => void captions(c)} data-testid="pool-captions">
                 {capBusy === c.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titry")}
               </button>
             )}
@@ -140,7 +140,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
       {cursor && <button disabled={busy} onClick={more} className="btn-secondary mt-4 w-full">{busy ? "Загружаю…" : "Ещё"}</button>}
 
       {open && (
-        <div role="dialog" aria-label="Материал" className="fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[380px] sm:rounded-2xl">
+        <div role="dialog" aria-label={KIND[open.kind as keyof typeof KIND] ?? "Файл"} className="fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[380px] sm:rounded-2xl">
           <div className="mb-2 flex items-center justify-between"><div className="font-bold">{KIND[open.kind as keyof typeof KIND]}</div><button onClick={() => setOpen(null)} aria-label="Закрыть" className="px-2 text-lg">×</button></div>
           {open.lost && <p className="mb-2 rounded-lg bg-bad/10 p-2 text-sm font-semibold text-bad-text" role="status" data-testid="pool-open-lost">{t("montage.lost.badge")}</p>}
           {open.kind === "video" && open.assetId && !open.lost
@@ -159,14 +159,27 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                 <button aria-pressed={!open.business} onClick={() => { if (open.business) void patch(open.id, { business: null }); }} data-testid="pool-no-brand"
                   className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!open.business ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line"}`}>{t("montage.start.wp1.noBrand")}</button>
               </div>
-              {open.kind === "video" && open.assetId && !open.lost && (canCaption(open)
-                ? <button type="button" className="btn-primary min-h-[48px] w-full text-base" disabled={!!capBusy} onClick={() => void captions(open)} data-testid="pool-open-captions">{capBusy === open.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titryBig")}</button>
-                : <p className="text-xs text-muted">{t("content.poolGrid.titryNoBrand")}</p>)}
-              {open.assetId && !open.lost && (open.kind === "photo" || open.kind === "video") && (
-                <div className="grid grid-cols-2 gap-2">
-                  {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}${open.business ? `&biz=${open.business}` : ""}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}
-                </div>
-              )}
+              {/* round 2: ONE main button — a photo «Сделать пост», a video «Титры» (or «Сделать Reels» without a brand); the other formats under «⋯» */}
+              {open.assetId && !open.lost && (open.kind === "photo" || open.kind === "video") && (() => {
+                const hrefOf = (f: string) => (f === "reel" ? `/content/video?asset=${open.assetId}${open.business ? `&biz=${open.business}` : ""}` : `/content/studio?asset=${open.assetId}&format=${f}`);
+                const mainFormat = open.kind === "video" ? "reel" : "post";
+                const videoCaptions = open.kind === "video" && canCaption(open);
+                const others = FORMATS.filter(([f]) => (f !== "reel" || open.kind === "video") && (videoCaptions || f !== mainFormat));
+                return (
+                  <div className="flex items-stretch gap-2" data-testid="pool-open-actions">
+                    {videoCaptions
+                      ? <button type="button" className="btn-primary min-h-[48px] flex-1 text-base" disabled={!!capBusy} onClick={() => void captions(open)} data-testid="pool-open-captions">{capBusy === open.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titryBig")}</button>
+                      : <a className="btn-primary min-h-[48px] flex-1 text-center text-base" href={hrefOf(mainFormat)} data-testid="pool-open-make">{open.kind === "video" ? `${t("content.poolGrid.sdelat")} Reels` : t("content.poolGrid.makePost")}</a>}
+                    <details className="relative" data-testid="pool-open-more">
+                      <summary className="btn-ghost flex min-h-[48px] min-w-[48px] cursor-pointer list-none items-center justify-center" aria-label={t("content.poolGrid.otherFormats")} title={t("content.poolGrid.otherFormats")}>⋯</summary>
+                      <div className="absolute bottom-[calc(100%+6px)] right-0 z-10 grid min-w-[200px] rounded-xl border border-line bg-white p-1.5 shadow-pop" role="menu">
+                        {others.map(([f, label]) => <a key={f} role="menuitem" className="flex min-h-[44px] items-center rounded-lg px-3 text-sm hover:bg-stone-2" href={hrefOf(f)}>{t("content.poolGrid.sdelat")} {label}</a>)}
+                      </div>
+                    </details>
+                  </div>
+                );
+              })()}
+              {open.kind === "video" && open.assetId && !open.lost && !canCaption(open) && <p className="text-xs text-muted">{t("content.poolGrid.titryNoBrand")}</p>}
               <div className="text-right">
                 {open.state === "archived" ? <button className="btn-quiet text-sm" onClick={() => patch(open.id, { state: "inbox" })}>Вернуть из архива</button> : <button className="btn-quiet text-sm" onClick={() => patch(open.id, { state: "archived" })}>В архив</button>}
               </div>

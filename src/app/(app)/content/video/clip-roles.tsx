@@ -56,6 +56,9 @@ export function heardLanguage(heard: Record<string, ScreenHearing>, ids: readonl
   return majorityLanguage(ids.map((id) => heard[id]).filter((h): h is ScreenHearing => !!h && h.state === "speaking").map((h) => ({ language: h.language, words: h.words })));
 }
 
+/** Listening has finished and heard no speech in the clip. */
+export const heardNoSpeech = (heard: ScreenHearing | null | undefined) => !!heard && !["speaking", "listening", "later"].includes(heard.state);
+
 /** The quiet hint under a clip's name: what was heard, or nothing (never «слушаю…»: nothing waits on listening). */
 export function hearingHint(heard: ScreenHearing | null | undefined): string {
   if (!heard || heard.state === "listening" || heard.state === "later") return "";
@@ -67,11 +70,13 @@ export function hearingHint(heard: ScreenHearing | null | undefined): string {
  * Owner 13.12: ONE plain toggle per clip — «Основное · речь» (filled) or «Подсъём» (outline); a tap turns it over, and that is what the
  * build uses. The last «Основное» cannot be turned off (one clip always gives the speech).
  */
-export function ClipToggle({ name, role, onlyMain, disabled, onTap, testId }: {
+export function ClipToggle({ name, role, onlyMain, disabled, onTap, testId, silent = false }: {
   name: string; role: ClipRole; onlyMain?: boolean; disabled?: boolean; onTap: () => void; testId?: string;
+  /** Listening heard no speech in this clip: an «Основное» clip says «без речи», never «речь» (round 2). */
+  silent?: boolean;
 }) {
   const main = role === "speaking";
-  const text = main ? t("montage.roles.main") : t("montage.roles.broll");
+  const text = main ? (silent ? t("montage.roles.mainSilent") : t("montage.roles.main")) : t("montage.roles.broll");
   return (
     <button type="button" disabled={disabled || (main && onlyMain)} onClick={onTap} aria-pressed={main} aria-label={t("montage.roles.tapAria", { name, what: text })}
       data-testid={testId ?? "clip-role"} data-role={role}

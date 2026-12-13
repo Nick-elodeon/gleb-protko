@@ -24,7 +24,7 @@ import { roughClipPick } from "@/lib/video-editor/intent";
 import type { ClipRole } from "@/lib/video-editor/listen";
 import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
 import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
-import { ClipHint, ClipToggle, heardLanguage, understoodText, useListening } from "../../../video/clip-roles";
+import { ClipHint, ClipToggle, heardLanguage, heardNoSpeech, understoodText, useListening } from "../../../video/clip-roles";
 
 export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
 export type RealiseVideo = VideoMaterial;
@@ -239,13 +239,16 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               // «Язык видео»: the language spoken in the main video (its speech is recognised in it), apart from the captions' language
               <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t("montage.langs.video")} data-testid="realise-speech-lang">
                 <span className="label mb-0 mr-1">{t("montage.langs.video")}</span>
-                {LANGS.map((l) => <button key={l} type="button" role="radio" aria-checked={speech === l} onClick={() => { setSpeech(l); setSpeechMine(true); }} data-testid={`realise-speech-${l}`} className={clsx("chip min-h-[36px] border px-3", speech === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
+                {/* round 2: by default the language is the one heard in the clips («Авто»); a tap on a language fixes it */}
+                <button type="button" role="radio" aria-checked={!speechMine} onClick={() => setSpeechMine(false)} data-testid="realise-speech-auto" className={clsx("chip min-h-[36px] border px-3", !speechMine ? "border-primary bg-primary text-white" : "border-line bg-white")}>{heardLang ? t("content.realise.speechAutoHeard", { lang: heardLang.toUpperCase() }) : t("content.realise.speechAuto")}</button>
+                {LANGS.map((l) => <button key={l} type="button" role="radio" aria-checked={speechMine && speech === l} onClick={() => { setSpeech(l); setSpeechMine(true); }} data-testid={`realise-speech-${l}`} className={clsx("chip min-h-[36px] border px-3", speechMine && speech === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="label mb-0 mr-1">{format === "reel" ? t("content.realise.langCaptions") : t("content.realise.lang")}</span>
               {LANGS.map((l) => <button key={l} type="button" aria-pressed={language === l} onClick={() => setLanguage(l)} className={clsx("chip min-h-[36px] border px-3", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>)}
             </div>
+            {format === "reel" && <p className="text-xs text-muted" data-testid="realise-langs-hint">{t("content.realise.langsHint")}</p>}
             {format === "carousel" ? (
               <CarouselBrief business={idea.business ?? ""} brief={request} onBrief={setRequest} picked={photoPick} photos={photos} plan={plan} onPlan={setPlan} />
             ) : (
@@ -273,8 +276,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                       <img src={`/api/pool/${v.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
                       <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium" translate="no">{v.name}</span><span className="block text-xs text-muted">{durText(v.durationSec)}</span>{pickedItems.length > 1 && <ClipHint heard={listening.heard[v.id] ?? null} role={roles[v.id] ?? "broll"} onMakeMain={() => flip(v.id)} />}</span>
                       {pickedItems.length > 1
-                        ? <ClipToggle name={v.name} role={roles[v.id] ?? "broll"} onlyMain={roles[v.id] === "speaking" && ids.filter((id) => roles[id] === "speaking").length === 1} onTap={() => flip(v.id)} testId={v.id === main ? "realise-main-role" : "realise-role"} />
-                        : <span className="chip shrink-0 bg-ink text-white">{t("montage.start.wp1.main")}</span>}
+                        ? <ClipToggle name={v.name} role={roles[v.id] ?? "broll"} onlyMain={roles[v.id] === "speaking" && ids.filter((id) => roles[id] === "speaking").length === 1} onTap={() => flip(v.id)} testId={v.id === main ? "realise-main-role" : "realise-role"} silent={heardNoSpeech(listening.heard[v.id])} />
+                        : <span className="chip shrink-0 bg-ink text-white" data-testid="realise-single-role">{heardNoSpeech(listening.heard[v.id]) ? t("montage.roles.mainSilent") : listening.heard[v.id]?.state === "speaking" ? t("montage.start.wp1.main") : t("montage.roles.mainPlain")}</span>}
                       <button type="button" className="btn-quiet min-h-[36px] shrink-0 !px-2" onClick={() => toggleVideo(v)} aria-label={t("montage.start.wp1.removeOne", { name: v.name })}><Icon name="x" className="h-4 w-4" /></button>
                     </li>
                   ))}

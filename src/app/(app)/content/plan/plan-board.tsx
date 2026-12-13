@@ -30,6 +30,7 @@ import { toRigaLocalInput } from "@/components/ui/datetime";
 import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import type { PlanLang } from "@/lib/content/wp4/plan-lang";
+import { planPrimary } from "@/lib/content/ui/primary";
 
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
@@ -90,6 +91,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     });
   }, [today, writeQuery]);
   const [run, setRun] = useState<Run | null>(null);
+  const [runKnown, setRunKnown] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [edit, setEdit] = useState<IdeaView | null>(null);
@@ -146,10 +148,10 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const poll = useCallback(async () => {
     try {
       const r = await api<{ run: Run | null }>("/api/content/plan?run=open");
-      setRun(r.run);
+      setRun(r.run); setRunKnown(true);
       if (r.run && (r.run.run.status === "queued" || r.run.run.status === "running")) timer.current = setTimeout(poll, 2500);
       else if (r.run) await reload();
-    } catch { /* the banner just stays as it was */ }
+    } catch { setRunKnown(true); /* the banner just stays as it was */ }
   }, [reload]);
   useEffect(() => { void poll(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [poll]);
 
@@ -212,6 +214,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const runOffset = runMonday ? Math.round((Date.parse(runMonday) - Date.parse(mondayOf(today))) / (7 * 86400000)) : null;
   const weekHasIdeas = visible.some((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
   const businessesInRun = run?.run.businesses ?? [];
+  const primary = planPrimary({ runKnown, waiting: !!waiting, building: !!building, weekHasIdeas, canApprove });
 
   return (
     <div className="space-y-5">
@@ -228,7 +231,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <div className="flex flex-wrap gap-2">
             <button className="btn-ghost px-3" onClick={() => setAddOpen(true)}>{t("content.planBoard.dobavitIdeyu")}</button>
             {/* one primary per state: «Предложить идеи на неделю» only while the week is empty and nothing waits for approval */}
-            <Link href="/content/plan/studio" className={clsx(!waiting && !building && !weekHasIdeas ? "btn-primary" : "btn-ghost", "px-3")} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
+            <Link href="/content/plan/studio" className={clsx(primary === "propose" ? "btn-primary" : "btn-ghost", "px-3")} data-primary={primary === "propose" ? "" : undefined} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
           </div>
         )}
       </header>
@@ -263,7 +266,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
             <div className="flex flex-wrap gap-2">
               {runOffset !== null && runOffset !== offset && runMonday && <button type="button" className="btn-ghost px-3" onClick={() => setOffset(runOffset)} data-testid="plan-show-run-week">{t("content.planBoard.showWeek", { from: labelYmd(runMonday), to: labelYmd(addDaysYmd(runMonday, 6)) })}</button>}
               {canApprove ? <>
-                <button className="btn-primary px-3" disabled={busy === "decide"} onClick={() => decide("approve")}>{t("content.planBoard.utverditPlan")}</button>
+                <button className={primary === "approve" ? "btn-primary px-3" : "btn-ghost px-3"} disabled={busy === "decide"} onClick={() => decide("approve")} data-testid="plan-approve">{t("content.planBoard.utverditPlan")}</button>
                 <button className="btn-ghost px-3" disabled={busy === "decide"} onClick={() => decide("reject")}>{t("content.common.otklonit")}</button>
               </> : <Link href="/decisions?kind=content.plan" className="btn-ghost px-3">{t("content.planBoard.otkrytVResheniyah")}</Link>}
             </div>

@@ -24,9 +24,9 @@ export const IE_TEXT = {
   analysisMore: "Подробный анализ",
   who: "Кому", why: "Зачем", how: "Как зацепит",
   noInfo: "нет данных",
-  planLeader: "Лидер плана",
-  lineageRework: "Развитие лидера · улучшенная",
-  lineageSimilar: "Развитие лидера · похожая",
+  planLeader: "Лучшая идея недели",
+  lineageRework: "Новая версия лучшей идеи",
+  lineageSimilar: "Похожая на лучшую идею",
   channels: "Каналы",
 } as const;
 
@@ -67,7 +67,7 @@ export const ENUM_LABEL = {
   network: { instagram: "Instagram", facebook: "Facebook", threads: "Threads" },
   format: { carousel: "карусель", reel: "Reels", photo: "фото", story: "сторис", post: "пост", feed: "лента" },
   kind: { question: "вопрос-выбор", tip: "совет", opinion: "мнение", poll: "опрос", story: "история", photo: "фото + текст", light: "лёгкий пост" },
-  mix: { pattern: "проверенный приём", base: "база", experiment: "эксперимент" },
+  mix: { pattern: "уже сработало у нас", base: "обычная тема", experiment: "новое, пробуем" },
 } as const;
 
 export type EnumGroup = keyof typeof ENUM_LABEL;

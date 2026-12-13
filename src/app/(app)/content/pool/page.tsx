@@ -54,8 +54,8 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   const botName = env().TELEGRAM_BOT_USERNAME;
   return (
     <div className="page-wide">
-      <PageHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота; с компьютера и телефона можно загрузить здесь (запасной путь)." />
-      <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Разделы материалов">
+      <PageHeader title="Фото и видео" sub="Фото, видео, голос и заметки приходят из Telegram-бота. Можно и загрузить с компьютера или телефона — кнопка ниже." />
+      <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Разделы «Фото и видео»">
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
@@ -63,12 +63,27 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           </Link>
         ))}
       </nav>
+      {tab !== "bot" && (
+        // round 2: search by a word (texts and tags) and «Всё / Фото / Видео»; the other filters stay as they are
+        <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="pool-search">
+          <form method="get" action="/content/pool" role="search" className="flex min-w-[min(100%,320px)] flex-1 gap-2">
+            {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
+            <input type="search" name="q" defaultValue={sp.q ?? ""} placeholder="Найти по описанию или метке" aria-label="Найти по описанию или метке" className="input min-w-0 flex-1" maxLength={100} />
+            <button type="submit" className="btn-ghost shrink-0">Найти</button>
+          </form>
+          <div className="flex gap-1.5" role="group" aria-label="Что показать">
+            {([[null, "Всё"], ["photo", "Фото"], ["video", "Видео"]] as const).map(([k, label]) => (
+              <Link key={label} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{label}</Link>
+            ))}
+          </div>
+          {sp.q && <Link href={withParam("q", null)} className="text-sm font-bold text-primary">Сбросить поиск</Link>}
+        </div>
+      )}
       {tab !== "bot" && (months.length > 0 || mr) && (
         <div className="mb-4 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label="По какой дате">
-            <span className="mr-1 text-muted">По дате</span>
-            <Link href={withParam("sort", null)} className={chip(f.sort !== "added")} aria-current={f.sort !== "added" ? "true" : undefined}>съёмки</Link>
-            <Link href={withParam("sort", "added")} className={chip(f.sort === "added")} aria-current={f.sort === "added" ? "true" : undefined}>добавления</Link>
+            <Link href={withParam("sort", null)} className={chip(f.sort !== "added")} aria-current={f.sort !== "added" ? "true" : undefined}>По дате съёмки</Link>
+            <Link href={withParam("sort", "added")} className={chip(f.sort === "added")} aria-current={f.sort === "added" ? "true" : undefined}>По дате загрузки</Link>
           </div>
           <nav className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Месяцы">
             <Link href={withParam("month", null)} className={chip(!mr)}>Все месяцы</Link>
@@ -85,7 +100,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         <div className="card space-y-2 p-4 text-sm">
           {bot.mode === "cloud" ? (
             <>
-              <div className="font-bold">Материалы приходят через бота</div>
+              <div className="font-bold">Фото и видео приходят через бота</div>
               <p className="text-muted">Через бота можно слать видео до 2 ГБ</p>
             </>
           ) : (
@@ -98,7 +113,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           <p className="text-muted">Фото лучше слать «как файл»: так качество выше. Альбом — одна съёмка.</p>
         </div>
       ) : page && page.items.length === 0 ? (
-        <EmptyState type="first" title="Материалов пока нет"
+        <EmptyState type="first" title={sp.q || sp.kind ? "Ничего не нашлось" : "Фото и видео пока нет"}
           text={<>Пришлите фото или видео боту в Telegram{botName ? <> (<a className="font-bold text-primary" href={`https://t.me/${botName}`}>@{botName}</a>)</> : ""}. Альбом станет одной съёмкой, подпись — описанием.</>} />
       ) : page ? (
         <PoolGrid initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([k, v]) => v && k !== "biz") as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />

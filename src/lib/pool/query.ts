@@ -91,7 +91,8 @@ function where(session: Session, f: PoolFilters): SQL {
   if (f.tag) parts.push(or(sql`${M.tagsManual} @> ${JSON.stringify([f.tag])}::jsonb`, sql`${M.tagsAi} @> ${JSON.stringify([f.tag])}::jsonb`));
   if (f.q?.trim()) {
     const like = `%${f.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
-    parts.push(or(ilike(M.note, like), ilike(M.body, like), ilike(M.title, like), ilike(M.description, like)));
+    // round 2: the search of «Фото и видео» finds a word in the texts AND in the tags (own and the AI's)
+    parts.push(or(ilike(M.note, like), ilike(M.body, like), ilike(M.title, like), ilike(M.description, like), sql`${M.tagsManual}::text ilike ${like}`, sql`${M.tagsAi}::text ilike ${like}`));
   }
   const d = dateOf(f);
   if (f.from) parts.push(sql`${d} >= (${f.from}::date::timestamp at time zone 'Europe/Riga')`);

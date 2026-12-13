@@ -295,7 +295,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
       {filtersOn && rawInRange ? <button type="button" className="cal-btn" onClick={resetAll}>{t('cal.filter.reset')}</button>
         : <><p>{t('cal.empty.body')}</p>
           {writable.size > 0 ? <div className="cal-empty-actions">
-            <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false}>{t('cal.empty.primary.noPlan')}</Link>
+            <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false} data-testid="calendar-propose">{t('cal.empty.primary.noPlan')}</Link>
             <button type="button" className="cal-btn" onClick={(event) => openQuick(addDayDefault, event.currentTarget)}>{t('cal.empty.secondary')}</button>
           </div> : null}</>}
     </section> : null}

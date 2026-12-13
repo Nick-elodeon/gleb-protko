@@ -278,6 +278,11 @@
 .cal-menu-item { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 var(--sa-space-3); box-sizing: border-box; border: 0; border-radius: var(--sa-r-sm); background: none; color: var(--sa-text); font: inherit; font-size: var(--sa-fs-md); text-align: left; text-decoration: none; cursor: pointer; }
 .cal-menu-item:hover { background: var(--sa-surface-2); }
 .cal-entry-menu { display: contents; }
+.cal-menu-sep { height: 1px; margin: var(--sa-space-1) var(--sa-space-2); border: 0; background: var(--sa-border); }
+.cal-menu-item[data-danger]:hover, .cal-menu-item[data-danger]:focus-visible { background: var(--sa-danger-soft); color: var(--sa-danger); }
+.cal-menu-extra { padding: var(--sa-space-1) var(--sa-space-2); }
+.cal-card-menu-row { display: flex; align-items: center; gap: var(--sa-space-2); }
+.cal-awareness { margin: 0; color: var(--sa-text-2); font-size: var(--sa-fs-sm); }
 .cal-menu-label { margin: 0; padding: var(--sa-space-2) var(--sa-space-3) var(--sa-space-1); color: var(--sa-text-3); font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .cal-menu[data-float] { position: fixed; right: auto; z-index: 46; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; box-sizing: border-box; border: 1px solid var(--sa-border); }
 .cal-panel-menu[aria-expanded="true"] { background: var(--sa-surface-2); }
@@ -291,7 +296,8 @@
 .cal-agenda-empty[data-static] { cursor: default; }
 
 /* layers: day panel, quick add, move sheet, toast, preview (all solid). They sit at 45: above the sticky header (20), below the select and date pickers they open (50, 60). The drag ghost and its hint ride on top. */
-.cal-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 45; display: flex; flex-direction: column; width: 400px; max-width: 100vw; background: var(--sa-float-bg); box-shadow: var(--sa-shadow-3); color: var(--sa-text); }
+/* round 2: the side panel starts under the app's top bar (56 px, sticky z 50), so its title and «×» are never covered */
+.cal-panel { position: fixed; top: 56px; right: 0; bottom: 0; z-index: 45; display: flex; flex-direction: column; width: 400px; max-width: 100vw; background: var(--sa-float-bg); box-shadow: var(--sa-shadow-3); color: var(--sa-text); }
 .cal-panel-head, .cal-pop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sa-space-3); padding: var(--sa-space-4) var(--sa-space-4) var(--sa-space-3); }
 .cal-panel-title { margin: 0; font-size: var(--sa-fs-lg); font-weight: 600; color: var(--sa-text); }
 .cal-panel-sub { margin: 2px 0 0; color: var(--sa-text-3); font-size: var(--sa-fs-sm); }
@@ -366,7 +372,7 @@
   .cal-month .cal-dots { display: inline-flex; }
   .cal-month .cal-daynum::after { content: ""; position: absolute; inset: 0; }
   .cal-dow-cell { padding: 0 var(--sa-space-1); text-align: center; }
-  .cal-panel { width: 100vw; height: 100dvh; }
+  .cal-panel { top: 0; z-index: 55; width: 100vw; height: 100dvh; }
   .cal-pop { top: auto; right: 0; bottom: 0; left: 0; width: auto; padding-bottom: calc(var(--sa-space-4) + env(safe-area-inset-bottom, 0px)); border-radius: var(--sa-r-xl) var(--sa-r-xl) 0 0; transform: none; }
   .cal-toast { bottom: var(--sa-toast-bottom, calc(12px + env(safe-area-inset-bottom, 0px))); }
   .cal-toast[data-toast="ready"] { bottom: calc(68px + var(--sa-toast-bottom, calc(12px + env(safe-area-inset-bottom, 0px)))); }
@@ -623,3 +629,6 @@
 .cal-summary [data-zero] { color: var(--sa-text-3); }
 .cal-card-series { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sa-text-2); margin: 0; }
 .cal-card-hint { font-size: 12px; color: var(--sa-text-3); margin: 0; }
+/* round 2: the card's one main button and its «⋯» on one row */
+.cal-card-menu-row .cal-card-main { flex: 1 1 auto; width: auto; }
+.cal-card-menu-row .cal-card-more { flex: none; border-color: var(--sa-border-strong); }

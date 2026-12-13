@@ -4,7 +4,6 @@ import type { CalendarEntry } from '@/lib/content/cal/types';
 import { t } from '@/i18n';
 import { enumLabel } from '@/lib/content/ie/labels';
 import { IdeaScoreMini } from '@/components/content/ie/idea-score-bars';
-import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
 import type { ViewCtx } from './view-context';
 
 /** Panel: holiday pills of a day (link to the season tab) and, when `slots`, the brand's free posting slots as links to a new post at that time. */
@@ -19,13 +18,13 @@ export function DayExtras({ ctx, day, slots = false }: { ctx: ViewCtx; day: stri
   </>;
 }
 
-/** Panel: what the plan card adds to a calendar entry: «needs montage / needs fix» label, the three idea scores and «Разобрать идею». */
-export function EntryExtras({ entry, canWrite, onDone }: { entry: CalendarEntry; canWrite: boolean; onDone?: () => void }) {
+/** Panel: what the plan card adds to a calendar entry: «needs montage / needs fix» label, the three idea scores and who the idea is for.
+ * «Разобрать идею / заново» lives in the card's «⋯» (round 2). */
+export function EntryExtras({ entry }: { entry: CalendarEntry }) {
   const flag = entry.flag === 'needs_montage' ? t("content.reelState.title") : entry.flag === 'needs_fix' ? t("content.planBoard.postNeedsFix") : null;
-  if (!flag && !entry.ie && !(canWrite && entry.kind === 'idea' && entry.ideaId)) return null;
+  if (!flag && !entry.ie) return null;
   return <div className="cal-extra" data-testid="calendar-entry-extras">
     {flag ? <p className="cal-extra-flag" role="status">{flag}</p> : null}
-    {entry.ie ? <><IdeaScoreMini ie={entry.ie}/>{entry.ie.analysis.awareness ? <p>{enumLabel('awareness', entry.ie.analysis.awareness)}</p> : null}</> : null}
-    {canWrite && entry.kind === 'idea' && entry.ideaId ? <IdeaAnalyseButton ideaId={entry.ideaId} again={!!entry.ie} onDone={onDone}/> : null}
+    {entry.ie ? <><IdeaScoreMini ie={entry.ie}/>{entry.ie.analysis.awareness ? <p className="cal-awareness">{t("content.cal.awareness", { who: enumLabel('awareness', entry.ie.analysis.awareness) })}</p> : null}</> : null}
   </div>;
 }

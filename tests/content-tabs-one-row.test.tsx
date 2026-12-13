@@ -20,21 +20,21 @@ describe("вкладки «Контент»: одна строка у владе
       expect(sectionForV2(p)).toBeNull();
       const out = html(p, true);
       expect((out.match(/<nav/g) ?? []).length).toBe(1);
-      for (const l of ["План", "Студия", "Фото и видео", "Посты", "Монтаж"]) expect(out).toContain(l);
+      for (const l of ["План", "Новый пост (все форматы)", "Фото и видео", "Посты", "Монтаж"]) expect(out).toContain(l);
     }
   });
 
   it("на «Студии», «Видео» и других экранах оболочка вкладок не рисует: остаётся одна строка раздела", () => {
     const out = html("/content/studio", true);
-    expect(out).toContain("Студия");
+    expect(out).toContain("Новый пост (все форматы)");
     // redesign 13.12: «Студия» lives under «Ещё ▾», but the page opened from there shows its tab in the row as the current one
-    expect(out).toMatch(/aria-current="page"[^>]*>Студия</);
+    expect(out).toMatch(/aria-current="page"[^>]*>Новый пост \(все форматы\)</);
     expect((out.match(/<nav/g) ?? []).length).toBe(1);
   });
 
   it("без ui.owner_v2 поведение прежнее: вкладки раздела на месте", () => {
     const out = html("/content/plan", false);
-    expect(out).toContain("Студия");
+    expect(out).toContain("Новый пост (все форматы)");
     expect(out).toContain('aria-current="page"');
   });
 
@@ -44,6 +44,6 @@ describe("вкладки «Контент»: одна строка у владе
     const out = renderToStaticMarkup(<ContentTabs features={all} v2 />);
     const [row, more] = out.split('data-testid="content-tabs-more"');
     for (const l of ["План", "Посты", "Фото и видео", "Монтаж"]) expect(row).toContain(`>${l}<`);
-    for (const l of ["Знания", "Тренды", "Лента Threads", "SEO", "Студия", "Очередь"]) { expect(row).not.toContain(`>${l}<`); expect(more).toContain(`>${l}<`); }
+    for (const l of ["Знания", "Тренды", "Лента Threads", "SEO", "Новый пост (все форматы)", "Очередь"]) { expect(row).not.toContain(`>${l}<`); expect(more).toContain(`>${l}<`); }
   });
 });

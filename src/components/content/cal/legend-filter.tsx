@@ -27,8 +27,7 @@ export function LegendFilter({ t, counts, selected, phone, onToggle, onReset, sh
     const fit = () => {
       root.removeAttribute('data-tight');
       root.removeAttribute('data-overflow');
-      if (el.scrollWidth <= el.clientWidth + 1) return;
-      root.setAttribute('data-tight', '');
+      // round 2: an icon never stands without its word (the «icon + 0» step is gone): a row that does not fit scrolls sideways
       if (el.scrollWidth > el.clientWidth + 1) root.setAttribute('data-overflow', '');
     };
     fit();

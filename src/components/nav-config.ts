@@ -152,7 +152,8 @@ export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
   { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
   { href: "/content/video", get label() { return tl("content.wp4.nav.montage"); }, flag: "content.video" },
-  { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); }, more: true },
+  // round 2: the creation hub under «Ещё» says what it does
+  { href: "/content/studio", get label() { return tl("nav.navConfig.studiyaNew"); }, more: true },
   { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue", more: true },
   { href: "/content/threads", get label() { return tl("nav.navConfig.lentaThreads"); }, flag: "content.plan", more: true },
   { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge", more: true },

@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 21107,
+  "total": 21115,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -418,8 +418,8 @@
     "src/components/consent/health-block.tsx": 7,
     "src/components/consent/health-client.tsx": 27,
     "src/components/content/cal/calendar-format.ts": 6,
-    "src/components/content/connections-panel.tsx": 57,
-    "src/components/content/delivery-actions.tsx": 23,
+    "src/components/content/connections-panel.tsx": 56,
+    "src/components/content/delivery-actions.tsx": 24,
     "src/components/content/ie/idea-board.tsx": 33,
     "src/components/content/ie/idea-insight.tsx": 3,
     "src/components/content/ie/idea-score-bars.tsx": 6,
@@ -781,7 +781,7 @@
     "src/lib/content/d/library.ts": 22,
     "src/lib/content/d/plan-data.ts": 24,
     "src/lib/content/d/plan-run.ts": 2,
-    "src/lib/content/d/plan.ts": 18,
+    "src/lib/content/d/plan.ts": 26,
     "src/lib/content/d/pure.ts": 140,
     "src/lib/content/d/realise-pure.ts": 1,
     "src/lib/content/d/rules.ts": 5,

@@ -18,7 +18,11 @@ import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-s
  * quick carousel that has no idea yet (`virtual`: nothing is read or written for the idea until «Сделать», redesign 13.12).
  */
 /** «Что сделать» without a ready idea text: one sentence in the words of the format (realise-pure: the same line for every caller). */
-export const plainFormatLine = (format: RealiseFormat): string => t(`content.realise.plain.${format}`);
+const PLAIN_LINE: Record<RealiseFormat, () => string> = {
+  reel: () => t("content.realise.plain.reel"), carousel: () => t("content.realise.plain.carousel"),
+  post: () => t("content.realise.plain.post"), story: () => t("content.realise.plain.story"),
+};
+export const plainFormatLine = (format: RealiseFormat): string => PLAIN_LINE[format]();
 
 export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>, idea: Idea, wantFormat: string | undefined, flags: Record<string, boolean>, virtual = false, returnTo: string | null = null) {
   const sp = { format: wantFormat };

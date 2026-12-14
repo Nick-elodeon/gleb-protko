@@ -40,9 +40,9 @@ describe("one grouping", () => {
   });
   it("the words are the same in the sheet heading, the parts line and the chips", () => {
     expect(groupTitle("decisions", groups.decisions)).toBe("Решения (1)");
-    expect(groupTitle("tasks", groups.tasks)).toBe("Задачи (6)");
+    expect(groupTitle("tasks", groups.tasks)).toBe("Ваши задачи (6)");
     expect(groupTitle("assignments", groups.assignments)).toBe("Назначения (3)");
-    expect(waitingLine(13, groups)).toBe("Ждут вас: 13 — 3 поста, 1 решение, 6 задач, 3 назначения");
+    expect(waitingLine(13, groups)).toBe("Ждут вас: 13 — 3 поста, 1 решение, 6 ваших задач, 3 назначения");
     expect(groupChips(groups)).toEqual([{ value: "all", n: 13 }, { value: "posts", n: 3 }, { value: "decisions", n: 1 }, { value: "tasks", n: 6 }, { value: "assignments", n: 3 }]);
   });
   it("/decisions: the cards and the other rows are under ONE heading per group, the chips count all rows", () => {
@@ -51,7 +51,7 @@ describe("one grouping", () => {
       extras={{ tasks: { n: 5, node: <ul>steps</ul> }, assignments: { n: 3, node: <ul>mentions</ul> } }} />);
     expect(h).toContain("Посты ждут одобрения (3)");
     expect(h).toContain("Решения (1)");
-    expect(h).toContain("Задачи (6)");
+    expect(h).toContain("Ваши задачи (6)");
     expect(h).toContain("Назначения (3)");
     expect(h).not.toMatch(/Шаг для вас|Упоминания и назначения/);
     expect(h).not.toMatch(/aria-pressed="(?:true|false)"[^>]*>Контент</);
@@ -62,9 +62,9 @@ describe("one grouping", () => {
   it("«Сегодня»: headings take the «Ждут вас» numbers; rows that are not cards are a link per group", () => {
     const cards = [card("p1", "post.publish"), card("plan", "content.plan")];
     const h = renderToStaticMarkup(<TodayFeed feed={dto(cards)} canBatch={false} summary={{ total: 13, groups }} />);
-    expect(h).toContain("3 поста, 1 решение, 6 задач, 3 назначения");
+    expect(h).toContain("3 поста, 1 решение, 6 ваших задач, 3 назначения");
     expect(h).toContain("Посты ждут одобрения (3)");
-    expect(h).toContain("Задачи (6)");
+    expect(h).toContain("Ваши задачи (6)");
     expect(h).toContain("ещё 6 — в списке «Ждут вас»");
     expect(h).toContain("ещё 2 — в списке «Ждут вас»");
   });

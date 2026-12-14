@@ -27,7 +27,7 @@ describe("post card words", () => {
     expect(postNetworksText(["instagram", "facebook"])).toBe("Instagram + Facebook");
   });
   it("header sheet words", () => {
-    expect(t("decisions.quick.t", { n: 13 })).toBe("Ждут вас: 13");
+    // round 7: the sheet's line under «Ждут вас» is the breakdown («13 — 3 поста, …»), not «Ждут вас: 13» again (decisions.quick.t is gone)
     expect(t("decisions.quick.resheniyaZhdutVas", { n: 13 })).toBe("Ждут вас: 13");
     expect(t("decisions.quick.otkrytResheniya")).toBe("Открыть всё, что ждёт вас");
     expect(t("decisions.quick.tagPost")).toBe("Пост");

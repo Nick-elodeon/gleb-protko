@@ -108,8 +108,12 @@ describe("«Проверьте перед одобрением» without interna
 describe("one idea «⋯» for the plan window and the calendar", () => {
   it("same items in the same order, «Убрать из плана» last; menus open upwards and focus a neutral item", async () => {
     const { ideaMenuKeys, ideaMenuLabel } = await import("@/lib/content/idea-menu");
-    expect(ideaMenuKeys({ analysed: true, threads: true, used: false, business: true })).toEqual(["analyse", "threads", "replace", "lab", "drop"]);
+    // round 4: the full list in both places; «Открыть в плане» only outside the plan; Threads lives inside «Сделать как…»
+    const full = { analysed: true, threads: true, used: false, business: true, canMove: true, canRepeat: true };
+    expect(ideaMenuKeys({ ...full, where: "plan" })).toEqual(["move", "repeat", "make", "analyse", "replace", "lab", "drop"]);
+    expect(ideaMenuKeys({ ...full, where: "calendar" })).toEqual(["move", "repeat", "make", "analyse", "replace", "lab", "openPlan", "drop"]);
     expect(ideaMenuKeys({ analysed: false, threads: false, used: true, business: true })).toEqual(["analyse", "lab"]);
+    expect(ideaMenuKeys({ analysed: false, threads: true, used: true, business: true })).toEqual(["analyse", "threads", "lab"]);
     expect(ideaMenuLabel("drop", { analysed: false })).toBe("Убрать из плана");
     expect(ideaMenuLabel("analyse", { analysed: true })).toBe("Разобрать заново");
     const { readFileSync } = await import("node:fs");

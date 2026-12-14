@@ -95,11 +95,16 @@ export function IdeaScoreStrip({ ie }: { ie: IdeaEngineMeta }) {
   );
 }
 
-/** Three tiny bars without text (the day grid card); the full numbers are in the idea dialog. */
-export function IdeaScoreMini({ ie }: { ie: IdeaEngineMeta }) {
+/**
+ * Three tiny bars (the day grid card); the full numbers are in the idea dialog. Round 4: `labeled` writes the short name and the number
+ * over each bar («Тренд 62 · Охват 40 · Продажи 71») — where there is room (the side panel, the list), bars never stand unexplained.
+ */
+export function IdeaScoreMini({ ie, labeled = false }: { ie: IdeaEngineMeta; labeled?: boolean }) {
   return (
-    <span role="group" aria-label={`${IE_TEXT.groupLabel}: ${KEYS.map((k) => `${SCORE_SHORT[k]} ${ie.scores[k]}`).join(", ")}`} className="mt-1 grid grid-cols-3 gap-1">
-      {KEYS.map((k) => <Track key={k} value={ie.scores[k]} capped={ie.scoreBasis[k].capped} scoreKey={k} label={meterText(ie, k)} slim />)}
+    <span role="group" aria-label={`${IE_TEXT.groupLabel}: ${KEYS.map((k) => `${SCORE_SHORT[k]} ${ie.scores[k]}`).join(", ")}`} className="mt-1 grid grid-cols-3 gap-1" data-labeled={labeled ? "" : undefined}>
+      {KEYS.map((k) => labeled
+        ? <span key={k} className="block min-w-0"><span className="flex items-baseline justify-between gap-1 text-micro text-muted" aria-hidden><span className="truncate">{SCORE_SHORT[k]}</span><span className="num">{ie.scores[k]}</span></span><Track value={ie.scores[k]} capped={ie.scoreBasis[k].capped} scoreKey={k} label={meterText(ie, k)} slim /></span>
+        : <Track key={k} value={ie.scores[k]} capped={ie.scoreBasis[k].capped} scoreKey={k} label={meterText(ie, k)} slim />)}
     </span>
   );
 }

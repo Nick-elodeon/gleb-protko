@@ -7,11 +7,9 @@ import { canMakeAs, MAKE_AS, type MakeAs } from '@/lib/content/cal/links';
 import type { CalKey } from '@/lib/content/cal/text';
 import type { CalendarEntry } from '@/lib/content/cal/types';
 import type { ViewCtx } from './view-context';
-import { Dialog } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm';
 import { t as tl } from '@/i18n';
-import { WhenPicker, initialPlan, planCheck, planSpec, UNTIL_DEFAULT_DAYS, type WhenPlan } from '@/components/content/series/when-picker';
-import { expandSeries, isoWeekday } from '@/lib/content/series/rule';
+import { RepeatDialog } from './repeat-dialog';
 import { SeriesScopeDialog } from './series-scope';
 import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
 import { ideaMenuKeys, ideaMenuLabel } from '@/lib/content/idea-menu';
@@ -89,17 +87,14 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const post = !!entry.contentId && entry.kind !== 'idea';
   // round 3: an idea has the same «⋯» items as the plan's idea window (idea-menu.ts); «Убрать из плана» instead of «Удалить»
   const idea = entry.kind === 'idea' && !!entry.ideaId && !!ctx.canWrite?.(entry);
-  const ideaKeys = idea ? ideaMenuKeys({ analysed: !!entry.ie, threads: !!entry.ie?.channels.some((c) => c.network === 'threads'), used: entry.status !== 'idea', business: true }) : [];
+  // round 4: the whole list of an idea comes from idea-menu.ts, the SAME as the plan's idea window (only «Открыть в плане» is extra here)
+  const ideaKeys = idea ? ideaMenuKeys({ analysed: !!entry.ie, threads: !!entry.ie?.channels.some((c) => c.network === 'threads'), used: entry.status !== 'idea', business: true, where: 'calendar', canMove: move, canRepeat: !!target }) : [];
   const [labBusy, setLabBusy] = useState(false);
   // stage 2: a post of a series asks «Только эту · Эту и следующие · Всю серию» for «Перенести» and «Удалить»
   const [scope, setScope] = useState<'move' | 'delete' | null>(null);
   const inSeries = !!entry.series && !!entry.contentId;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const start = rigaParts(entry.at);
-  // «Повторить на другие дни…»: the same picker as «Когда выйдет» — every week on this entry's weekday at its time, from the next week, four weeks
-  const [plan, setPlan] = useState<WhenPlan>(() => ({ ...initialPlan(null), mode: 'repeat', freq: 'weekly', byWeekday: [isoWeekday(start.day)], time: start.time, start: plusDays(start.day, 7), until: plusDays(start.day, 7 + UNTIL_DEFAULT_DAYS), dates: [plusDays(start.day, 7)] }));
-  const check = planCheck(plan);
   const send = async (body: Record<string, unknown>) => {
     setBusy(true); setNote(null);
     try {
@@ -160,44 +155,41 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     <button type="button" ref={button} className={className} tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={open} aria-label={t('cal.act.menu.aria', { title: entry.title })} title={t('cal.act.menu')}
       onClick={() => { if (open) close(false); else setOpen(true); }} onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}><Ellipsis aria-hidden="true" size={18}/></button>
     {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden' }}>
-      {showOpen ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)}>{t('cal.act.open')}</Link> : null}
-      {post ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-edit">{tl("series.edit")}</Link> : null}
-      {inSeries && target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-series-move" onClick={() => { close(false); setScope('move'); }}>{t('cal.act.move')}</button>
-        : move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-move" onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
-      {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{tl("series.copy.menu")}</button> : null}
-      {now ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-now" onClick={() => { close(false); setNote(null); setNowOpen(true); }}>{tl("content.editor.opublikovatSeychas")}</button> : null}
-      {planHref ? <Link role="menuitem" href={planHref} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-open-plan">{t('cal.act.openPlan')}</Link> : null}
-      {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
-        <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
-        {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
-      </div> : null}
-      {ideaKeys.filter((key) => key !== 'drop').map((key) => key === 'analyse'
-        ? <IdeaAnalyseButton key={key} ideaId={entry.ideaId!} again={!!entry.ie} onDone={ctx.reload} menuItem/>
-        : key === 'lab'
-          ? <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} disabled={labBusy} data-testid="cal-idea-lab" onClick={async () => {
+      {idea ? ideaKeys.filter((key) => key !== 'drop').map((key) => {
+        const label = ideaMenuLabel(key, { analysed: !!entry.ie });
+        switch (key) {
+          case 'move': return <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-move" onClick={() => { close(false); onMove?.(entry, button.current); }}>{label}</button>;
+          case 'repeat': return <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{label}</button>;
+          case 'make': return !make ? null : <div key={key} role="group" aria-label={label}>
+            <p className="cal-menu-label" aria-hidden="true">{label}</p>
+            {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
+          </div>;
+          case 'analyse': return <IdeaAnalyseButton key={key} ideaId={entry.ideaId!} again={!!entry.ie} onDone={ctx.reload} menuItem/>;
+          case 'lab': return <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} disabled={labBusy} data-testid="cal-idea-lab" onClick={async () => {
               setLabBusy(true);
               try { await fetch('/api/content/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'lab', id: entry.ideaId }) }); close(false); ctx.reload(); } finally { setLabBusy(false); }
-            }}>{ideaMenuLabel(key, { analysed: !!entry.ie })}</button>
-          : <Link key={key} role="menuitem" href={`/content/plan?idea=${entry.ideaId}&more=${key}`} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid={`cal-idea-${key}`}>{ideaMenuLabel(key, { analysed: !!entry.ie })}</Link>)}
+            }}>{label}</button>;
+          case 'openPlan': return planHref ? <Link key={key} role="menuitem" href={planHref} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-open-plan">{label}</Link> : null;
+          default: return <Link key={key} role="menuitem" href={`/content/plan?idea=${entry.ideaId}&more=${key}`} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid={`cal-idea-${key}`}>{label}</Link>;
+        }
+      }) : <>
+        {showOpen ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)}>{t('cal.act.open')}</Link> : null}
+        {post ? <Link role="menuitem" href={ctx.hrefFor(entry)} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-edit">{tl("series.edit")}</Link> : null}
+        {inSeries && target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-series-move" onClick={() => { close(false); setScope('move'); }}>{t('cal.act.move')}</button>
+          : move ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-move" onClick={() => { close(false); onMove?.(entry, button.current); }}>{t('cal.act.move')}</button> : null}
+        {target ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{tl("series.copy.menu")}</button> : null}
+        {now ? <button type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-now" onClick={() => { close(false); setNote(null); setNowOpen(true); }}>{tl("content.editor.opublikovatSeychas")}</button> : null}
+        {planHref ? <Link role="menuitem" href={planHref} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-open-plan">{t('cal.act.openPlan')}</Link> : null}
+        {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
+          <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
+          {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
+        </div> : null}
+      </>}
       {extra ? <div className="cal-menu-extra">{extra}</div> : null}
       {/* «Удалить» last, apart from the rest; red only when pointed at */}
-      {target ? <><hr className="cal-menu-sep" aria-hidden="true"/><button type="button" role="menuitem" className="cal-menu-item" data-danger="" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{idea ? ideaMenuLabel('drop', { analysed: false }) : t('cal.act.delete')}</button></> : null}
+      {target && (!idea || ideaKeys.includes('drop')) ? <><hr className="cal-menu-sep" aria-hidden="true"/><button type="button" role="menuitem" className="cal-menu-item" data-danger="" tabIndex={-1} data-testid="cal-delete" onClick={() => { close(false); setNote(null); if (inSeries) setScope('delete'); else setDelOpen(true); }}>{idea ? ideaMenuLabel('drop', { analysed: false }) : t('cal.act.delete')}</button></> : null}
     </div>, document.body) : null}
-    {copyOpen ? <Dialog open onClose={() => !busy && setCopyOpen(false)} persistent={busy} size="md" title={tl("series.copy.title", { title: entry.title })} description={tl("series.copy.hint")}
-      footer={<>
-        <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setCopyOpen(false)}>{t('cal.copy.cancel')}</button>
-        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !check.n || !!check.problem} data-testid="cal-copy-go"
-          onClick={async () => {
-            const spec = planSpec(plan);
-            const first = spec ? expandSeries(spec)[0] : null;
-            if (!spec || !first) return;
-            const j = await send({ action: 'copy', dates: [first.date], time: first.time, spec });
-            if (j) { setCopyOpen(false); setNote(null); }
-          }}>{tl("series.copy.go", { n: check.n })}</button>
-      </>}>
-      <WhenPicker plan={plan} setPlan={setPlan} modes={['dates', 'repeat']} disabled={busy}/>
-      {note ? <p className="mt-2 text-sm text-bad-text" role="alert">{note}</p> : null}
-    </Dialog> : null}
+    {copyOpen && target ? <RepeatDialog target={target} title={entry.title} start={rigaParts(entry.at)} onClose={() => setCopyOpen(false)} onDone={() => { setCopyOpen(false); ctx.reload(); }}/> : null}
     {scope && entry.contentId ? <SeriesScopeDialog ctx={ctx} entry={entry} postId={entry.contentId} action={scope} onClose={() => setScope(null)}
       onMoveOne={onMove && ctx.canDrag(entry) ? () => { setScope(null); onMove(entry, button.current); } : null}/> : null}
     <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} busy={busy} title={tl("content.editor.opublikovatSeychas2")}

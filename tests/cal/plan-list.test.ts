@@ -26,7 +26,9 @@ describe('plan list', () => {
   });
   it('filters by stage and by used, and searches every word', () => {
     const base = listable(rows);
-    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, stage: 'most' }, names).map((r) => r.id)).toEqual(['a']);
+    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, stage: 'ready' }, names).map((r) => r.id)).toEqual(['a']);
+    // round 4: «Для кого» in three plain groups — «не знает о проблеме» and «знает проблему» are «новые»
+    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, stage: 'new' }, names).map((r) => r.id)).toEqual(['b']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, used: 'done' }, names).map((r) => r.id)).toEqual(['b']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, used: 'open' }, names).map((r) => r.id)).toEqual(['a', 'c', 'e']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, q: 'polar rules' }, names).map((r) => r.id)).toEqual(['a']);
@@ -44,10 +46,12 @@ describe('plan list', () => {
 
 describe('plan list in the URL', () => {
   it('round-trips and keeps every other parameter', () => {
-    const p = { q: 'sauna', sort: 'stage' as const, stage: 'most', used: 'open' as const };
+    const p = { q: 'sauna', sort: 'stage' as const, stage: 'ready', used: 'open' as const };
     const qs = writePlanList('view=calendar&x=1', true, p);
-    expect(qs).toBe('view=calendar&x=1&pl=list&pq=sauna&ps=stage&pst=most&pu=open');
+    expect(qs).toBe('view=calendar&x=1&pl=list&pq=sauna&ps=stage&pst=ready&pu=open');
     expect(readPlanList(new URLSearchParams(qs))).toEqual({ on: true, params: p });
+    // an old link with a funnel stage opens its plain group
+    expect(readPlanList(new URLSearchParams('pl=list&pst=most')).params.stage).toBe('ready');
   });
   it('drops defaults, and a reset leaves a clean address', () => {
     expect(writePlanList('pl=list&pq=a&pu=done', true, DEFAULT_PLAN_LIST)).toBe('pl=list');

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { realiseHref } from "@/lib/content/d/realise-pure";
 import clsx from "clsx";
@@ -11,11 +11,10 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
 import { useLocale } from "@/i18n/provider";
 import { t } from "@/i18n";
-import { enumLabel } from "@/lib/content/ie/labels";
-import { awarenessLevels } from "@/lib/content/ie/taxonomy";
+import { audienceLabel } from "@/components/content/audience";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
-import { applyPlanList, ideasAsText, isFiltered, listable, stageOf, summarize, DEFAULT_PLAN_LIST, type PlanListParams, type PlanSort, type PlanUsed } from "@/lib/content/plan-list";
+import { applyPlanList, audienceOf, AUDIENCES, ideasAsText, isFiltered, listable, pillarName, stageOf, summarize, DEFAULT_PLAN_LIST, type PlanListParams, type PlanSort, type PlanUsed } from "@/lib/content/plan-list";
 
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const TONE: Record<string, StatusTone> = { new: "waiting", planned: "progress", in_work: "progress", done: "done", dropped: "muted" };
@@ -33,7 +32,17 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
   const shown = useMemo(() => applyPlanList(base, params, { brand: brandName }), [base, params]);
   const sum = summarize(shown);
   const usedTotal = base.filter((i) => i.used).length;
-  const stageOptions = [{ value: "all", label: t("content.planList.allStages") }, ...awarenessLevels.map((s) => ({ value: s, label: enumLabel("awareness", s) }))];
+  // round 4: «Для кого» in plain words (новые · сравнивают · готовы купить), not the funnel terms
+  const stageOptions = [{ value: "all", label: t("content.planList.allStages") }, ...AUDIENCES.map((a) => ({ value: a, label: audienceLabel(a) }))];
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const down = (e: PointerEvent) => { if (e.target instanceof Node && !moreRoot.current?.contains(e.target)) setMoreOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setMoreOpen(false); moreRoot.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", down); document.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key, true); };
+  }, [moreOpen]);
   const fmtDate = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
   const dateLabel = (d: string) => fmtDate.format(new Date(`${d}T12:00:00`));
   const set = (p: Partial<PlanListParams>) => onParams({ ...params, ...p });
@@ -106,7 +115,15 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
           </select></label>
         <div className="ml-auto flex flex-wrap gap-2">
           <button type="button" className="btn-ghost px-3" disabled={!shown.length} onClick={() => void copy()}>{t("content.planList.copy")}</button>
-          <button type="button" className="btn-ghost px-3" disabled={!shown.length} onClick={download}>{t("content.planList.download")}</button>
+          {/* round 4: the rare «Скачать .txt» lives in «⋯» */}
+          <div className="relative" ref={moreRoot}>
+            <button type="button" className="btn-ghost min-w-[44px] px-3" aria-haspopup="menu" aria-expanded={moreOpen} aria-label={t("content.planList.more")} title={t("content.planList.more")} disabled={!shown.length} onClick={() => setMoreOpen((v) => !v)} data-testid="plan-list-more">⋯</button>
+            {moreOpen && (
+              <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-30 w-max min-w-[200px] rounded-2xl border border-line bg-white p-2 shadow-pop">
+                <button type="button" role="menuitem" autoFocus className="flex min-h-[44px] w-full items-center whitespace-nowrap rounded-xl px-3 text-left text-sm hover:bg-stone-2" onClick={() => { setMoreOpen(false); download(); }} data-testid="plan-list-download">{t("content.planList.download")}</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -144,13 +161,13 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                     {it.business && <span className="font-semibold text-ink-2">{brandName(it.business)}</span>}
                     <span>{it.threads ? "Threads" : FORMAT_LABEL[it.format]}</span>
                     {it.time && <span className="num">{it.time}</span>}
-                    {stage && <span className="chip border border-line px-2">{enumLabel("awareness", stage)}</span>}
-                    {it.pillar && <span className="chip border border-line px-2">{it.pillar}</span>}
+                    {audienceOf(stage) && <span className="chip border border-line px-2" data-testid="plan-list-audience">{t("content.audience.line", { who: audienceLabel(audienceOf(stage)!) })}</span>}
+                    {it.pillar && <span className="chip border border-line px-2" data-testid="plan-list-rubric">{pillarName(it.pillar)}</span>}
                     <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>
                   </div>
                   <button type="button" className="block text-left font-semibold leading-snug text-ink hover:underline" onClick={() => onOpen(it)}>{it.title}</button>
                   {it.hook && <p className="text-sm text-muted">{it.hook}</p>}
-                  {it.ie && <IdeaScoreMini ie={it.ie} />}
+                  {it.ie && <IdeaScoreMini ie={it.ie} labeled />}
                   {it.realise?.status === "working" ? (
                     <p className="flex flex-wrap items-center gap-2 text-sm" data-idea-progress>
                       <span role="status" className="flex items-center gap-1.5"><span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />{t("content.realise.status.working")}</span>

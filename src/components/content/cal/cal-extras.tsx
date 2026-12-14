@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import type { CalendarEntry } from '@/lib/content/cal/types';
 import { t } from '@/i18n';
-import { enumLabel } from '@/lib/content/ie/labels';
+import { audienceOf } from '@/lib/content/plan-list';
+import { audienceLabel as audienceWord } from '@/components/content/audience';
 import { IdeaScoreMini } from '@/components/content/ie/idea-score-bars';
 import type { ViewCtx } from './view-context';
 
@@ -26,6 +27,7 @@ export function EntryExtras({ entry }: { entry: CalendarEntry }) {
   if (!flag && !entry.ie) return null;
   return <div className="cal-extra" data-testid="calendar-entry-extras">
     {flag ? <p className="cal-extra-flag" role="status">{flag}</p> : null}
-    {entry.ie ? <><IdeaScoreMini ie={entry.ie}/>{entry.ie.analysis.awareness ? <p className="cal-awareness">{t("content.cal.awareness", { who: enumLabel('awareness', entry.ie.analysis.awareness) })}</p> : null}</> : null}
+    {/* round 4: the bars carry their names and numbers; «Для кого: новые / сравнивают / готовы купить» instead of the funnel term */}
+    {entry.ie ? <><IdeaScoreMini ie={entry.ie} labeled/>{audienceOf(entry.ie.analysis.awareness) ? <p className="cal-awareness">{t("content.audience.line", { who: audienceWord(audienceOf(entry.ie.analysis.awareness)!) })}</p> : null}</> : null}
   </div>;
 }

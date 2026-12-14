@@ -31,6 +31,8 @@ function useModal(open: boolean, onClose: () => void, panel: React.RefObject<HTM
       // Только верхнее окно реагирует на клавиши (вложенные диалоги).
       const layers = document.querySelectorAll("[data-modal-layer]");
       if (layers[layers.length - 1] !== el.closest("[data-modal-layer]")) return;
+      // round 4: an open «⋯» menu (inside the window or floating over it) takes Escape first — it closes itself, the window stays
+      if (e.key === "Escape" && document.querySelector('[role="menu"]')) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeRef.current(); return; }
       if (e.key !== "Tab") return;
       const items = focusables(el);
@@ -64,6 +66,8 @@ export type DialogProps = {
   persistent?: boolean;
   align?: "center" | "top";
   initialFocus?: React.RefObject<HTMLElement | null>;
+  /** Round 4: the focus lands on the title (the screen reader reads what opened), not in the first field. */
+  focusTitle?: boolean;
   className?: string;
 };
 
@@ -82,11 +86,12 @@ function Layer({ children, onBackdrop, align = "center" }: { children: ReactNode
 }
 
 /** Диалог: role=dialog, aria-modal, фокус-ловушка, Esc, возврат фокуса на кнопку-открывалку. */
-export function Dialog({ open, onClose, title, description, children, footer, size = "md", hideTitle, persistent, align = "center", initialFocus, className }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, size = "md", hideTitle, persistent, align = "center", initialFocus, focusTitle, className }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const descId = useId();
-  useModal(open, onClose, panel, initialFocus);
+  useModal(open, onClose, panel, focusTitle ? heading : initialFocus);
   if (!open) return null;
   return (
     <Layer onBackdrop={persistent ? () => {} : onClose} align={align}>
@@ -94,7 +99,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         className={clsx("flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop outline-none", SIZE[size], className)}>
         <div className={clsx("flex items-start gap-3", hideTitle ? "sr-only" : "px-5 pb-2 pt-5")}>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-h font-semibold text-ink">{title}</h2>
+            <h2 id={titleId} ref={heading} tabIndex={focusTitle ? -1 : undefined} className="text-h font-semibold text-ink outline-none">{title}</h2>
             {description && <p id={descId} className="sub mt-1">{description}</p>}
           </div>
           {!hideTitle && <button type="button" data-dialog-close onClick={onClose} className="btn-quiet -mr-2 -mt-1" aria-label="Закрыть"><Icon name="x" className="h-4 w-4" /></button>}

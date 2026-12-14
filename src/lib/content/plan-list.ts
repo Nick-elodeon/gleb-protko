@@ -19,7 +19,7 @@ export function readPlanList(sp: URLSearchParams): { on: boolean; params: PlanLi
     params: {
       q: (sp.get("pq") ?? "").slice(0, 120),
       sort: isSort(sp.get("ps")) ? (sp.get("ps") as PlanSort) : "date",
-      stage: stage && (awarenessLevels as readonly string[]).includes(stage) ? stage : "all",
+      stage: stage && (AUDIENCES as readonly string[]).includes(stage) ? stage : audienceOf(stage) ?? "all",
       used: isUsed(sp.get("pu")) ? (sp.get("pu") as PlanUsed) : "all",
     },
   };
@@ -41,6 +41,22 @@ export function writePlanList(current: URLSearchParams | string, on: boolean, p:
 
 export const isFiltered = (p: PlanListParams) => !!p.q.trim() || p.stage !== "all" || p.used !== "all";
 export const stageOf = (i: IdeaView): string => i.ie?.analysis?.awareness ?? "";
+
+/**
+ * Round 4: «Для кого» in plain words instead of the funnel terms («не знает о проблеме…»): three groups a business owner uses —
+ * new people (unaware / problem), those who compare (solution / product), those ready to buy (most).
+ */
+export const AUDIENCES = ["new", "compare", "ready"] as const;
+export type Audience = (typeof AUDIENCES)[number];
+export function audienceOf(awareness: string | null | undefined): Audience | null {
+  if (awareness === "unaware" || awareness === "problem") return "new";
+  if (awareness === "solution" || awareness === "product") return "compare";
+  if (awareness === "most") return "ready";
+  return null;
+}
+/** Rubric slugs (community, results…) → the plain rubric name; a name typed by the person stays as it is. */
+export const PILLAR_PLAIN: Record<string, string> = { community: "Сообщество", results: "Результаты", experience: "Опыт клиентов", education: "Польза", offer: "Предложение", home_tubs: "Домашние купели" };
+export const pillarName = (p: string | null | undefined): string => (p ? PILLAR_PLAIN[p] ?? p : "");
 const stageRank = (s: string) => { const n = (awarenessLevels as readonly string[]).indexOf(s); return n < 0 ? 99 : n; };
 
 /**
@@ -53,10 +69,10 @@ type Names = { brand: (b: string | null) => string };
 export function applyPlanList(ideas: readonly IdeaView[], p: PlanListParams, names: Names): IdeaView[] {
   const words = p.q.toLowerCase().split(/\s+/u).filter(Boolean);
   const rows = ideas.filter((i) => {
-    if (p.stage !== "all" && stageOf(i) !== p.stage) return false;
+    if (p.stage !== "all" && audienceOf(stageOf(i)) !== p.stage) return false;
     if (p.used !== "all" && (p.used === "done") !== !!i.used) return false;
     if (!words.length) return true;
-    const text = [i.title, i.hook, i.pillar, i.rubric, names.brand(i.business)].filter(Boolean).join(" \n ").toLowerCase();
+    const text = [i.title, i.hook, i.pillar, pillarName(i.pillar), i.rubric, names.brand(i.business)].filter(Boolean).join(" \n ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
   const stamp = (i: IdeaView) => (i.date ? `${i.date} ${i.time ?? "00:00"}` : null);

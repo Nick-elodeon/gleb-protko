@@ -32,7 +32,8 @@ import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
-import { ideaMenuKeys, ideaMenuLabel } from "@/lib/content/idea-menu";
+import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
+import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
 
 /** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
 const ideaWeekOf = (list: readonly IdeaView[], id: string | null): string | null => { const d = id ? list.find((x) => x.id === id)?.date : null; return d ? mondayOf(d) : null; };
@@ -397,7 +398,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       )}
 
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
-      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
+      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onReload={() => void reload()} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
       <DragGhost drag={dnd.drag} allowed={dnd.allowed} where={dnd.drag?.target ? (dnd.allowed ? (dnd.drag.target.day ? labelYmd(dnd.drag.target.day) : t("content.planBoard.ideiBezDaty")) : t("content.planCal.notHere")) : undefined} />
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
@@ -449,7 +450,7 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
   );
 }
 
-function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
+function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onReload: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
   // A Threads post is edited in the Threads week: here it is read-only.
@@ -457,11 +458,13 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
   // «⋯» opens one of these below the idea (they need a field: the language of the Threads post, the new idea's request)
   // the calendar's «⋯» lands here with `more=threads|replace` (the same items, done in this window)
-  const [more, setMore] = useState<"threads" | "replace" | null>(() => { try { const m = new URLSearchParams(window.location.search).get("more"); return m === "threads" || m === "replace" ? m : null; } catch { return null; } });
+  const [more, setMore] = useState<"threads" | "replace" | null>(() => { try { const q = new URLSearchParams(window.location.search); const m = q.get("more") ?? (q.get("make") === "threads" ? "threads" : null); return m === "threads" || m === "replace" ? m : null; } catch { return null; } });
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const dateInput = useRef<HTMLInputElement>(null);
   // «Сделать пост Threads» is offered only for an idea that is meant for Threads too (its channels), never for every idea
   const threadsOn = !!it.ie?.channels.some((c) => c.network === "threads");
   return (
-    <Dialog open onClose={onClose} title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
+    <Dialog open onClose={onClose} focusTitle title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
         <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>
         {dirty && <button className="btn-primary min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
@@ -474,27 +477,35 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
             {!it.business && <option value="">{t("content.planBoard.vyberiteBiznes")}</option>}
             {businesses.map((b) => <option key={b} value={b}>{BIZ_NAME[b]}</option>)}
           </select></label>}
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input ref={dateInput} type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
         {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
         {it.threads && <ThreadsBlock th={it.threads} />}
         {!it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
         {canWrite && !it.threads && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            {/* round 3: the same «⋯» as the calendar's side panel (idea-menu.ts): «Разобрать заново» here too, «Убрать из плана» last */}
+            {/* round 4: the SAME list as the calendar's «⋯» (idea-menu.ts): Перенести · Повторить · Сделать как… · Разобрать заново · Заменить ·
+                Проверить идею · ── · Убрать из плана («Открыть в плане» only outside the plan) */}
             <IdeaMore label={t("content.planBoard.ideaMore")} items={[
-              ...ideaMenuKeys({ analysed: !!it.ie, threads: threadsOn, used, business: !!it.business }).map((key): IdeaMoreItem => {
+              ...ideaMenuKeys({ analysed: !!it.ie, threads: threadsOn, used, business: !!it.business, where: "plan", canMove: it.status !== "dropped", canRepeat: !!it.date && it.status !== "dropped" }).flatMap((key): IdeaMoreItem[] => {
                 const label = ideaMenuLabel(key, { analysed: !!it.ie, inLab: !!it.labItemId });
                 switch (key) {
-                  case "analyse": return { key, label, onClick: onAnalyse, disabled: !!busy || dirty || !!it.ieQueued };
-                  case "threads": return { key, label, onClick: () => setMore("threads") };
-                  case "replace": return { key, label, onClick: () => setMore("replace") };
-                  case "lab": return { key, label, onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy };
-                  case "drop": return { key, label, onClick: () => void onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana")), danger: true };
+                  case "move": return [{ key, label, onClick: () => { dateInput.current?.focus(); try { dateInput.current?.showPicker?.(); } catch { /* not every browser */ } } }];
+                  case "repeat": return [{ key, label, onClick: () => setRepeatOpen(true), disabled: dirty }];
+                  case "make": return IDEA_MAKE_FORMATS.map((f, n) => f === "threads"
+                    ? { key: `make-${f}`, label: ideaMakeLabel(f), onClick: () => setMore("threads"), group: n === 0 ? label : undefined }
+                    : { key: `make-${f}`, label: ideaMakeLabel(f), href: realiseHref(it.id, f), group: n === 0 ? label : undefined });
+                  case "analyse": return [{ key, label, onClick: onAnalyse, disabled: !!busy || dirty || !!it.ieQueued }];
+                  case "threads": return [{ key, label, onClick: () => setMore("threads") }];
+                  case "replace": return [{ key, label, onClick: () => setMore("replace") }];
+                  case "lab": return [{ key, label, onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy }];
+                  case "openPlan": return [];
+                  case "drop": return it.status === "dropped" ? [] : [{ key, label, onClick: () => void onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana")), danger: true }];
                 }
-              }).filter((x) => !(x.key === "drop" && it.status === "dropped")),
+              }),
               ...(it.status === "dropped" ? [{ key: "restore", label: t("content.planBoard.vernut"), onClick: () => void onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas")) }] : []),
             ]} />
+            {repeatOpen && it.date && <RepeatDialog target={{ ideaId: it.id }} title={it.title} start={{ day: it.date, time: it.time ?? "09:00" }} onClose={() => setRepeatOpen(false)} onDone={() => { setRepeatOpen(false); onReload(); }} />}
           </div>
         )}
         {canWrite && !it.threads && it.business && more === "threads" && <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />}
@@ -605,7 +616,7 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
   );
 }
 
-type IdeaMoreItem = { key: string; label: string; onClick: () => void; disabled?: boolean; danger?: boolean };
+type IdeaMoreItem = { key: string; label: string; onClick?: () => void; href?: string; disabled?: boolean; danger?: boolean; /** A label shown above this item (the «Сделать как…» group). */ group?: string };
 /** «⋯» of the idea window: the actions that are not «Сделать пост»; closes on Escape, an outside click or a pick. */
 function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
   const [open, setOpen] = useState(false);
@@ -628,15 +639,20 @@ function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
   }, [open]);
   if (!items.length) return null;
   const safe = items.filter((x) => !x.danger), danger = items.filter((x) => x.danger);
+  const cls = (it: IdeaMoreItem) => clsx("flex min-h-[44px] w-full items-center whitespace-nowrap rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-ink hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" : "hover:bg-stone-2");
   const item = (it: IdeaMoreItem) => (
-    <button key={it.key} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }} data-testid={`idea-more-${it.key}`} data-danger={it.danger ? "" : undefined}
-      className={clsx("flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-ink hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" : "hover:bg-stone-2")}>{it.label}</button>
+    <div key={it.key} className="contents">
+      {it.group && <p className="px-3 pb-1 pt-2 text-micro font-semibold uppercase tracking-wide text-muted" aria-hidden>{it.group}</p>}
+      {it.href
+        ? <Link role="menuitem" href={it.href} prefetch={false} onClick={() => setOpen(false)} data-testid={`idea-more-${it.key}`} className={cls(it)}>{it.label}</Link>
+        : <button type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick?.(); }} data-testid={`idea-more-${it.key}`} data-danger={it.danger ? "" : undefined} className={cls(it)}>{it.label}</button>}
+    </div>
   );
   return (
     <div className="relative" ref={root}>
       <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={label} title={label} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="idea-more">⋯</button>
       {open && (
-        <div ref={menu} className={clsx("absolute left-0 z-30 min-w-[220px] rounded-2xl border border-line bg-white p-2 shadow-pop", up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]")} role="menu" data-up={up ? "" : undefined}>
+        <div ref={menu} className={clsx("absolute left-0 z-30 max-h-[70vh] w-max min-w-[240px] overflow-y-auto rounded-2xl border border-line bg-white p-2 shadow-pop", up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]")} role="menu" data-up={up ? "" : undefined}>
           {safe.map(item)}
           {danger.length > 0 && safe.length > 0 && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}
           {danger.map(item)}

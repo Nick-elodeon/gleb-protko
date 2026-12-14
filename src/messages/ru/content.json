@@ -1926,5 +1926,7 @@
   "content.wp4.threads.summaryProblems": "замечаний: {n}",
   "content.planBoard.rejectedNewer": "На эту неделю уже есть новый план.",
   "content.planBoard.undatedEmptyPlanned": "Сюда можно отложить идею на потом: перетащите её из недели или нажмите «Добавить идею».",
-  "content.planBoard.undatedEmptyWeek": "Нажмите «Предложить идеи на неделю» или «Добавить идею»."
+  "content.planBoard.undatedEmptyWeek": "Нажмите «Предложить идеи на неделю» или «Добавить идею».",
+  "content.checks.safeZoneAt": "{what} почти у края слайда {n} — сдвиньте ближе к центру.",
+  "content.checks.safeZone": "{what} почти у края слайда — сдвиньте ближе к центру."
 }

@@ -19,7 +19,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen } from "@/components/content/post-when";
 import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, storyMargins, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
-import { elementName } from "@/lib/content/editor/element-name";
+import { issueText } from "@/lib/content/editor/element-name";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel, slideBadgeLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
 import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
@@ -552,7 +552,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                     </div>
                   ) : <p className="text-sm text-muted">{t("content.cw.noClaims")}</p>}
                   {q && [...q.blocks, ...q.warns].some((i) => i.slide === index + 1) && (
-                    <ul className="space-y-1 text-sm">{[...q.blocks.map((i) => ({ ...i, stop: true })), ...q.warns.map((i) => ({ ...i, stop: false }))].filter((i) => i.slide === index + 1).map((i, k) => <li key={k} className={i.stop ? "text-bad-text" : "text-ink-2"}>{i.stop ? <b>{t("content.cw.stop")} </b> : "• "}{i.label}{elementName(i.detail, i.slide) ? ` — ${elementName(i.detail, i.slide)}` : ""}</li>)}</ul>
+                    <ul className="space-y-1 text-sm">{[...q.blocks.map((i) => ({ ...i, stop: true })), ...q.warns.map((i) => ({ ...i, stop: false }))].filter((i) => i.slide === index + 1).map((i, k) => <li key={k} className={i.stop ? "text-bad-text" : "text-ink-2"}>{i.stop ? <b>{t("content.cw.stop")} </b> : "• "}{issueText(i)}</li>)}</ul>
                   )}
                 </section>
               ) : (
@@ -562,8 +562,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                   {q && (q.blocks.length > 0 || q.warns.length > 0) && (
                     <div><h3 className="text-sm font-bold">{t("content.cw.checks")}</h3>
                       <ul className="mt-1 space-y-1 text-sm" data-testid="checks">
-                        {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>{t("content.cw.stop")}</b> {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}{elementName(i.detail, i.slide) ? ` — ${elementName(i.detail, i.slide)}` : ""}</li>)}
-                        {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}</li>)}
+                        {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>{t("content.cw.stop")}</b> {issueText(i, { withSlide: true })}</li>)}
+                        {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {issueText(i, { withSlide: true })}</li>)}
                       </ul>
                     </div>
                   )}

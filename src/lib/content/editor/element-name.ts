@@ -22,3 +22,18 @@ export function elementName(value: string | null | undefined, slide?: number | n
   const hit = RULES.find(([re]) => re.test(v));
   return hit ? t(hit[1]) : slide ? t("content.el.onSlide", { n: slide }) : t("content.el.any");
 }
+
+/**
+ * Round 6: a check line a person can act on. «Текст у самого края — бегущая строка» said what, not where or what to do; now:
+ * «Бегущая строка почти у края слайда 2 — сдвиньте ближе к центру». Other checks: «{label} — {element}» as before (slide named once).
+ */
+export function issueText(i: { code: string; label: string; detail?: string | null; slide?: number | null }, opts: { withSlide?: boolean } = {}): string {
+  const el = elementName(i.detail, i.slide);
+  if (i.code === "SAFE_ZONE") {
+    const who = el && el !== t("content.el.onSlide", { n: i.slide ?? 0 }) ? el : t("content.el.text");
+    const what = who.charAt(0).toUpperCase() + who.slice(1);
+    return i.slide ? t("content.checks.safeZoneAt", { what, n: i.slide }) : t("content.checks.safeZone", { what });
+  }
+  const slide = opts.withSlide && i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : "";
+  return `${i.label}${slide}${el ? ` — ${el}` : ""}`;
+}

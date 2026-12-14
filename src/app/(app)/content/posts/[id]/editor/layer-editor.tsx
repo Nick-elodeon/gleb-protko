@@ -11,7 +11,7 @@ import {
   historyOf, live, commit, edit, undo, redo, canUndo, canRedo, SAFE_MARGIN, type Guide, type Stack, type Align,
 } from "@/lib/content/editor/layout-ops";
 import { LINT_TEXT } from "@/lib/content/editor/lint-labels";
-import { elementName } from "@/lib/content/editor/element-name";
+import { issueText } from "@/lib/content/editor/element-name";
 import type { EditorView } from "@/lib/content/editor/view";
 
 type View = Omit<EditorView, "versions"> & { versions: (Omit<EditorView["versions"][number], "createdAt"> & { createdAt: string })[]; regen: { can: boolean; reason?: string; perPostLeft: number | null; todayLeft: number } | null; ratings: { slide: number; sentiment: string }[] };
@@ -283,7 +283,7 @@ export function LayerEditor({ postId }: { postId: string }) {
             {safe && <span className="self-center text-xs text-muted">Жёлтая рамка — поля 48 px; затемнены края, которые обрежет сетка профиля Instagram.</span>}
           </div>
           {lowContrast !== null && <p className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm">Низкий контраст текста с фоном ({lowContrast.toFixed(1)}:1). Выберите более светлый или тёмный цвет.</p>}
-          {lint.length > 0 && <ul className="space-y-1 text-sm" aria-label="Замечания к слайду">{lint.slice(0, 5).map((i, k) => <li key={k} className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5">{LINT_TEXT[i.rule] ?? i.rule}{i.element ? ` · ${elementName(i.element)}` : ""}</li>)}</ul>}
+          {lint.length > 0 && <ul className="space-y-1 text-sm" aria-label="Замечания к слайду">{lint.slice(0, 5).map((i, k) => <li key={k} className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-1.5">{issueText({ code: i.rule, label: LINT_TEXT[i.rule] ?? i.rule, detail: i.element, slide: null })}</li>)}</ul>}
           {slide?.note && <p className="rounded-lg border border-line bg-bg px-3 py-2 text-sm">{slide.note}</p>}
         </div>
 

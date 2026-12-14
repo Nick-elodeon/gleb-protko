@@ -1926,5 +1926,7 @@
   "content.wp4.threads.summaryProblems": "piezīmes: {n}",
   "content.planBoard.rejectedNewer": "Šai nedēļai jau ir jauns plāns.",
   "content.planBoard.undatedEmptyPlanned": "Šeit var atlikt ideju vēlākam: ievelciet to no nedēļas vai nospiediet «Pievienot ideju».",
-  "content.planBoard.undatedEmptyWeek": "Nospiediet «Ieteikt idejas nedēļai» vai «Pievienot ideju»."
+  "content.planBoard.undatedEmptyWeek": "Nospiediet «Ieteikt idejas nedēļai» vai «Pievienot ideju».",
+  "content.checks.safeZoneAt": "{what} gandrīz pie {n}. slaida malas — pabīdiet tuvāk centram.",
+  "content.checks.safeZone": "{what} gandrīz pie slaida malas — pabīdiet tuvāk centram."
 }

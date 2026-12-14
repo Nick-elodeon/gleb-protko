@@ -551,5 +551,6 @@
   "decisions.waiting.part.tasks": "{n, plural, one{# задача} few{# задачи} many{# задач} other{# задачи}}",
   "decisions.waiting.sub": "Посты ждут одобрения, решения — вашего ответа, задачи — шага от вас.",
   "decisions.waiting.cards": "Одобрить или ответить",
-  "decisions.waiting.restLink": "ещё {n} — в списке «Ждут вас»"
+  "decisions.waiting.restLink": "ещё {n} — в списке «Ждут вас»",
+  "decisions.rank.chip.post": "Пост"
 }

@@ -83,7 +83,7 @@ describe("feed on the screen", () => {
     expect((h.match(/<li class="max-sm:hidden">/g) ?? []).length).toBe(2);
     expect(h).toContain("Ещё 2 ждут");
     expect(h).toContain("Ещё 4 ждут");
-    expect(h).toContain("Ждёт вас · <span class=\"num\">7</span>");
+    expect(h).toContain("Ждут вас · <span class=\"num\">7</span>");
     expect(h).toContain("/api/files/a.jpg");
     expect(h).toContain(">Нет<");
     expect(h).toContain("Опубликовать в Instagram завтра 12:00");
@@ -93,12 +93,12 @@ describe("feed on the screen", () => {
     expect(h).not.toMatch(/Подпись к посту/);
     expect(h).not.toMatch(/Файлы готовы/);
   });
-  it("«Одобрить безопасные (N)» with a «?» that names what is excluded", () => {
+  it("«Одобрить всё без риска (N)» with a «?» that names what is excluded", () => {
     const h = html(props());
-    expect(h).toContain("Одобрить безопасные (2)");
+    expect(h).toContain("Одобрить всё без риска (2)");
     expect(h).toContain("Публикации, ответы клиентам и реклама всегда по одной");
-    expect(html(props({ canBatch: false }))).not.toContain("Одобрить безопасные");
-    expect(html(props({ feed: feedOf([card("1")]) }))).not.toContain("Одобрить безопасные");
+    expect(html(props({ canBatch: false }))).not.toContain("Одобрить всё без риска");
+    expect(html(props({ feed: feedOf([card("1")]) }))).not.toContain("Одобрить всё без риска");
   });
   it("a manual card has «Сделано / Передать исполнителю / Не нужно» instead of Да", () => {
     const m = card("m", { type: "manual", kind: "ads.pause", title: "Сделайте в Ads Manager: «Lunch offer»", manualPrimary: { label: "Открыть Ads Manager", href: "https://adsmanager.facebook.com/" } });
@@ -187,7 +187,7 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
   const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, email: false });
   it("the feed comes right after the line of numbers, ABOVE the setup block (desktop and phone: one DOM order)", () => {
     const h = html(props({ setup: rows }));
-    const iLine = h.indexOf('aria-label="Итоги"'), iFeed = h.indexOf('aria-label="Ждёт вас"'), iSetup = h.indexOf('aria-label="Настройка"');
+    const iLine = h.indexOf('aria-label="Итоги"'), iFeed = h.indexOf('aria-label="Ждут вас"'), iSetup = h.indexOf('aria-label="Настройка"');
     expect(iLine).toBeGreaterThan(-1);
     expect(iFeed).toBeGreaterThan(iLine);
     expect(iSetup).toBeGreaterThan(iFeed);
@@ -207,7 +207,7 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
   it("«ИИ за сутки — ждёт вашего шага» equals «Ждёт вас» (ready cards); not ready ones are named apart", () => {
     const f = feedOf([card("1"), card("2"), card("3")], { blocked: [{ id: "b", title: "x", reason: "нет файлов", href: "/x" }] });
     const h = html(props({ feed: f, aiDay: { made: 0, waiting: 8, cancelled: 0, expired: 0 } }));
-    expect(h).toContain("Ждёт вас · <span class=\"num\">3</span>");
+    expect(h).toContain("Ждут вас · <span class=\"num\">3</span>");
     expect(norm(h)).toMatch(/3 предложения ждут вашего решения \(ещё 1 готовятся\)/);
     expect(h).not.toMatch(/8 предложений ждут вашего решения/);
   });

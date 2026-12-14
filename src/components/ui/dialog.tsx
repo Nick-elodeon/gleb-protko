@@ -99,7 +99,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         className={clsx("flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop outline-none", SIZE[size], className)}>
         <div className={clsx("flex items-start gap-3", hideTitle ? "sr-only" : "px-5 pb-2 pt-5")}>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} ref={heading} tabIndex={focusTitle ? -1 : undefined} className="text-h font-semibold text-ink outline-none">{title}</h2>
+            <h2 id={titleId} ref={heading} tabIndex={focusTitle ? -1 : undefined} className="rounded-md text-h font-semibold text-ink outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{title}</h2>
             {description && <p id={descId} className="sub mt-1">{description}</p>}
           </div>
           {!hideTitle && <button type="button" data-dialog-close onClick={onClose} className="btn-quiet -mr-2 -mt-1" aria-label="Закрыть"><Icon name="x" className="h-4 w-4" /></button>}

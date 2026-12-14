@@ -94,7 +94,7 @@ describe("Навигация", () => {
     expect(BOTTOM_BAR.smm).toEqual(["today", "marketing", "decisions", "tasks"]);
   });
   it("меню: порядок и URL не переименованы", () => {
-    expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.label))).toEqual(["Сегодня", "Решения", "Переписка", "Задачи", "Клиенты", "Заказы", "Записи", "Деньги", "Маркетинг", "Лаборатория", "Автопилот"]);
+    expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.label))).toEqual(["Сегодня", "Ждут вас", "Переписка", "Задачи", "Клиенты", "Заказы", "Записи", "Деньги", "Маркетинг", "Лаборатория", "Автопилот"]);
     expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href))).toEqual(["/", "/decisions", "/inbox", "/tasks", "/crm/contacts", "/orders", "/bookings", "/finance", "/marketing", "/lab", "/autopilot"]);
   });
   it("карточки скрывают нижнюю навигацию, списки и формы — нет", () => {
@@ -169,7 +169,7 @@ describe("DecisionCard", () => {
     for (const s of ["cancelled", "stale"] as const) expect(ids(s)).toEqual([]);
   });
   it("полоса риска и слово риска (цвет не единственный носитель)", () => {
-    for (const [risk, word, bar] of [["good", "Безопасно", "bg-ok"], ["warn", "Внимание", "bg-warn"], ["bad", "Нельзя вернуть", "bg-bad"]] as const) {
+    for (const [risk, word, bar] of [["good", "Без риска", "bg-ok"], ["warn", "Посмотрите внимательно", "bg-warn"], ["bad", "Нельзя вернуть", "bg-bad"]] as const) {
       const out = html(<DecisionCard model={{ ...card, risk }} />);
       expect(out).toContain(word); expect(out).toContain(`w-1 ${bar}`);
     }

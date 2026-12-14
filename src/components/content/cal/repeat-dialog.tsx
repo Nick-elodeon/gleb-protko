@@ -27,15 +27,15 @@ export function RepeatDialog({ target, title, start, onClose, onDone }: {
     try {
       const r = await fetch('/api/content/calendar/copy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...target, action: 'copy', dates: [first.date], time: first.time, spec }) });
       const j = await r.json().catch(() => ({})) as { error?: string };
-      if (!r.ok) { setNote(tl('content.cal.fail', { error: j.error ?? String(r.status) })); return; }
+      if (!r.ok) { setNote(tl("content.cal.fail", { error: j.error ?? String(r.status) })); return; }
       onDone();
     } finally { setBusy(false); }
   };
   return (
-    <Dialog open onClose={() => !busy && onClose()} persistent={busy} size="md" title={tl('series.copy.title', { title })} description={tl('series.copy.hint')}
+    <Dialog open onClose={() => !busy && onClose()} persistent={busy} size="md" title={tl("series.copy.title", { title })} description={tl("series.copy.hint")}
       footer={<>
-        <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={onClose}>{tl('content.cal.copy.cancel')}</button>
-        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !check.n || !!check.problem} data-testid="cal-copy-go" onClick={() => void go()}>{tl('series.copy.go', { n: check.n })}</button>
+        <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={onClose}>{tl("content.cal.copy.cancel")}</button>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !check.n || !!check.problem} data-testid="cal-copy-go" onClick={() => void go()}>{tl("series.copy.go", { n: check.n })}</button>
       </>}>
       <WhenPicker plan={plan} setPlan={setPlan} modes={['dates', 'repeat']} disabled={busy}/>
       {note ? <p className="mt-2 text-sm text-bad-text" role="alert">{note}</p> : null}

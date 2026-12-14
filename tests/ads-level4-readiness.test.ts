@@ -141,7 +141,7 @@ describe("исполнитель и карточка", () => {
     expect(await cards()).toHaveLength(1);
     // карточка ждёт «Да»: уровень не тронут
     expect(await D().select().from(S().automationRules).where(eq(S().automationRules.key, "ai.ads.pause"))).toHaveLength(0);
-    expect((await view.adsPauseView(["homestory"], NOW)).businesses[0].exec?.text).toMatch(/ждёт вас в «Решениях»/);
+    expect((await view.adsPauseView(["homestory"], NOW)).businesses[0].exec?.text).toMatch(/в списке «Ждут вас»/);
   });
 
   it("критерии не выполнены — карточки нет даже при всех правах; есть «чего не хватает»", async () => {

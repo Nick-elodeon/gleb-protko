@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 6112,
-    "lvDraft": 6112,
+    "ru": 6113,
+    "lvDraft": 6113,
     "lvMissing": 0
   },
   "draft": {
@@ -3444,6 +3444,7 @@
     "decisions.rank.chip.clients": "draft",
     "decisions.rank.chip.content": "draft",
     "decisions.rank.chip.money": "draft",
+    "decisions.rank.chip.post": "draft",
     "decisions.reject.alreadyDone": "draft",
     "decisions.reject.notNow": "draft",
     "decisions.reject.other": "draft",
@@ -6409,6 +6410,7 @@
     "decisions.policyForm.neBolshe: 12 → 16",
     "decisions.policyForm.porogiUtverzhdeniyaIDelegat: 25 → 40",
     "decisions.quick.tagPost: 4 → 8",
+    "decisions.rank.chip.post: 4 → 8",
     "decisions.reject.wrongTone: 10 → 14",
     "decisions.revise.quoteBadLine: 23 → 31",
     "decisions.revise.quoteChanged: 14 → 23",

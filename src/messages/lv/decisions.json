@@ -551,5 +551,6 @@
   "decisions.waiting.part.tasks": "{n, plural, one{# uzdevums} other{# uzdevumi}}",
   "decisions.waiting.sub": "Ieraksti gaida apstiprinājumu, lēmumi — jūsu atbildi, uzdevumi — jūsu soli.",
   "decisions.waiting.cards": "Apstiprināt vai atbildēt",
-  "decisions.waiting.restLink": "vēl {n} — sarakstā «Gaida jūs»"
+  "decisions.waiting.restLink": "vēl {n} — sarakstā «Gaida jūs»",
+  "decisions.rank.chip.post": "Ieraksts"
 }

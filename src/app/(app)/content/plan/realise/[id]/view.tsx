@@ -17,6 +17,9 @@ import { RealiseScreen, type RealisePhoto, type RealiseVideo } from "./realise-s
  * The screen of one idea, loaded for the person (the idea's business is known). Shared with `/content/carousel/new`, which shows it for a
  * quick carousel that has no idea yet (`virtual`: nothing is read or written for the idea until «Сделать», redesign 13.12).
  */
+/** «Что сделать» without a ready idea text: one sentence in the words of the format (realise-pure: the same line for every caller). */
+export const plainFormatLine = (format: RealiseFormat): string => t(`content.realise.plain.${format}`);
+
 export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>, idea: Idea, wantFormat: string | undefined, flags: Record<string, boolean>, virtual = false, returnTo: string | null = null) {
   const sp = { format: wantFormat };
   const business = idea.business as Business;
@@ -27,7 +30,9 @@ export async function realiseView(s: Awaited<ReturnType<typeof requireSession>>,
   const quick = idea.source === QUICK_CAROUSEL_SOURCE ? String((idea.details as { quickBrief?: unknown } | null)?.quickBrief ?? "") : null;
   // round 2: «Что сделать» shows the idea in plain words of the screen's language (title + 1–3 sentences), never the technical brief —
   // the brief goes to the builders from the server as hidden context (`realiseIdea`)
-  const formatLine = t("content.realise.plain.generic");
+  // round 7: the line speaks the format's words — a carousel «главное — на первом слайде», a Reels «в первых секундах» (it said seconds for a carousel)
+  const lineFormat: RealiseFormat = isRealiseFormat(sp.format) ? sp.format : isRealiseFormat(idea.format) ? idea.format : "carousel";
+  const formatLine = plainFormatLine(lineFormat);
   const plain = plainIdeaRequest({ title: idea.title, hook: idea.hook, details: idea.details as Record<string, unknown> | null }, { uiCyrillic: /[\u0400-\u04FF]/u.test(formatLine), formatLine });
   const requests = quick != null ? { lv: quick, ru: quick, en: quick } : Object.fromEntries(langs.map((l) => [l, plain] as const)) as Record<RealiseLang, string>;
   const brief = quick != null ? "" : await ideaRequest(idea, own);

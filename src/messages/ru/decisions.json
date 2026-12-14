@@ -559,5 +559,8 @@
   "decisions.items.overdueSince": "просрочено с {date}",
   "decisions.postCard.effectSlot": "Выйдет в ближайшее свободное время: {when} (можно изменить). Куда: {where}.",
   "decisions.postCard.effectAt": "Выйдет: {when} (можно изменить). Куда: {where}.",
-  "decisions.waiting.threads": "Threads: {n, plural, one{# текст ждёт} few{# текста ждут} many{# текстов ждут} other{# текста ждут}} одобрения в «Ленте Threads» →"
+  "decisions.waiting.threads": "Threads: {n, plural, one{# текст ждёт} few{# текста ждут} many{# текстов ждут} other{# текста ждут}} одобрения в «Ленте Threads» →",
+  "decisions.planCard.title": "Предложения ИИ: {n} на {from} — {to}",
+  "decisions.planCard.split": "{feed} для Instagram/Facebook и {threads} для Threads",
+  "decisions.planCard.feedOnly": "{n} для Instagram/Facebook"
 }

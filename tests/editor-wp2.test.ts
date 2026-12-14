@@ -22,10 +22,10 @@ describe("P0-5 «Назад» goes where the person came from", () => {
     const back = new URL(href, "https://x").searchParams.get("returnTo");
     expect(editorBack(back, null)).toEqual({ href: "/content/library?format=reel&q=шторы", label: "Посты" });
   });
-  it("post page / start page / Фото и видео", () => {
+  it("post page / start page / Материалы", () => {
     expect(editorBack("/content/posts/p1", null)).toEqual({ href: "/content/posts/p1", label: "К посту" });
     expect(editorBack("/content/video", null).label).toBe("К монтажу");
-    expect(editorBack("/content/pool", null).label).toBe("Фото и видео");
+    expect(editorBack("/content/pool", null).label).toBe("Материалы");
   });
   it("no returnTo: the project's post, else the Library «Видео» — never the montage start page", () => {
     expect(editorBack(null, "p9")).toEqual({ href: "/content/posts/p9", label: "К посту" });

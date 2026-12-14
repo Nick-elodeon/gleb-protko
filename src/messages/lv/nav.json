@@ -73,7 +73,7 @@
   "nav.navConfig.konkurenty": "Konkurenti",
   "nav.navConfig.laboratoriya": "Laboratorija",
   "nav.navConfig.lyudi": "Cilvēki",
-  "nav.navConfig.materialy": "Foto un video",
+  "nav.navConfig.materialy": "Materiāli",
   "nav.navConfig.moiKomandaProsrocheno": "Mani, komanda, nokavēti",
   "nav.navConfig.moiZadachi": "Mani uzdevumi",
   "nav.navConfig.novayaZapis": "Jauns pieraksts",
@@ -135,6 +135,6 @@
   "nav.navConfig.zapuskReklamy": "Reklāmas palaišana",
   "nav.navConfig.reklamaMeta": "Meta reklāma: pārskats",
   "nav.navConfig.lentaThreads": "Threads plūsma",
-  "nav.navConfig.studiyaNew": "Jauns ieraksts (visi formāti)",
+  "nav.navConfig.newPost": "Jauns ieraksts",
   "nav.nav.overdueTip": "{label}: {n} — tik komandas uzdevumu ir nokavēti (visi uzdevumi, ne tikai jūsu)"
 }

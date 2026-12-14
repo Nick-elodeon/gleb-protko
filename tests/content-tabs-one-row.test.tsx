@@ -20,30 +20,36 @@ describe("вкладки «Контент»: одна строка у владе
       expect(sectionForV2(p)).toBeNull();
       const out = html(p, true);
       expect((out.match(/<nav/g) ?? []).length).toBe(1);
-      for (const l of ["План", "Новый пост (все форматы)", "Фото и видео", "Посты", "Монтаж"]) expect(out).toContain(l);
+      for (const l of ["План", "Новый пост", "Материалы", "Посты", "Монтаж"]) expect(out).toContain(l);
     }
   });
 
   it("на «Студии», «Видео» и других экранах оболочка вкладок не рисует: остаётся одна строка раздела", () => {
     const out = html("/content/studio", true);
-    expect(out).toContain("Новый пост (все форматы)");
-    // redesign 13.12: «Студия» lives under «Ещё ▾», but the page opened from there shows its tab in the row as the current one
-    expect(out).toMatch(/aria-current="page"[^>]*>Новый пост \(все форматы\)</);
+    // owner 14.12: «+ Новый пост» is the button at the right end of the row; on its own screen it is marked current
+    expect(out).toMatch(/aria-current="page"[^>]*data-testid="content-new-post"/);
     expect((out.match(/<nav/g) ?? []).length).toBe(1);
   });
 
   it("без ui.owner_v2 поведение прежнее: вкладки раздела на месте", () => {
     const out = html("/content/plan", false);
-    expect(out).toContain("Новый пост (все форматы)");
+    expect(out).toContain('data-testid="content-new-post"');
     expect(out).toContain('aria-current="page"');
   });
 
-  it("redesign 13.12: the row is План · Посты · Фото и видео · Монтаж; Знания, Тренды, Threads, SEO are under «Ещё ▾»", async () => {
+  it("owner 14.12: the row is План · Посты · Материалы · Монтаж + «+ Новый пост»; Очередь, Threads, Знания, Тренды, SEO are under «Ещё ▾»", async () => {
     const all = { ...FLAGS, "content.knowledge": true, "content.trends": true, "content.seo": true, "content.queue": true };
     pathname = "/content/plan";
     const out = renderToStaticMarkup(<ContentTabs features={all} v2 />);
     const [row, more] = out.split('data-testid="content-tabs-more"');
-    for (const l of ["План", "Посты", "Фото и видео", "Монтаж"]) expect(row).toContain(`>${l}<`);
-    for (const l of ["Знания", "Тренды", "Лента Threads", "SEO", "Новый пост (все форматы)", "Очередь"]) { expect(row).not.toContain(`>${l}<`); expect(more).toContain(`>${l}<`); }
+    for (const l of ["План", "Посты", "Материалы", "Монтаж"]) expect(row).toContain(`>${l}<`);
+    for (const l of ["Знания", "Тренды", "Лента Threads", "SEO", "Очередь"]) { expect(row).not.toContain(`>${l}<`); expect(more).toContain(`>${l}<`); }
+    expect(out).not.toContain("Фото и видео");
+    // «+ Новый пост»: a visible button after «Ещё ▾» (the right end of the row), never inside the menu; it opens the all-formats screen
+    expect(row).not.toContain("content-new-post");
+    expect(more).toMatch(/<a data-testid="content-new-post"[^>]*href="\/content\/studio"[^>]*>.*Новый пост<\/a>/);
+    expect(more.indexOf('role="menu"')).toBeLessThan(more.indexOf("content-new-post"));
+    const menu = more.slice(more.indexOf('role="menu"'), more.indexOf("</details>"));
+    expect(menu).not.toContain("Новый пост");
   });
 });

@@ -58,7 +58,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
     const fresh = [...new Set(body.frames.map((f) => f.assetId).filter((x): x is string => !!x && !known.has(x)))];
     if (fresh.length) {
       const ok = new Set((await businessPhotoRows(post.business, 5000)).map((r) => r.a.id));
-      if (fresh.some((x) => !ok.has(x))) throw new HttpError(400, "Это фото не из «Фото и видео» этого бизнеса.");
+      if (fresh.some((x) => !ok.has(x))) throw new HttpError(400, "Это фото не из «Материалов» этого бизнеса.");
     }
   }
   if (body.metaAudio && post.format !== "reel") throw new HttpError(400, "Музыку Instagram можно добавить только к Reels: к фото и каруселям её добавляют в самом приложении.");

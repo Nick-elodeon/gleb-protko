@@ -144,16 +144,17 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
 
 // ---- wave 5 «Контент» (package A owns these lists; packages B/D/E/F/V append their tab at the END, with a feature flag).
 /** A tab that appears only when its feature flag (`src/lib/auth/flags.ts`) is on. No flag = always visible. */
-export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[]; /** shown under «Ещё ▾» of the tab row, not in the row itself */ more?: boolean };
+export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[]; /** shown under «Ещё ▾» of the tab row, not in the row itself */ more?: boolean;
+  /** owner 14.12: a visible action button at the right end of the tab row («+ Новый пост»), never inside «Ещё ▾» */ cta?: boolean };
 /** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
 export const CONTENT_TABS: FlaggedTab[] = [
-  // redesign 13.12 (stage 1): the main path — План · Посты · Фото и видео · Монтаж; the rest sits under «Ещё ▾» (every route still works)
+  // redesign 13.12 (stage 1) + 14.12: the main path — План · Посты · Материалы · Монтаж and «+ Новый пост» at the right end; the rest sits under «Ещё ▾» (every route still works)
   { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
   { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
   { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
   { href: "/content/video", get label() { return tl("content.wp4.nav.montage"); }, flag: "content.video" },
-  // round 2: the creation hub under «Ещё» says what it does
-  { href: "/content/studio", get label() { return tl("nav.navConfig.studiyaNew"); }, more: true },
+  // owner 14.12: «+ Новый пост» is a visible button at the right end of the row (the all-formats creation screen, formerly «Новый пост (все форматы)» under «Ещё»)
+  { href: "/content/studio", get label() { return tl("nav.navConfig.newPost"); }, cta: true },
   { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue", more: true },
   { href: "/content/threads", get label() { return tl("nav.navConfig.lentaThreads"); }, flag: "content.plan", more: true },
   { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge", more: true },

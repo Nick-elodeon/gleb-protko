@@ -43,19 +43,25 @@ export function ContentTabs({ features, v2 = false }: { features?: Record<string
   if (v2 && sectionForV2(path)?.id === "content") return null;
   // «Календарь» и «Согласования» — редиректы (next.config): календарь стал видом «План», согласования — лентой «Решения».
   const tabs = visibleTabs(CONTENT_TABS, features).filter((t) => !REDIRECTED.has(t.href));
-  // redesign 13.12: the row keeps the main path (План · Посты · Фото и видео · Монтаж); Знания, Тренды, Threads, SEO… live under «Ещё ▾».
+  // redesign 13.12 + owner 14.12: the row keeps the main path (План · Посты · Материалы · Монтаж); Очередь, Threads, Знания, Тренды, SEO
+  // live under «Ещё ▾»; «+ Новый пост» is a visible button at the right end of the row (never inside «Ещё»).
   // A page opened from «Ещё» shows its own tab in the row too (marked current), so the person sees where he is.
-  const main = tabs.filter((t) => !t.more || path.startsWith(t.href));
-  const extra = tabs.filter((t) => t.more);
+  const main = tabs.filter((t) => !t.cta && (!t.more || path.startsWith(t.href)));
+  const extra = tabs.filter((t) => t.more && !t.cta);
+  const cta = tabs.filter((t) => t.cta);
   const tabClass = (on: boolean) => clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold", on ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink");
   return (
     <div className="relative mb-6 flex items-end border-b border-line">
+      <div className="relative flex min-w-0 flex-1">
       <nav ref={ref} className="flex min-w-0 flex-1 gap-1 overflow-x-auto" aria-label="Разделы контента">
         {main.map((t) => {
           const on = path.startsWith(t.href);
           return <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={tabClass(on)}>{t.label}</Link>;
         })}
       </nav>
+      {more.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-start bg-gradient-to-r from-surface to-transparent pl-1 text-muted sm:hidden">‹</span>}
+      {more.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-surface to-transparent pr-1 text-base font-bold text-muted sm:hidden">›</span>}
+      </div>
       {extra.length > 0 && (
         <details ref={moreRef} className="relative shrink-0" data-testid="content-tabs-more">
           <summary className={clsx(tabClass(false), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>{tl("common.common.esche")} ▾</summary>
@@ -67,8 +73,12 @@ export function ContentTabs({ features, v2 = false }: { features?: Record<string
           </div>
         </details>
       )}
-      {more.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-start bg-gradient-to-r from-surface to-transparent pl-1 text-muted sm:hidden">‹</span>}
-      {more.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-16 flex w-12 items-center justify-end bg-gradient-to-l from-surface to-transparent pr-1 text-base font-bold text-muted sm:hidden">›</span>}
+      {cta.map((t) => {
+        const on = path.startsWith(t.href);
+        return <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} data-testid="content-new-post"
+          className="mb-1.5 ml-2 inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-lg border border-line bg-white px-3 text-sm font-semibold text-ink hover:border-primary">
+          <span aria-hidden className="mr-1">+</span>{t.label}</Link>;
+      })}
     </div>
   );
 }

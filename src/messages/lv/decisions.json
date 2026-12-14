@@ -559,5 +559,8 @@
   "decisions.items.overdueSince": "nokavēts kopš {date}",
   "decisions.postCard.effectSlot": "Iznāks tuvākajā brīvajā laikā: {when} (var mainīt). Kur: {where}.",
   "decisions.postCard.effectAt": "Iznāks: {when} (var mainīt). Kur: {where}.",
-  "decisions.waiting.threads": "Threads: {n, plural, one{# teksts gaida} other{# teksti gaida}} apstiprinājumu «Threads lentē» →"
+  "decisions.waiting.threads": "Threads: {n, plural, one{# teksts gaida} other{# teksti gaida}} apstiprinājumu «Threads lentē» →",
+  "decisions.planCard.title": "MI ieteikumi: {n} {from} — {to}",
+  "decisions.planCard.split": "{feed} Instagram/Facebook un {threads} Threads",
+  "decisions.planCard.feedOnly": "{n} Instagram/Facebook"
 }

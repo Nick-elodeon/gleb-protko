@@ -59,7 +59,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   const botName = env().TELEGRAM_BOT_USERNAME;
   return (
     <div className="page-wide">
-      <PageHeader title="Фото и видео" sub="Фото, видео, голос и заметки приходят из Telegram-бота. Можно и загрузить с компьютера или телефона — кнопка ниже." />
+      <PageHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота. Можно и загрузить с компьютера или телефона — кнопка ниже." />
       <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label={t("content.pool.tabsAria")}>
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}

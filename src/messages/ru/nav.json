@@ -73,7 +73,7 @@
   "nav.navConfig.konkurenty": "Конкуренты",
   "nav.navConfig.laboratoriya": "Лаборатория",
   "nav.navConfig.lyudi": "Люди",
-  "nav.navConfig.materialy": "Фото и видео",
+  "nav.navConfig.materialy": "Материалы",
   "nav.navConfig.moiKomandaProsrocheno": "Мои, команда, просрочено",
   "nav.navConfig.moiZadachi": "Мои задачи",
   "nav.navConfig.novayaZapis": "Новая запись",
@@ -135,6 +135,6 @@
   "nav.navConfig.zapuskReklamy": "Запуск рекламы",
   "nav.navConfig.reklamaMeta": "Реклама Meta: обзор",
   "nav.navConfig.lentaThreads": "Лента Threads",
-  "nav.navConfig.studiyaNew": "Новый пост (все форматы)",
+  "nav.navConfig.newPost": "Новый пост",
   "nav.nav.overdueTip": "{label}: {n} — столько задач команды просрочено (все задачи, не только ваши)"
 }

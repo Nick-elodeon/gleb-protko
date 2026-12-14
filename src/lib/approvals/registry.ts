@@ -93,8 +93,8 @@ async function runSendQuote(a: Approval, ctx: RunContext) {
   const { sendQuote } = await import("@/lib/quote");
   await sendQuote(a.entityId, { id: ctx.actorId, name: ctx.actorName ?? undefined });
 }
-registerKind("quote.send", { label: "Отправка КП", primary: "Отправить", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
-registerKind("discount", { label: "Скидка", primary: "Одобрить скидку", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
+registerKind("quote.send", { label: "Отправка коммерческого предложения", primary: "Отправить", group: "Предложения и скидки", version: quoteVersion, run: runSendQuote });
+registerKind("discount", { label: "Скидка", primary: "Одобрить скидку", group: "Предложения и скидки", version: quoteVersion, run: runSendQuote });
 
 registerKind("campaign.send", {
   label: "Рассылка", primary: "Отправить", group: "Рассылки", version: campaignVersion,

@@ -137,10 +137,11 @@ export async function buildRetentionReport(now = new Date(), opts: { actor?: Act
     if (s.waivers.waivers) rows.push(["Анкеты здоровья", `${words(s.waivers.waivers, "анкета", "анкеты", "анкет")}: ответы стираются (${cfg.waiversMonths} мес. после визита)`]);
     const approval = await requestApproval(tx, {
       kind: "data.retention", entity: { type: "retention_report", id: report.id },
-      title: `Хранение данных: к удалению ${words(cand.items.length, "позиция", "позиции", "позиций")} (отчёт №${report.number})`,
+      // round 6: plain words — «72 записи», no report number in the title (the report is opened from the card)
+      title: `Хранение данных: к удалению ${words(cand.items.length, "запись", "записи", "записей")}`,
       summary: "Пробный просмотр: пока ничего не удалено. После вашего решения удалится только то, что в отчёте и всё ещё старше срока.",
       payload: { reportId: report.id }, risk: "high", requestedBy: null, reversible: false, business: null,
-      preview: { rows, text: "Список клиентов и дат — в Настройки → Данные → Сроки хранения. Решение подтверждается кодом из приложения, если вход с кодом включён." },
+      preview: { rows, text: "Список клиентов и дат — в Настройки → Данные → Сроки хранения. Нужен код подтверждения из приложения." },
       checks: [{ label: "Пробный просмотр: ничего не удалено", ok: true }, { label: "Удаляется без возврата после одобрения", ok: true }],
       why: "Ежедневная проверка сроков хранения (правила в настройках).", entityVersion: retentionFingerprint(cand.items, rules),
     });

@@ -51,7 +51,7 @@ async function runQuote(a: Approval, ctx: { actorId: string | null; actorName: s
 
 export const MESSAGING_KINDS: Record<string, KindSpec> = {
   "message.send": { label: "Ответ клиенту", primary: "Утвердить ответ", group: "Сообщения клиентам", version: fingerprintOf, run: (a) => runSend(a) },
-  "quote.draft": { label: "Черновик КП", primary: "Создать черновик КП", group: "КП и скидки", version: measureFingerprint, run: (a, ctx) => runQuote(a, ctx) },
+  "quote.draft": { label: "Черновик коммерческого предложения", primary: "Сделать черновик предложения", group: "Предложения и скидки", version: measureFingerprint, run: (a, ctx) => runQuote(a, ctx) },
 };
 
 /** The first human verdict of an approval is the review of the AI run behind it. */

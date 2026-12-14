@@ -136,8 +136,8 @@ export function describeQuoteState(q: QuoteState, t: Pick<Totals, "total" | "pre
   const rows: [string, string][] = [["Итого", fmtMoney(t.total, { decimals: "always" })], ["Скидка", `${pct} %${q.discountLabel ? ` · ${q.discountLabel}` : ""}`], ["Предоплата", fmtMoney(t.prepay)]];
   if (q.validUntil) rows.push(["Действует до", q.validUntil]);
   return {
-    title: short(`Отправить КП №${q.number}${who ? ` · ${who}` : ""} на ${fmtMoney(t.total, { decimals: "auto" })}`, 90),
-    summary: `Клиенту уйдёт ссылка на КП №${q.number} (${fmtMoney(t.total, { decimals: "always" })}${pct ? `, скидка ${pct} %` : ""}). После отправки КП заморожено.`,
+    title: short(`Отправить предложение №${q.number}${who ? ` · ${who}` : ""} на ${fmtMoney(t.total, { decimals: "auto" })}`, 90),
+    summary: `Клиенту уйдёт ссылка на коммерческое предложение №${q.number} (${fmtMoney(t.total, { decimals: "always" })}${pct ? `, скидка ${pct} %` : ""}). После отправки его не изменить.`,
     preview: { text: q.lines.map((l) => `${l.title} — ${l.qty} ${l.unit} × ${l.price} €`).join("\n"), rows },
     checks, risk: overTotal ? "high" : "medium", amountCents: t.total, business: "homestory", reversible: false,
     entityVersion: quoteFingerprint(q),

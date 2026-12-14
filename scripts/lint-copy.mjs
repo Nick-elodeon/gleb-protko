@@ -85,6 +85,22 @@ export const RETIRED_APPROVAL = [
   ["Постов: N в календаре", /(?:Календарь загружен|Показано: \{states\})\. Постов/, "«Идей и постов: N»"],
   ["11 коротких постов", /\d+ коротких постов на неделю/, "«По ритму недели — N постов, сейчас готово M»"],
 ];
+/**
+ * Round 6 (14.12): the cards of «Ждут вас» and the «Пороги одобрения» form in plain words — no «2FA», no «КП», no «отчёт №1».
+ * Watched in the RU decisions texts and the decisions / approvals code (`decisions-plain`), always an error.
+ */
+export const DECISIONS_PLAIN = [
+  ["2FA", /(?<![A-Za-z0-9])2FA(?![A-Za-z0-9])/, "«код подтверждения из приложения»"],
+  ["КП", /(?<![А-Яа-яЁёA-Za-z])КП(?![А-Яа-яЁё])/, "«коммерческое предложение»"],
+  ["отчёт №", /[Оо]тч[её]т №/, "«Отчёт»"],
+];
+export const DECISIONS_PLAIN_JSON = /^src\/messages\/ru\/decisions\.json$/;
+export const DECISIONS_PLAIN_CODE = /^src\/(components\/approvals|app\/\(app\)\/decisions|lib\/decisions|lib\/approvals)\//;
+export function decisionsPlainHit(text) {
+  for (const [name, re, hint] of DECISIONS_PLAIN) if (re.test(text)) return `«${name}» в текстах решений → ${hint}`;
+  return null;
+}
+
 /** Message files and code folders the approval-word rule watches. */
 export const RETIRED_APPROVAL_JSON = /^src\/messages\/ru\/(content|decisions|series|today|nav)\.json$/;
 export const RETIRED_APPROVAL_CODE = /^src\/(app\/\(app\)\/content|components\/content|lib\/content|components\/approvals|app\/\(app\)\/decisions)\//;
@@ -101,6 +117,8 @@ export function lintRetiredApprovalJson(file, source) {
     if (!m) return;
     const hit = retiredApprovalHit(m[2]);
     if (hit) out.push({ file, line: i + 1, rule: "approval-word", msg: `${m[1]}: ${hit}` });
+    const plain = DECISIONS_PLAIN_JSON.test(file) ? decisionsPlainHit(m[2]) : null;
+    if (plain) out.push({ file, line: i + 1, rule: "approval-word", msg: `${m[1]}: ${plain}` });
   });
   return out;
 }
@@ -217,6 +235,14 @@ export function lintSource(file, source) {
     for (const m of code.matchAll(/"((?:[^"\\\n]|\\.){2,})"|'((?:[^'\\\n]|\\.){2,})'|`([^`\n]{2,})`|>([^<>{}]{2,})</g)) {
       const t = m[1] ?? m[2] ?? m[3] ?? m[4];
       const hit = /[А-Яа-яЁё]/.test(t) ? retiredApprovalHit(t) : null;
+      if (hit) add(m.index, "approval-word", hit);
+    }
+  }
+  // 7. round 6: plain words in the decisions / approvals code («2FA», «КП», «отчёт №»)
+  if (DECISIONS_PLAIN_CODE.test(file)) {
+    for (const m of code.matchAll(/"((?:[^"\\\n]|\\.){2,})"|'((?:[^'\\\n]|\\.){2,})'|`([^`\n]{2,})`|>([^<>{}]{2,})</g)) {
+      const t = m[1] ?? m[2] ?? m[3] ?? m[4];
+      const hit = /[А-Яа-яЁё]/.test(t) ? decisionsPlainHit(t) : null;
       if (hit) add(m.index, "approval-word", hit);
     }
   }

@@ -1,4 +1,5 @@
 /** What the «Решения» screens read: approvals for one person as serializable views, plus failures. */
+import { plainPreview, plainTitle } from "@/lib/decisions/plain-title";
 import { normalizeFormatRows } from "./format-row";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -148,9 +149,10 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
     return {
       id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary,
       // round 3: a post card reads from the live post in the glossary words (an old card said «Опубликовать «…» в Instagram»)
-      title: posts.get(a.id)?.title ?? a.title, summary: posts.get(a.id)?.summary ?? a.summary, why: a.why,
+      // round 6: stored texts in plain words («2FA», «отчёт №1», «72 позиции», «КП» → plain-title.ts)
+      title: posts.get(a.id)?.title ?? plainTitle(a.title), summary: posts.get(a.id)?.summary ?? plainTitle(a.summary ?? ""), why: a.why,
       business: a.business, risk: a.risk, status: a.status, reversible: a.reversible === "yes", amountCents: a.amountCents,
-      checks: a.checks, preview: { ...a.preview, ...(Array.isArray(a.preview?.rows) ? { rows: normalizeFormatRows(a.preview.rows) } : {}), ...(posts.get(a.id) ? { networks: posts.get(a.id)!.networks } : {}) }, payload: { ...a.payload, ...(a.editedPayload ?? {}) }, editable: spec.editable ?? [], entity,
+      checks: a.checks, preview: { ...plainPreview(a.preview ?? {}), ...(Array.isArray(a.preview?.rows) ? { rows: normalizeFormatRows(plainPreview(a.preview).rows as never) } : {}), ...(posts.get(a.id) ? { networks: posts.get(a.id)!.networks } : {}) }, payload: { ...a.payload, ...(a.editedPayload ?? {}) }, editable: spec.editable ?? [], entity,
       requestedBy: a.requestedBy, requestedByName: a.requestedBy ? name.get(a.requestedBy) ?? null : null, assigneeName: a.assigneeUserId ? name.get(a.assigneeUserId) ?? null : null,
       createdAt: a.createdAt.toISOString(), expiresAt: iso(a.expiresAt), snoozedUntil: iso(a.snoozedUntil), undoUntil: iso(a.undoUntil), batchKey: a.batchKey,
       decidedAt: iso(a.decidedAt), decidedByName: a.decidedBy ? name.get(a.decidedBy) ?? null : null, decidedVia: a.decidedVia, comment: a.comment, rejectReason: a.rejectReason,

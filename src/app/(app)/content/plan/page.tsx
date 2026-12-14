@@ -3,14 +3,15 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
-import { getIdea, ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
+import { getIdea, ideaView, ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
 import { aiReady } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getScope } from "@/lib/scope";
 import { ymd } from "@/lib/time";
 import { PLAN_VIEW_COOKIE, planViewHref, planViewOf, rememberedPlanView } from "@/lib/content/wp4/plan-view";
 import { brandFirstLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
-import { PlanBoard } from "./plan-board";
+import { PlanBoard, type Run, type Readiness } from "./plan-board";
+import { latestOpenRun, latestRejectedRun, planReadinessOf } from "@/lib/content/d/plan";
 import { PlanViewTabs } from "./view-tabs";
 import { CalendarView } from "../calendar/calendar-view";
 
@@ -47,12 +48,22 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   // round 2: `?idea=<id>` (calendar, studio) always opens that idea, even when it is not among the first 400 of the list
   const wanted = sp.idea && !listed.some((i) => i.id === sp.idea) ? await getIdea(s, sp.idea).catch(() => null) : null;
   const ideas = await ideaViewsWithPosts(wanted ? [...listed, wanted] : listed);
+  // incident 14.12: the waiting plan, the rejected plan and the brand readiness come WITH the page (their banners are in the first paint,
+  // nothing jumps under the cursor). A failure leaves them unknown: the board keeps their place and reads them itself.
+  const canWrite = s.businesses.some((b) => can(s, "content.write", { business: b }));
+  const json = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  const [openRun, rejected, readiness] = await Promise.all([
+    latestOpenRun(s).then((v) => (v ? json({ ...v, ideas: v.ideas.map(ideaView) }) as unknown as Run : null)).catch(() => undefined),
+    latestRejectedRun(s).catch(() => null),
+    canWrite ? Promise.all(s.businesses.map(async (b) => [b, await planReadinessOf(b)] as const)).then((l) => json(Object.fromEntries(l)) as Record<string, Readiness>).catch(() => undefined) : Promise.resolve(undefined),
+  ]);
   return (
     <div className="space-y-4">
       <PlanViewTabs current={named} />
       <PlanBoard
         initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
-        brandLang={brandLang} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
+        brandLang={brandLang} canWrite={canWrite} canApprove={s.role === "owner" || s.flags.approve}
+        initialRun={openRun} initialRejected={rejected} initialReadiness={readiness}
       />
     </div>
   );

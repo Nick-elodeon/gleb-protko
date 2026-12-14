@@ -34,17 +34,19 @@ import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
 import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
 import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
+import { PlanBannerPlaceholder, PlanRejectedBanner, PlanWaitingCard, planRejectText } from "./plan-waiting";
+import type { RejectedPlan } from "@/lib/content/d/plan";
 
 /** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
 const ideaWeekOf = (list: readonly IdeaView[], id: string | null): string | null => { const d = id ? list.find((x) => x.id === id)?.date : null; return d ? mondayOf(d) : null; };
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
 
-type Run = {
+export type Run = {
   run: { id: string; status: string; businesses: Biz[]; params: { from: string; days: number; weeks: number; trial: boolean; remainingWeeks: number; ie?: { networks: string[] } }; result: { perBusiness?: Record<string, { mode: string; ideaIds: string[]; note?: string }> } | null; error: string | null };
   ideas: IdeaView[]; approvalId: string | null; approvalStatus: string | null;
 };
-type Readiness = { ready: boolean; missing: { key: string; label: string; hint: string }[] } | { score?: number; items?: unknown[] } & Record<string, unknown>;
+export type Readiness = { ready: boolean; missing: { key: string; label: string; hint: string }[] } | { score?: number; items?: unknown[] } & Record<string, unknown>;
 
 /** What the plan card says about the linked post: the post's real state, not always "draft". */
 function postLabel(st: string | null | undefined, t: (k: string) => string): string {
@@ -70,7 +72,11 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove }: { brandLang?: Readonly<Record<string, PlanLang>>; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
+export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, initialRun, initialRejected = null, initialReadiness }: {
+  brandLang?: Readonly<Record<string, PlanLang>>; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean;
+  /** Incident 14.12: the open run read with the page (null = none), so its banner is in the first paint; undefined = unknown, a placeholder keeps its place. */
+  initialRun?: Run | null; initialRejected?: RejectedPlan | null; initialReadiness?: Record<string, Readiness>;
+}) {
   const toast = useToast();
   const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -96,13 +102,15 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       return n;
     });
   }, [today, writeQuery]);
-  const [run, setRun] = useState<Run | null>(null);
-  const [runKnown, setRunKnown] = useState(false);
+  const [run, setRun] = useState<Run | null>(initialRun ?? null);
+  const [runKnown, setRunKnown] = useState(initialRun !== undefined);
+  const [rejected, setRejected] = useState<RejectedPlan | null>(initialRejected);
+  const [askReject, setAskReject] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [edit, setEdit] = useState<IdeaView | null>(null);
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
-  const [readiness, setReadiness] = useState<Record<string, Readiness>>({});
+  const [readiness, setReadiness] = useState<Record<string, Readiness>>(initialReadiness ?? {});
   // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan). The month is the calendar's view, not a second one here.
   const [view, setViewState] = useState<"days" | "networks">(() => (searchParams.get("g") === "net" ? "networks" : "days"));
   const setView = (v: "days" | "networks") => { setViewState(v); writeQuery({ g: v === "networks" ? "net" : null }); };
@@ -153,8 +161,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   }, []);
   const poll = useCallback(async () => {
     try {
-      const r = await api<{ run: Run | null }>("/api/content/plan?run=open");
-      setRun(r.run); setRunKnown(true);
+      const r = await api<{ run: Run | null; rejected?: RejectedPlan | null }>("/api/content/plan?run=open");
+      setRun(r.run); setRunKnown(true); setRejected(r.rejected ?? null);
       if (r.run && (r.run.run.status === "queued" || r.run.run.status === "running")) timer.current = setTimeout(poll, 2500);
       else if (r.run) await reload();
     } catch { setRunKnown(true); /* the banner just stays as it was */ }
@@ -194,9 +202,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     } catch (e) { toast.error(e); } finally { setBusy(null); }
   }
   useEffect(() => {
-    if (!canWrite) return; // review-5b: readiness is a write-side check (403 for a viewer)
+    if (!canWrite || initialReadiness) return; // review-5b: readiness is a write-side check (403 for a viewer); read with the page when it could be
     for (const b of businesses) api<{ readiness: Readiness }>("/api/content/plan", { method: "POST", body: { action: "readiness", business: b } }).then((r) => setReadiness((x) => ({ ...x, [b]: r.readiness }))).catch(() => {});
-  }, [businesses, canWrite]);
+  }, [businesses, canWrite, initialReadiness]);
 
   async function act<T>(key: string, body: Record<string, unknown>, ok?: string): Promise<T | null> {
     setBusy(key);
@@ -205,12 +213,25 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   }
   async function decide(decision: "approve" | "reject") {
     if (!run?.approvalId) return;
+    const runId = run.run.id;
     setBusy("decide");
     try {
       await api(`/api/approvals/${run.approvalId}/decide`, { method: "POST", body: { decision } });
-      toast.ok(decision === "approve" ? t("content.planBoard.planUtverzhdenIdeiV") : t("content.planBoard.planOtklonen"));
+      // incident 14.12: the «Нет» is undone from the toast for 10 s; later «Вернуть план» on the banner does the same
+      if (decision === "reject") toast.undo(t("content.planBoard.planOtklonen"), () => restoreRun(runId, true), 10_000);
+      else toast.ok(t("content.planBoard.planUtverzhdenIdeiV"));
       await reload(); await poll();
     } catch (e) { toast.error(e); } finally { setBusy(null); }
+  }
+  /** «Вернуть план» / «Отменить» of the toast: the ideas the rejection took away come back and the plan waits for a decision again. */
+  async function restoreRun(runId: string, fromUndo = false) {
+    setBusy("restore");
+    try {
+      await api("/api/content/plan", { method: "POST", body: { action: "restoreRun", runId } });
+      if (!fromUndo) toast.ok(t("content.planBoard.planRestored"));
+      setRejected(null);
+      await reload(); await poll();
+    } catch (e) { if (fromUndo) throw e; toast.error(e); } finally { setBusy(null); }
   }
 
   // redesign 13.12: the screen never turns the week by itself after the ideas are ready (it moved under the person's eyes);
@@ -279,17 +300,15 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <button type="button" className="btn-ghost px-3" onClick={() => setOffset(runOffset!)} data-testid="plan-show-run-week">{t("content.planBoard.showIt")}</button>
         </div>
       )}
+      {!runKnown && <PlanBannerPlaceholder />}
       {waiting && run && !waitingElsewhere && (
-        <div className="card space-y-3 border-primary/40 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="h2">{t("content.planBoard.planGotovKUtverzhdeniyu")}{run.run.params.trial ? t("content.planBoard.probnayaNedelya") : ""}</p>
-            <div className="flex flex-wrap gap-2">
-              {canApprove ? <>
-                <button className={primary === "approve" ? "btn-primary px-3" : "btn-ghost px-3"} disabled={busy === "decide"} onClick={() => decide("approve")} data-testid="plan-approve">{t("content.planBoard.utverditPlan")}</button>
-                <button className="btn-ghost px-3" disabled={busy === "decide"} onClick={() => decide("reject")}>{t("content.common.otklonit")}</button>
-              </> : <Link href="/decisions?kind=content.plan" className="btn-ghost px-3">{t("content.planBoard.otkrytVResheniyah")}</Link>}
-            </div>
-          </div>
+        <PlanWaitingCard title={`${t("content.planBoard.planGotovKUtverzhdeniyu")}${run.run.params.trial ? t("content.planBoard.probnayaNedelya") : ""}`}
+          canApprove={canApprove} approvePrimary={primary === "approve"} busy={busy === "decide"} decisionsHref="/decisions?kind=content.plan"
+          onApprove={() => void decide("approve")} onAskReject={() => setAskReject(true)}
+          note={<>
+            <p>{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(runMonday ?? monday), monday2: labelYmd(addDaysYmd(runMonday ?? monday, 6)) })}</p>
+            {run.run.params.trial && run.run.params.remainingWeeks > 0 && <p>{t("content.planBoard.esliProbnayaNedelyaPodoydet", { remainingWeeks: run.run.params.remainingWeeks })}</p>}
+          </>}>
           <ul className="space-y-1 text-sm text-muted">
             {Object.entries(run.run.result?.perBusiness ?? {}).map(([b, v]) => {
               // round 4: the same count as the week, the list and the calendar — the run's Threads texts included and named
@@ -299,10 +318,19 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
               return <li key={b} data-testid="plan-run-count">{c.threads ? t("content.planBoard.runIdeasSplit", { bizname: BIZ_NAME[b], n: total, feed: c.feed, threads: c.threads, modeword }) : t("content.planBoard.runIdeas", { bizname: BIZ_NAME[b], n: total, modeword })}{v.note ? ` — ${v.note}` : ""}</li>;
             })}
           </ul>
-          <p className="text-xs text-muted">{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(runMonday ?? monday), monday2: labelYmd(addDaysYmd(runMonday ?? monday, 6)) })}</p>
-          {run.run.params.trial && run.run.params.remainingWeeks > 0 && <p className="text-xs text-muted">{t("content.planBoard.esliProbnayaNedelyaPodoydet", { remainingWeeks: run.run.params.remainingWeeks })}</p>}
-        </div>
+        </PlanWaitingCard>
       )}
+      {!waiting && !building && rejected && (
+        <PlanRejectedBanner from={labelYmd(rejected.from)} to={labelYmd(rejected.to)} n={rejected.ideas} canRestore={canWrite} busy={busy === "restore"} onRestore={() => void restoreRun(rejected.runId)} />
+      )}
+      {(() => {
+        if (!askReject || !run) return null;
+        const week = { from: labelYmd(runMonday ?? monday), to: labelYmd(addDaysYmd(runMonday ?? monday, 6)) };
+        const n = Object.keys(run.run.result?.perBusiness ?? {}).reduce((sum, b) => sum + (runIdeaCounts(ideas, run.run.id, b).total || (run.run.result?.perBusiness?.[b]?.ideaIds.length ?? 0)), 0);
+        const text = planRejectText({ ...week, n });
+        return <ConfirmDialog open danger focusCancel title={text.title} description={text.description} confirmLabel={t("content.common.otklonit")} cancelLabel={t("content.common.otmena")} busy={busy === "decide"}
+          onClose={() => setAskReject(false)} onConfirm={async () => { await decide("reject"); setAskReject(false); }} />;
+      })()}
 
       {!pl.on && (
       <FilterChips label={t("content.wp4.view.group")} value={view} onChange={(v) => setView(v === "networks" ? "networks" : "days")}
@@ -396,6 +424,12 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {dropped.length > 0 && (
         <details className="card p-3">
           <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.ubrannyeIdei", { length: dropped.length })}</summary>
+          {rejected && canWrite && (
+            <p className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-2/60 px-2 py-1.5 text-sm" data-testid="plan-dropped-rejected">
+              <span className="min-w-0 text-muted">{t("content.planBoard.rejectedBanner", { from: labelYmd(rejected.from), to: labelYmd(rejected.to) })}</span>
+              <button type="button" className="btn-quiet" disabled={busy === "restore"} onClick={() => void restoreRun(rejected.runId)}>{t("content.planBoard.restorePlan")}</button>
+            </p>
+          )}
           <ul className="mt-2 space-y-1">
             {dropped.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate text-muted">{d.title}</span>

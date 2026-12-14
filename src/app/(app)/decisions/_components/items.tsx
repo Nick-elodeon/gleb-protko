@@ -12,7 +12,18 @@ import { t, intlLocale } from "@/i18n";
 export type RowItem = {
   id: string; kind: string; title: string; body?: string; at: string; href: string; actorName?: string | null;
   notificationId?: string; taskId?: string; actions?: { key: string; label: string }[]; resolvedAt?: string | null; overdue?: boolean;
+  /** Round 7: identical rows folded into this one («×3»); the due time of the task behind it. */
+  count?: number; dueAt?: string | null;
 };
+
+const dayShort = (iso: string) => new Intl.DateTimeFormat(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso)).replace(/\.$/u, "");
+/** «×3» of folded rows and «просрочено с 3 дек» of an overdue task: the marks a row of «Ждут вас» carries next to its title. */
+export function RowMarks({ count, overdue, dueAt }: { count?: number; overdue?: boolean; dueAt?: string | null }) {
+  return <>
+    {count && count > 1 ? <span className="ml-2 inline-block rounded-full bg-stone-2 px-2 py-0.5 align-middle text-micro font-semibold text-ink-2" data-testid="row-times" aria-label={t("decisions.items.timesAria", { n: count })}>{t("decisions.items.times", { n: count })}</span> : null}
+    {overdue && dueAt ? <span className="ml-2 inline-block rounded-full bg-bad/10 px-2 py-0.5 align-middle text-micro font-semibold text-bad-text" data-testid="row-overdue">{t("decisions.items.overdueSince", { date: dayShort(dueAt) })}</span> : null}
+  </>;
+}
 
 const ago = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
@@ -79,11 +90,11 @@ export function NotificationRow({ it, resolved }: { it: RowItem; resolved?: bool
   const step = it.kind === "ai_step";
   const icon = it.kind === "mention" ? "chat" : it.kind === "assignment" || step ? "task" : "bell";
   return (
-    <li className={clsx("space-y-2 px-4 py-3", resolved && "opacity-80")}>
+    <li className={clsx("space-y-2 px-4 py-3", resolved && "opacity-80", it.overdue && !resolved && "border-l-2 border-bad")} data-overdue={it.overdue && !resolved ? "" : undefined}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <Icon name={icon} className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
         <div className="min-w-0 flex-1">
-          <Link href={it.href} className="block font-medium hover:text-primary">{it.title}</Link>
+          <Link href={it.href} className="block font-medium hover:text-primary">{it.title}<RowMarks count={it.count} overdue={it.overdue && !resolved} dueAt={it.dueAt} /></Link>
           {it.body && <p className="line-clamp-2 text-sm text-ink-2">{it.body}</p>}
           <p className="text-xs text-muted">{resolved && it.resolvedAt ? t("decisions.items.resheno", { resolvedAt: ago(it.resolvedAt) }) : ago(it.at)}</p>
         </div>

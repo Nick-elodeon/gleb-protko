@@ -24,6 +24,7 @@ import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
 import { chipOf, dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
 import { groupCounts, type FeedGroup } from "./groups";
+import { foldFeed } from "./fold";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
@@ -48,6 +49,9 @@ export type DecisionItem = {
   approval?: ApprovalView;
   /** Failure items (kind "failure"). */
   failure?: Pick<FailureItem, "source" | "body" | "retry">;
+  /** Round 7: identical rows folded into this one («×3», fold.ts) and their ids. */
+  count?: number;
+  folded?: string[];
   /** «К отправке»: everything OutboxCard needs. */
   outbox?: { draft: string; channel: string | null; contactId: string | null; name: string | null; phone: string | null; email: string | null };
 };
@@ -132,8 +136,17 @@ async function notificationItems(s: Session, opts: { kinds?: NotificationKind[];
     .where(and(eq(n.userId, s.userId), notInArray(n.kind, HIDDEN_KINDS), opts.kinds ? inArray(n.kind, opts.kinds) : undefined,
       opts.resolved ? and(isNotNull(n.resolvedAt), gt(n.resolvedAt, new Date(Date.now() - 30 * 86400_000))) : isNull(n.resolvedAt)))
     .orderBy(opts.resolved ? desc(n.resolvedAt) : desc(n.createdAt)).limit(200);
+  // round 7: an assignment of a task says when the task was due («просрочено с 3 дек»): the task's own due time, while it is open
+  const taskIds = [...new Set(rows.filter((r) => r.n.entityType === "task" && r.n.entityId && /^[0-9a-f-]{36}$/i.test(r.n.entityId)).map((r) => r.n.entityId!))];
+  const due = new Map<string, Date>();
+  if (taskIds.length) {
+    const T = schema.tasks;
+    for (const t of await db().select({ id: T.id, dueAt: T.dueAt, done: T.done }).from(T).where(inArray(T.id, taskIds))) if (t.dueAt && !t.done) due.set(t.id, t.dueAt);
+  }
+  const now = new Date();
   return rows.map(({ n: x, actorName }) => ({
     id: `n:${x.id}`, notificationId: x.id,
+    ...(x.entityType === "task" && x.entityId && due.has(x.entityId) && !opts.resolved ? { dueAt: due.get(x.entityId)!, overdue: due.get(x.entityId)! < now } : {}),
     kind: x.kind === "mentioned" || x.kind === "commented" ? "mention" as const : x.kind === "assigned" || x.kind === "team_handover" ? "assignment" as const : "info" as const,
     title: x.title, body: x.body, at: x.createdAt, href: notificationHref(x), actorName,
     entity: x.entityType && x.entityId ? { type: x.entityType, id: x.entityId } : undefined,
@@ -181,7 +194,9 @@ function sortMine(items: DecisionItem[]): DecisionItem[] {
 const human = (items: DecisionItem[]): DecisionItem[] => items.map((i) => ({ ...i, title: plainTitle(humanizeIsoText(i.title)), ...(i.body ? { body: plainTitle(humanizeIsoText(i.body)) } : {}) }));
 
 export async function decisionsFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
-  return human(await rawFeed(s, tab, filters));
+  const items = human(await rawFeed(s, tab, filters));
+  // round 7: the same task three times is one row «×3»; an assignment of a task already under «Ваши задачи» is not listed again
+  return tab === "mine" || tab === "all" ? foldFeed(items) : items;
 }
 async function rawFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
   if (tab === "mentions") return byKind(await notificationItems(s, { kinds: MENTION_KINDS }), filters.kind);

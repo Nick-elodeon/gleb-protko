@@ -27,14 +27,20 @@ function isActive(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
 }
 
-function CountBadge({ n, tone, label }: { n: number; tone: "bad" | "ink"; label: string }) {
+function CountBadge({ n, tone, label, title }: { n: number; tone: "bad" | "ink"; label: string; title?: string }) {
   if (n <= 0) return null;
   return (
-    <span className={clsx("num rounded-full px-1.5 text-micro font-semibold text-white", tone === "bad" ? "bg-bad" : "bg-ink")}>
+    <span title={title} className={clsx("num rounded-full px-1.5 text-micro font-semibold text-white", tone === "bad" ? "bg-bad" : "bg-ink")}>
       {n > 99 ? "99+" : n}<span className="sr-only"> {label}</span>
     </span>
   );
 }
+/**
+ * Round 7: the red number of «Задачи» is the team's overdue tasks (86), not «your tasks» of «Ждут вас» (6): the tooltip and the
+ * screen-reader name say what it counts, so the two numbers never read as the same thing.
+ */
+export const badgeTitle = (badge: BadgeKey | undefined, label: string, n: number): string =>
+  badge === "overdue" && n > 0 ? tl("nav.nav.overdueTip", { label, n }) : label;
 export const BADGE_LABEL: Record<BadgeKey, string> = { get inbox() { return tl("nav.nav.neprochitannyh"); }, get tasks() { return tl("common.common.zadach"); }, get overdue() { return tl("nav.nav.prosrochennyh"); }, get approvals() { return tl("nav.nav.naSoglasovanii"); }, get orders() { return tl("nav.nav.novyh"); }, get outbox() { return tl("nav.nav.kOtpravke"); }, get decisions() { return tl("nav.nav.zhdutResheniya"); } };
 
 async function postScope(s: Scope) {
@@ -121,13 +127,13 @@ type LinkItem = Pick<NavItem, "href" | "label" | "icon" | "badge" | "only">;
 function SideLink({ it, active, scope, counts }: { it: LinkItem; active: boolean; scope: Scope; counts: Counts }) {
   const n = countFor(counts, it.badge);
   return (
-    <Link href={it.href} aria-current={active ? "page" : undefined} title={it.label}
+    <Link href={it.href} aria-current={active ? "page" : undefined} title={badgeTitle(it.badge, it.label, n)}
       className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors",
         active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
       <Icon name={it.icon} className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
       <span className="min-w-0 flex-1 leading-tight">{it.label}</span>
       {it.only && scope === "all" && <BizDot biz={it.only} />}
-      {it.badge && <CountBadge n={n} tone={it.badge === "overdue" ? "bad" : "ink"} label={BADGE_LABEL[it.badge]} />}
+      {it.badge && <CountBadge n={n} tone={it.badge === "overdue" ? "bad" : "ink"} label={BADGE_LABEL[it.badge]} title={badgeTitle(it.badge, it.label, n)} />}
     </Link>
   );
 }

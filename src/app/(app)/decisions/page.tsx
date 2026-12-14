@@ -38,7 +38,7 @@ const kindLabel = (k: string | undefined): string | null => {
 const row = (i: DecisionItem): RowItem => ({
   id: i.id, kind: i.kind, title: i.title, body: i.body, at: i.at.toISOString(), href: i.href, actorName: i.actorName,
   notificationId: i.notificationId, taskId: i.entity?.type === "task" ? i.entity.id : undefined, actions: i.actions,
-  resolvedAt: i.resolvedAt ? i.resolvedAt.toISOString() : null, overdue: i.overdue,
+  resolvedAt: i.resolvedAt ? i.resolvedAt.toISOString() : null, overdue: i.overdue, count: i.count, dueAt: i.dueAt ? i.dueAt.toISOString() : null,
 });
 
 /** «Решения» v1 (SPEC §3.2): Ждут меня · Упоминания и назначения · Все · Решено. `?kind=outbox` — бывшее «К отправке». */
@@ -77,7 +77,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
     const [row] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, sp.open));
     if (row && (!row.business || session.businesses.includes(row.business))) extra = (await approvalViews(session, [row]))[0] ?? null;
   }
-  const feed = v2 ? await buildTodayFeed(session, { business: filters.business, now }) : null;
+  const feed = v2 ? await buildTodayFeed(session, { business: filters.business, now, returnTo: "/decisions" }) : null;
   const batches = tab === "mine" ? (await openBatches(session)).map((b) => ({ batchKey: b.batchKey, count: b.count, undoUntil: b.undoUntil.toISOString() })) : [];
   const policy = owner && tab === "mine" ? await getApprovalPolicy() : null;
   const team = policy ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.active, true)) : [];

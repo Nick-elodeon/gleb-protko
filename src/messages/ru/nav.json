@@ -31,7 +31,7 @@
   "nav.nav.poiskNedostupen": "Поиск недоступен",
   "nav.nav.poprobuyteNomerTelefonaIli": ". Попробуйте номер телефона или имя.",
   "nav.nav.profil": "Профиль: {user}",
-  "nav.nav.prosrochennyh": "просроченных",
+  "nav.nav.prosrochennyh": "просроченных задач команды",
   "nav.nav.razvernutPodmenyuNastroek": "Развернуть подменю настроек",
   "nav.nav.rezultaty": "Результаты",
   "nav.nav.sozdat": "Создать",
@@ -135,5 +135,6 @@
   "nav.navConfig.zapuskReklamy": "Запуск рекламы",
   "nav.navConfig.reklamaMeta": "Реклама Meta: обзор",
   "nav.navConfig.lentaThreads": "Лента Threads",
-  "nav.navConfig.studiyaNew": "Новый пост (все форматы)"
+  "nav.navConfig.studiyaNew": "Новый пост (все форматы)",
+  "nav.nav.overdueTip": "{label}: {n} — столько задач команды просрочено (все задачи, не только ваши)"
 }

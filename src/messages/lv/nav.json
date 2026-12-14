@@ -31,7 +31,7 @@
   "nav.nav.poiskNedostupen": "Meklēšana nepieejama",
   "nav.nav.poprobuyteNomerTelefonaIli": ". Izmēģiniet tālruņa numuru vai vārdu.",
   "nav.nav.profil": "Profils: {user}",
-  "nav.nav.prosrochennyh": "nokavēti",
+  "nav.nav.prosrochennyh": "nokavēti komandas uzdevumi",
   "nav.nav.razvernutPodmenyuNastroek": "Izvērst iestatījumu apakšizvēlni",
   "nav.nav.rezultaty": "Rezultāti",
   "nav.nav.sozdat": "Izveidot",
@@ -135,5 +135,6 @@
   "nav.navConfig.zapuskReklamy": "Reklāmas palaišana",
   "nav.navConfig.reklamaMeta": "Meta reklāma: pārskats",
   "nav.navConfig.lentaThreads": "Threads plūsma",
-  "nav.navConfig.studiyaNew": "Jauns ieraksts (visi formāti)"
+  "nav.navConfig.studiyaNew": "Jauns ieraksts (visi formāti)",
+  "nav.nav.overdueTip": "{label}: {n} — tik komandas uzdevumu ir nokavēti (visi uzdevumi, ne tikai jūsu)"
 }

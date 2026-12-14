@@ -8,15 +8,22 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui";
 import { t } from "@/i18n";
 import { FEED_GROUP_ORDER, type FeedGroup } from "@/lib/decisions/groups";
-import { groupTitle } from "@/lib/decisions/waiting-text";
+import { groupTitle, waitingBreakdown } from "@/lib/decisions/waiting-text";
+import { RowMarks } from "./items";
 
-type Item = { id: string; kind: string; title: string; body?: string; href: string; at: string; group?: FeedGroup };
+type Item = { id: string; kind: string; title: string; body?: string; href: string; at: string; group?: FeedGroup; count?: number; overdue?: boolean; dueAt?: string | null };
 type Groups = Record<FeedGroup, number>;
 const GROUP_TITLE: Record<FeedGroup, (n: number) => string> = { posts: (n) => groupTitle("posts", n), decisions: (n) => groupTitle("decisions", n), tasks: (n) => groupTitle("tasks", n), assignments: (n) => groupTitle("assignments", n) };
 const KIND: Record<string, string> = { get outbox() { return t("decisions.common.otpravitVruchnuyu"); }, get review() { return t("decisions.quick.proverit"); }, get mention() { return t("decisions.quick.upominanie"); }, get assignment() { return t("decisions.quick.naznachenie"); }, get info() { return t("decisions.quick.kSvedeniyu"); } };
 const HINT_KEY = "gp.tgHintDismissed";
 /** Round 3: the tag says what the row is — «Пост» to approve, «Задача» for technical work, else the kind («Решение» only for a real decision). */
 const tagOf = (i: Pick<Item, "kind" | "group">): string => i.group === "posts" ? t("decisions.quick.tagPost") : i.group === "tasks" ? t("decisions.quick.tagTask") : KIND[i.kind] ?? t("decisions.quick.reshenie2");
+/** Round 7: the sheet's line under «Ждут вас» is what the number is made of («14 — 3 поста, 1 решение, 7 ваших задач»), never the title again. */
+export const sheetMeta = (n: number | null, groups: Groups | null): string | undefined => {
+  if (n == null) return undefined;
+  const parts = groups ? waitingBreakdown(groups) : "";
+  return parts ? `${n} — ${parts}` : undefined;
+};
 /** The row's group: the server sends it (groups.ts); an old payload without it is a decision. */
 const groupOf = (i: Item): FeedGroup => i.group ?? "decisions";
 
@@ -56,7 +63,7 @@ export function DecisionsQuick({ initialN }: { initialN?: number } = {}) {
           <Icon name="decide" className="h-4 w-4" /><span className="num text-sm font-semibold">{n ?? "…"}</span><span className="hidden text-small font-medium xl:inline">{t("decisions.common.zhdutMenya")}</span>
         </button>
       )}
-      <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={n != null ? t("decisions.quick.t", { n }) : undefined} expandHref="/decisions"
+      <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={sheetMeta(n, groups)} expandHref="/decisions"
         footer={<Link href="/decisions" onClick={() => setOpen(false)} className="btn-primary min-h-[44px] w-full">{t("decisions.quick.otkrytResheniya")}</Link>}>
         {items === null ? <EmptyState type="loading" bare rows={4} />
           : items.length === 0 ? <EmptyState type="done" bare title={t("decisions.common.vseResheno")} text={t("decisions.quick.novyhResheniyNet")} />
@@ -69,7 +76,7 @@ export function DecisionsQuick({ initialN }: { initialN?: number } = {}) {
                   <li key={i.id}>
                     <Link href={i.kind === "outbox" ? `/decisions?kind=outbox&task=${i.id.split(":")[1]}` : i.kind === "review" ? "/decisions" : i.href} onClick={() => setOpen(false)} className="flex min-h-[52px] items-start gap-3 px-1 py-2.5 hover:bg-stone">
                       <span className="mt-0.5 shrink-0 rounded-full bg-stone-2 px-2 py-0.5 text-micro font-semibold text-muted">{tagOf(i)}</span>
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{i.title}</span>{i.body && <span className="block truncate text-xs text-muted">{i.body}</span>}</span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{i.title}<RowMarks count={i.count} overdue={i.overdue} dueAt={i.dueAt} /></span>{i.body && <span className="block truncate text-xs text-muted">{i.body}</span>}</span>
                     </Link>
                   </li>
                 ))}

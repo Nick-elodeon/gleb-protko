@@ -1884,5 +1884,9 @@
   "content.poolGrid.makePost": "Izveidot ierakstu",
   "content.poolGrid.otherFormats": "Citi formāti",
   "content.cal.slotFree": "+ brīvs {time}",
-  "content.cal.state.ideaProposal": "Ideja · gaida plāna apstiprinājumu"
+  "content.cal.state.ideaProposal": "Ideja · gaida plāna apstiprinājumu",
+  "content.cw.src.ai": "Mainīts pēc lūguma",
+  "content.cw.src.edit": "Labots manuāli",
+  "content.cw.src.manual": "Veidots bez MI",
+  "content.cw.src.revert": "Atgriezta vecā versija"
 }

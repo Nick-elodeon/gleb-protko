@@ -24,6 +24,10 @@ export const templateLabel = (id: string) => pick({
   editorial: () => t("content.design.tplEditorial"), "split-panel": () => t("content.design.tplSplitPanel"), "float-card": () => t("content.design.tplFloatCard"), minimal: () => t("content.design.tplMinimal"),
   pop: () => t("content.design.tplPop"), "gallery-frame": () => t("content.design.tplGalleryFrame"), steps: () => t("content.design.tplSteps"), "dark-premium": () => t("content.design.tplDarkPremium"), aurora: () => t("content.design.tplAurora"),
 }, id, id);
+/** A stored version note («Дизайн: шаблон dark-premium») shows the template by its human name («Дизайн: шаблон Премиум»). */
+export const versionNoteLabel = (note: string) => note.replace(/(шаблон )([a-z][a-z-]+)/gu, (_m, w: string, id: string) => `${w}${templateLabel(id)}`);
+/** Who made a version: «Изменено по просьбе», «Правка вручную», «Сделано без ИИ», «Возврат к старой версии». */
+export const versionSourceLabel = (s: string) => pick({ ai: () => t("content.cw.src.ai"), edit: () => t("content.cw.src.edit"), manual: () => t("content.cw.src.manual"), revert: () => t("content.cw.src.revert") }, s, t("content.cw.src.edit"));
 /** SA SUITS: one line on what a look fits. */
 export const suitLabel = (id: string) => pick({
   style: () => t("content.dg.suit.style"), editorial: () => t("content.dg.suit.editorial"), "split-panel": () => t("content.dg.suit.splitPanel"), "float-card": () => t("content.dg.suit.floatCard"),

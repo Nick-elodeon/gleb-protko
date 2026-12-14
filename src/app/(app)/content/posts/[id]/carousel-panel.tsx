@@ -20,7 +20,7 @@ import { fmtWhen } from "@/components/content/post-when";
 import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
 import { elementName } from "@/lib/content/editor/element-name";
-import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel } from "@/components/content/carousel/labels";
+import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
 import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
 import type { Dna } from "@/lib/content-core/carousel-design/dna/types";
@@ -51,7 +51,6 @@ type Detail = {
 type Mode = "review" | "edit";
 type EditTab = "text" | "look" | "bg" | "ai";
 type Draft = Record<number, { headline: string; body: string }>;
-const SRC: Record<string, string> = { ai: "content.cw.src.ai", edit: "content.cw.src.edit", manual: "content.cw.src.manual", revert: "content.cw.src.revert" };
 const REASONS = ["hard-to-read", "stripes", "stock-look", "product-distorted", "too-much-text", "wrong-colours", "dull", "wrong-font", "overlap"] as const;
 /** The server redraws every slide of a design switch; past this the page stops waiting (the work may still finish). */
 const DESIGN_TIMEOUT_MS = 120_000;
@@ -378,7 +377,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                   <button key={v.version} type="button" role="radio" aria-checked={(viewVersion ?? p.currentVersion) === v.version} onClick={() => { close(); if (!dirty.length || window.confirm(t("content.cw.leaveAsk"))) { setViewVersion(v.version === p.currentVersion ? null : v.version); setIndex(0); } }}
                     className={clsx("flex min-h-[44px] w-full flex-col items-start rounded-xl px-3 py-1.5 text-left text-sm hover:bg-stone-2", (viewVersion ?? p.currentVersion) === v.version && "bg-primary/10")}>
                     <b>v{v.version}{v.version === p.currentVersion ? ` · ${t("content.cw.current")}` : ""}</b>
-                    <span className="w-full truncate text-xs text-muted">{t(SRC[v.source] ?? "content.cw.src.edit")} · {v.instruction ?? v.headline}</span>
+                    <span className="w-full truncate text-xs text-muted">{versionSourceLabel(v.source)} · {v.instruction ? versionNoteLabel(v.instruction) : v.headline}</span>
                   </button>
                 ))}
               </div>
@@ -575,8 +574,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                     <ul className="divide-y divide-line text-sm" data-testid="versions">
                       {d.versions.map((v) => (
                         <li key={v.version} className="flex flex-wrap items-center gap-2 py-2">
-                          <b>v{v.version}</b><span className="chip border border-line px-2 py-0.5 text-xs">{t(SRC[v.source] ?? "content.cw.src.edit")}</span>
-                          <span className="min-w-0 flex-1 truncate text-ink-2">{v.instruction ?? v.headline}</span>
+                          <b>v{v.version}</b><span className="chip border border-line px-2 py-0.5 text-xs">{versionSourceLabel(v.source)}</span>
+                          <span className="min-w-0 flex-1 truncate text-ink-2">{v.instruction ? versionNoteLabel(v.instruction) : v.headline}</span>
                           {v.version === p.currentVersion ? <span className="text-xs font-bold text-ok-text">{t("content.cw.current")}</span> : (
                             <>
                               <button className="text-xs font-bold text-primary" onClick={() => setCmp([v.version, p.currentVersion])}>{t("content.cw.compare")}</button>

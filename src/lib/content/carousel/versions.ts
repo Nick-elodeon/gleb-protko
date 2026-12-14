@@ -160,6 +160,7 @@ export const DesignChoice = z.object({
   dna: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
+// The template is stored by its id; the version list shows it by its human name (`versionNoteLabel`).
 const designLabel = (d: PostDesign): string => (d.mode === "unique" ? `свой дизайн бренда, вариант ${d.reroll + 1}` : d.mode === "template" ? `шаблон ${d.template}` : "стиль бренда");
 
 /**

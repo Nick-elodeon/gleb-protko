@@ -1884,5 +1884,9 @@
   "content.poolGrid.makePost": "Сделать пост",
   "content.poolGrid.otherFormats": "Другие форматы",
   "content.cal.slotFree": "+ свободно {time}",
-  "content.cal.state.ideaProposal": "Идея · ждёт одобрения плана"
+  "content.cal.state.ideaProposal": "Идея · ждёт одобрения плана",
+  "content.cw.src.ai": "Изменено по просьбе",
+  "content.cw.src.edit": "Правка вручную",
+  "content.cw.src.manual": "Сделано без ИИ",
+  "content.cw.src.revert": "Возврат к старой версии"
 }

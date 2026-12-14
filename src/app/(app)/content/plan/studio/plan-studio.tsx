@@ -4,6 +4,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { t } from "@/i18n";
+import { addDaysYmd, labelYmd } from "@/lib/content/d/pure";
 import { useLocale } from "@/i18n/provider";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
@@ -24,7 +25,7 @@ type RunView = {
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const NETWORKS = ["instagram", "facebook", "threads"] as const;
 
-export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrite, userId, handoff = null }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; brandLang?: Readonly<Record<string, PlanLang>>; canWrite: boolean; userId: string; handoff?: StudioHandoff | null }) {
+export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrite, userId, handoff = null, from = null }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; brandLang?: Readonly<Record<string, PlanLang>>; canWrite: boolean; userId: string; handoff?: StudioHandoff | null; /** Round 4: the week the plan is for (Monday), from «Предложить идеи на неделю» of that week. */ from?: string | null }) {
   const locale = useLocale();
   const toast = useToast();
   const draftKey = `gp-plan-studio:${userId}`;
@@ -118,7 +119,7 @@ export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrit
     if (!canStart) return;
     setStarting(true); setError("");
     try {
-      const r = await api<{ run: RunView }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks: draft.weeks, trial: draft.trial && draft.weeks > 1, goal: goal || undefined, networks: draft.networks, language: draft.language, ...(draft.audience.trim() ? { audienceNotes: draft.audience.trim() } : {}), ...(draft.ideaCount ? { ideaCount: draft.ideaCount } : {}) } });
+      const r = await api<{ run: RunView }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks: draft.weeks, ...(from ? { from } : {}), trial: draft.trial && draft.weeks > 1, goal: goal || undefined, networks: draft.networks, language: draft.language, ...(draft.audience.trim() ? { audienceNotes: draft.audience.trim() } : {}), ...(draft.ideaCount ? { ideaCount: draft.ideaCount } : {}) } });
       setRun(r.run); setChecked(true);
       timer.current = setTimeout(() => void poll(), 1500);
     } catch (e) { setError(e instanceof Error && e.message ? e.message : t("content.planStudio.uncertain")); toast.error(e); }
@@ -144,7 +145,7 @@ export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrit
     <div className="space-y-5" lang={locale}>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <Link href="/content/plan" className="btn-quiet">{t("content.planStudio.back")}</Link>
-        <span className="text-sm text-muted">{t("content.planStudio.title")}</span>
+        <span className="text-sm text-muted" data-testid="studio-week">{t("content.planStudio.title")}{from ? ` · ${labelYmd(from)} — ${labelYmd(addDaysYmd(from, 6))}` : ""}</span>
       </header>
 
       <div className="grid gap-5 lg:grid-cols-2">

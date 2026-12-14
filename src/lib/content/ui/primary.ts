@@ -4,8 +4,10 @@
 
 /** «План» header: «Предложить идеи на неделю» is the main button only for an empty week with no plan waiting or being made
  * (and only once the open plan run is known — it must not flash dark and then turn light). A waiting plan's main button is «Одобрить план». */
-export function planPrimary(s: { runKnown: boolean; waiting: boolean; building: boolean; weekHasIdeas: boolean; canApprove: boolean }): "propose" | "approve" | null {
-  if (s.waiting) return s.canApprove ? "approve" : null;
+export function planPrimary(s: { runKnown: boolean; waiting: boolean; building: boolean; weekHasIdeas: boolean; canApprove: boolean; /** Round 4: the waiting plan is of ANOTHER week than the one on screen. */ waitingElsewhere?: boolean }): "propose" | "approve" | null {
+  // round 4: a plan of another week waiting does not take the main button of an empty week: «Предложить идеи на неделю» for THIS week
+  // stays dark; the other week's plan is a light banner «План на 14–20 дек ждёт одобрения → Показать»
+  if (s.waiting && !s.waitingElsewhere) return s.canApprove ? "approve" : null;
   if (!s.runKnown || s.building || s.weekHasIdeas) return null;
   return "propose";
 }

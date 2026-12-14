@@ -91,6 +91,9 @@ describe("3. one dark main button per screen state", () => {
     expect(planPrimary({ ...s, weekHasIdeas: true })).toBeNull();
     expect(planPrimary({ ...s, building: true })).toBeNull();
     expect(planPrimary({ ...s, runKnown: false })).toBeNull(); // no dark flash before the open run is known
+    // round 4: a plan of ANOTHER week waiting leaves the empty week its own «Предложить идеи на неделю»
+    expect(planPrimary({ ...s, waiting: true, waitingElsewhere: true })).toBe("propose");
+    expect(planPrimary({ ...s, waiting: true, waitingElsewhere: true, weekHasIdeas: true })).toBeNull();
   });
   it("calendar: the empty week's main button is «Предложить идеи на неделю»", () => {
     expect(calendarPrimary({ empty: true, canWrite: true, filtered: false })).toBe("propose");

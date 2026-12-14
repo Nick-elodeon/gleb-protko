@@ -1864,7 +1864,6 @@
   "content.postPage.preparing": "Готовлю пост… {step}",
   "content.postPage.preparingHint": "Страница обновится сама, когда пост будет готов. Вкладку можно закрыть — работа идёт на сервере.",
   "content.postPage.preparingPill": "Готовлю пост",
-  "content.planBoard.showWeek": "Показать неделю {from} — {to}",
   "content.planBoard.analytics": "Аналитика",
   "content.planBoard.analyticsHint": "Лидеры идей, разбор роликов и черновики по плану",
   "content.planBoard.ideaMore": "Ещё действия с идеей",
@@ -1894,5 +1893,7 @@
   "content.audience.new": "новые",
   "content.audience.compare": "сравнивают",
   "content.audience.ready": "готовы купить",
-  "content.planList.more": "Ещё"
+  "content.planList.more": "Ещё",
+  "content.planBoard.waitingOther": "План на {from} — {to} ждёт одобрения",
+  "content.planBoard.showIt": "Показать →"
 }

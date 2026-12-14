@@ -1864,7 +1864,6 @@
   "content.postPage.preparing": "Gatavoju ierakstu… {step}",
   "content.postPage.preparingHint": "Lapa atjaunosies pati, kad ieraksts būs gatavs. Cilni var aizvērt — darbs notiek serverī.",
   "content.postPage.preparingPill": "Gatavoju ierakstu",
-  "content.planBoard.showWeek": "Rādīt nedēļu {from} — {to}",
   "content.planBoard.analytics": "Analītika",
   "content.planBoard.analyticsHint": "Ideju līderi, video analīze un melnraksti pēc plāna",
   "content.planBoard.ideaMore": "Citas darbības ar ideju",
@@ -1894,5 +1893,7 @@
   "content.audience.new": "jaunie",
   "content.audience.compare": "salīdzina",
   "content.audience.ready": "gatavi pirkt",
-  "content.planList.more": "Vēl"
+  "content.planList.more": "Vēl",
+  "content.planBoard.waitingOther": "Plāns {from} — {to} gaida apstiprinājumu",
+  "content.planBoard.showIt": "Parādīt →"
 }

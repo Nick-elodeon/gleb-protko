@@ -224,7 +224,10 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const runOffset = runMonday ? Math.round((Date.parse(runMonday) - Date.parse(mondayOf(today))) / (7 * 86400000)) : null;
   const weekHasIdeas = visible.some((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
   const businessesInRun = run?.run.businesses ?? [];
-  const primary = planPrimary({ runKnown, waiting: !!waiting, building: !!building, weekHasIdeas, canApprove });
+  const waitingElsewhere = !!waiting && runOffset !== null && runOffset !== offset;
+  const primary = planPrimary({ runKnown, waiting: !!waiting, building: !!building, weekHasIdeas, canApprove, waitingElsewhere });
+  // «Предложить идеи на неделю» proposes for the week on screen (a past week: from this week on)
+  const proposeHref = offset > 0 ? `/content/plan/studio?from=${monday}` : "/content/plan/studio";
 
   return (
     <div className="space-y-5">
@@ -241,7 +244,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <div className="flex flex-wrap gap-2">
             <button className="btn-ghost px-3" onClick={() => setAddOpen(true)}>{t("content.planBoard.dobavitIdeyu")}</button>
             {/* one primary per state: «Предложить идеи на неделю» only while the week is empty and nothing waits for approval */}
-            <Link href="/content/plan/studio" className={clsx(primary === "propose" ? "btn-primary" : "btn-ghost", "px-3")} data-primary={primary === "propose" ? "" : undefined} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
+            <Link href={proposeHref} className={clsx(primary === "propose" ? "btn-primary" : "btn-ghost", "px-3")} data-primary={primary === "propose" ? "" : undefined} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
           </div>
         )}
       </header>
@@ -269,12 +272,18 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </div>
       )}
       {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad-text" role="alert">{run.run.error ?? t("content.planBoard.neUdalosSobratPlan")} <Link className="btn-quiet" href="/content/plan/studio">{t("content.planBoard.povtorit")}</Link></div>}
-      {waiting && run && (
+      {waiting && run && waitingElsewhere && runMonday && (
+        // round 4: the plan of another week is a light banner — the empty week on screen keeps «Предложить идеи на неделю» as its main button
+        <div className="card flex flex-wrap items-center gap-3 p-3 text-sm" role="status" data-testid="plan-waiting-elsewhere">
+          <span className="min-w-0 flex-1">{t("content.planBoard.waitingOther", { from: labelYmd(runMonday), to: labelYmd(addDaysYmd(runMonday, 6)) })}</span>
+          <button type="button" className="btn-ghost px-3" onClick={() => setOffset(runOffset!)} data-testid="plan-show-run-week">{t("content.planBoard.showIt")}</button>
+        </div>
+      )}
+      {waiting && run && !waitingElsewhere && (
         <div className="card space-y-3 border-primary/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="h2">{t("content.planBoard.planGotovKUtverzhdeniyu")}{run.run.params.trial ? t("content.planBoard.probnayaNedelya") : ""}</p>
             <div className="flex flex-wrap gap-2">
-              {runOffset !== null && runOffset !== offset && runMonday && <button type="button" className="btn-ghost px-3" onClick={() => setOffset(runOffset)} data-testid="plan-show-run-week">{t("content.planBoard.showWeek", { from: labelYmd(runMonday), to: labelYmd(addDaysYmd(runMonday, 6)) })}</button>}
               {canApprove ? <>
                 <button className={primary === "approve" ? "btn-primary px-3" : "btn-ghost px-3"} disabled={busy === "decide"} onClick={() => decide("approve")} data-testid="plan-approve">{t("content.planBoard.utverditPlan")}</button>
                 <button className="btn-ghost px-3" disabled={busy === "decide"} onClick={() => decide("reject")}>{t("content.common.otklonit")}</button>

@@ -10,7 +10,7 @@ import { brandFirstLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
 export const dynamic = "force-dynamic";
 
 /** The plan studio: its own screen for «Собрать план» (was a dialog on the plan page). */
-export default async function PlanStudioPage({ searchParams }: { searchParams: Promise<{ build?: string; goal?: string; biz?: string; lang?: string }> }) {
+export default async function PlanStudioPage({ searchParams }: { searchParams: Promise<{ build?: string; goal?: string; biz?: string; lang?: string; from?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession("viewer");
   // P1-15: each business's own language; the studio picks by the businesses chosen (the header's one by default)
@@ -19,7 +19,7 @@ export default async function PlanStudioPage({ searchParams }: { searchParams: P
   return (
     <PlanStudio
       businesses={s.businesses} scope={scope} aiReady={await aiReady()} brandLang={brandLang}
-      handoff={parseHandoff(sp, s.businesses)} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} userId={s.userId}
+      handoff={parseHandoff(sp, s.businesses)} from={typeof sp.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.from) ? sp.from : null} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} userId={s.userId}
     />
   );
 }

@@ -143,7 +143,7 @@ describe("composer regions and controls (SA workspace-readiness + ai-composer)",
     const html = renderToStaticMarkup(<><C.Workboard state={{ kind: "loaded", data }} links={links} onRetry={() => undefined} /><C.ActivityGrid state={{ kind: "loaded", data }} links={links} /></>);
     for (const href of Object.values(links)) expect(html).toContain(`href="${href.replace(/&/gu, "&amp;")}"`);
     expect(html).toContain("aria-label=\"Ждёт одобрения: 2. Открыть\"");
-    expect(html).toContain("↑ 2 к прошлым 7 дням");
+    expect(html).toContain("↑ 2 к прошлой неделе");
     expect(html).toContain('data-trend="up"');
     expect(html).toContain('href="/content/posts/u1?returnTo=%2F"');
     expect(html).toContain('<time dateTime="2026-12-09T10:00:00.000Z"');

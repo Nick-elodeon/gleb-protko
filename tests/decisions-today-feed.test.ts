@@ -69,8 +69,9 @@ describe("feed: filter and types", () => {
     expect(c.model.title).toBe("Одобрить «Кухня в Иманте»");
     expect(c.model.yesLabel).toBe("Одобрить и запланировать");
     expect(c.model.yesHref).toMatch(/^\/content\/posts\/[0-9a-f-]{36}\?approve=1&returnTo=%2F$/);
-    expect(c.model.effect).toMatch(/«Когда выпустить\?»/);
-    expect(c.model.undo).toMatch(/после выхода только вручную в Instagram/);
+    // round 7: before a time is chosen the card says when the post would go; «Отменить можно до …» only after the approval
+    expect(c.model.effect).toMatch(/^Выйдет в ближайшее свободное время: .+ \(можно изменить\)\./);
+    expect(c.model.undo).toBe("");
     expect(c.model.preview?.imageUrls).toEqual(["/api/files/x/y.jpg"]);
     expect(c.model.deadlineLabel).toMatch(/^ответ до /);
     expect(c.model.source.kind).toBe("rule");

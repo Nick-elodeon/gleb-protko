@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ChangeEvent } from "react";
 import { Icon } from "../ui";
 import { fmtDateTime, rigaLocalToIso, toRigaLocalInput } from "./datetime";
 
@@ -22,6 +22,33 @@ function maskDate(raw: string) {
 function maskTime(raw: string) {
   const d = raw.replace(/\D/g, "").slice(0, 4);
   return d.length <= 2 ? d : `${d.slice(0, 2)}:${d.slice(2)}`;
+}
+
+/**
+ * Round 4: a real input mask. Typing into a full «14.12.2026» (or «18:00») overwrites the digit after the caret — no select-all needed —
+ * and the caret stays where the person types (it no longer jumps to the end). Pure: the new text and caret from what the browser holds.
+ */
+export function maskedEdit(raw: string, caret: number, maxDigits: number, mask: (s: string) => string, inserted: boolean): { value: string; caret: number } {
+  let text = raw;
+  if (inserted && text.replace(/\D/g, "").length > maxDigits) {
+    for (let i = caret; i < text.length; i++) if (/\d/.test(text[i]!)) { text = text.slice(0, i) + text.slice(i + 1); break; }
+  }
+  const before = text.slice(0, caret).replace(/\D/g, "").length;
+  const value = mask(text);
+  let pos = 0, seen = 0;
+  while (pos < value.length && seen < before) { if (/\d/.test(value[pos]!)) seen++; pos++; }
+  if (inserted && (value[pos] === "." || value[pos] === ":")) pos++;
+  return { value, caret: Math.min(pos, value.length) };
+}
+export const maskDateText = (raw: string) => maskDate(raw);
+export const maskTimeText = (raw: string) => maskTime(raw);
+/** Reads an input event through `maskedEdit` and puts the caret back after React writes the value. */
+function onMasked(e: ChangeEvent<HTMLInputElement>, maxDigits: number, mask: (s: string) => string): string {
+  const el = e.target;
+  const inserted = ((e.nativeEvent as InputEvent).inputType ?? "insertText").startsWith("insert");
+  const r = maskedEdit(el.value, el.selectionStart ?? el.value.length, maxDigits, mask, inserted);
+  requestAnimationFrame(() => { if (document.activeElement === el) el.setSelectionRange(r.caret, r.caret); });
+  return r.value;
 }
 
 /**
@@ -64,18 +91,18 @@ export function DateTimeField({ value, onChange, label, required, disabled, name
       {label && <label htmlFor={id} className="label">{label}{required && <span aria-hidden className="text-bad-text"> *</span>}</label>}
       <div className="flex gap-2">
         <div className="relative min-w-0 flex-[3]">
-          <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={10} required={required} disabled={disabled}
+          <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={11} required={required} disabled={disabled}
             aria-invalid={!dateOk} aria-describedby={`${id}-h`} className="input num pr-10" value={date}
-            onChange={(e) => { const v = maskDate(e.target.value); setDate(v); commit(v, time); }} />
+            onChange={(e) => { const v = onMasked(e, 8, maskDate); setDate(v); commit(v, time); }} />
           <button type="button" disabled={disabled} aria-label="Выбрать дату в календаре" onClick={() => picker.current?.showPicker?.()}
             className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink"><Icon name="calendar" className="h-4 w-4" /></button>
           <input ref={picker} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" value={fromRu(date) ?? ""}
             onChange={(e) => { const v = toRu(e.target.value); setDate(v); commit(v, time); }} />
         </div>
         {!dateOnly && (
-          <input type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={5} disabled={disabled} aria-invalid={!timeOk}
+          <input type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={6} disabled={disabled} aria-invalid={!timeOk}
             aria-label={label ? `${label}: время, 24 часа` : "Время, 24 часа"} className="input num min-w-0 flex-[2] text-center" value={time}
-            onChange={(e) => { const v = maskTime(e.target.value); setTime(v); commit(date, v); }} />
+            onChange={(e) => { const v = onMasked(e, 4, maskTime); setTime(v); commit(date, v); }} />
         )}
       </div>
       {name && <input type="hidden" name={name} value={iso} />}
@@ -106,8 +133,8 @@ export function DateField({ value, onChange, label, disabled, className, ariaLab
     <div className={className}>
       {label && <label htmlFor={id} className="label">{label}</label>}
       <div className="relative">
-        <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={10} disabled={disabled} aria-label={label ? undefined : ariaLabel}
-          aria-invalid={!ok} className="input num pr-10" value={text} onChange={(e) => put(maskDate(e.target.value))} />
+        <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={11} disabled={disabled} aria-label={label ? undefined : ariaLabel}
+          aria-invalid={!ok} className="input num pr-10" value={text} onChange={(e) => put(onMasked(e, 8, maskDate))} />
         <button type="button" disabled={disabled} aria-label="Выбрать дату в календаре" onClick={() => picker.current?.showPicker?.()}
           className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink"><Icon name="calendar" className="h-4 w-4" /></button>
         <input ref={picker} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" value={fromRu(text) ?? ""}
@@ -129,9 +156,9 @@ export function TimeField({ value, onChange, label, disabled, className, ariaLab
   return (
     <div className={className}>
       {label && <label htmlFor={id} className="label">{label}</label>}
-      <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={5} disabled={disabled} aria-invalid={!!text && !ok}
+      <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={6} disabled={disabled} aria-invalid={!!text && !ok}
         aria-label={label ? undefined : ariaLabel ?? "Время, 24 часа"} className="input num text-center" value={text}
-        onChange={(e) => { const v = maskTime(e.target.value); setText(v); if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) && v !== value) onChange(v); }} />
+        onChange={(e) => { const v = onMasked(e, 4, maskTime); setText(v); if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) && v !== value) onChange(v); }} />
     </div>
   );
 }

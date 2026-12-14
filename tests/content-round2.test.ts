@@ -50,7 +50,7 @@ describe("2. «Когда выпустить?» defaults", () => {
     const at = wallToInstant("2026-12-18", "18:00");
     expect(momentLabel(at)).toBe("пт 18 дек, 18:00");
     expect(confirmLabel(1, at)).toBe("Одобрить и запланировать на пт 18 дек, 18:00");
-    expect(confirmLabel(9, at)).toMatch(/^Одобрить и запланировать 9 публикаций/);
+    expect(confirmLabel(9, at)).toMatch(/^Одобрить и запланировать 9 постов/);
   });
   it("«Повторять»: the first date is the nearest chosen weekday; «пн» moves it to the next Monday; «До» is four weeks later", () => {
     expect(nearestStart("weekly", [1], "08:00", NOW)).toBe("2026-12-21");
@@ -61,7 +61,11 @@ describe("2. «Когда выпустить?» defaults", () => {
     const p1 = withRule(p0, { byWeekday: [1] }, NOW);
     expect(p1.start).toBe("2026-12-21");
     expect(isoWeekday(p1.start)).toBe(1);
-    expect(p1.until).toBe(addDaysYmd("2026-12-21", UNTIL_DEFAULT_DAYS));
+    // round 4: choosing a weekday never resets «До» (it stays four weeks after the first chosen moment)
+    expect(p1.until).toBe(p0.until);
+    expect(p0.until).toBe(addDaysYmd("2026-12-18", UNTIL_DEFAULT_DAYS));
+    // a «До» before the new first date moves to four weeks after it
+    expect(withRule({ ...p0, until: "2026-12-19" }, { byWeekday: [1] }, NOW).until).toBe(addDaysYmd("2026-12-21", UNTIL_DEFAULT_DAYS));
     // «До» the person changed stays
     const p2 = withRule({ ...p1, until: "2027-03-01" }, { byWeekday: [1, 3] }, NOW);
     expect(p2.until).toBe("2027-03-01");

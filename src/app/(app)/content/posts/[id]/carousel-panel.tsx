@@ -793,7 +793,7 @@ function PublishDialog({ open, onClose, postId, busy, blocked, planned, schedule
             ))}
           </div>
         </div>
-        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} disabled={busy} slotAt={slotAt} />
+        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} reserveSticker={!data?.storyOnly} disabled={busy} slotAt={slotAt} />
         {data && <p className="min-h-[2.5rem] text-sm text-ink-2" data-testid="when-channels">{channelsNote(data.accounts.filter((a) => picked.has(a.channel)).map((a) => (a.auto ? a.network : `manual:${a.network}`)), { sticker: format === "story" && plan.sticker.on })} {t("content.cw.publishNote")}</p>}
         {/* round 3: «Отмена» and the main button always share one row (a long «… на пт 18 дек, 18:00» wraps inside its button) */}
         <div className="flex items-stretch justify-end gap-2" data-testid="publish-footer">

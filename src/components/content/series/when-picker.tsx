@@ -67,17 +67,20 @@ export function initialPlan(when: string | null, sticker?: { link?: string; note
   return {
     mode: "once", when: base, freq: "weekly", every2: false, byWeekday: [isoWeekday(first.date)], time: first.time,
     start: first.date, until: addDaysYmd(first.date, UNTIL_DEFAULT_DAYS), dates: [], times: {}, exdates: [], shifts: {},
-    sticker: { on: !!sticker, link: sticker?.link ?? "", note: sticker?.note ?? "" },
+    // round 4: the sticker box starts OFF; only a story that already has a sticker (a link or a note) opens with it on
+    sticker: { on: !!(sticker?.link?.trim() || sticker?.note?.trim()), link: sticker?.link ?? "", note: sticker?.note ?? "" },
   };
 }
 
-/** A weekday chip / frequency change: the first date goes to the nearest day the rule takes; «До» keeps its four weeks when it was not changed. */
+/**
+ * A weekday chip / frequency change: the first date goes to the nearest day the rule takes. Round 4: «До» stays as it is (a weekday never
+ * resets it); only a «До» that would fall before the new first date moves to four weeks after it.
+ */
 export function withRule(p: WhenPlan, patch: Partial<Pick<WhenPlan, "freq" | "byWeekday" | "time">>, now = Date.now(), fromDate?: string): WhenPlan {
   const next = { ...p, ...patch, shifts: {}, exdates: [] };
   if (next.freq === "weekly" && !next.byWeekday.length) return next;
   const start = nearestStart(next.freq, next.byWeekday, next.time, now, fromDate);
-  const untilWasDefault = p.until === addDaysYmd(p.start, UNTIL_DEFAULT_DAYS);
-  return { ...next, start, until: untilWasDefault || p.until < start ? addDaysYmd(start, UNTIL_DEFAULT_DAYS) : p.until };
+  return { ...next, start, until: p.until < start ? addDaysYmd(start, UNTIL_DEFAULT_DAYS) : p.until };
 }
 
 /** «пт 18 дек, 18:00» — the moment on the confirm button. */
@@ -186,8 +189,10 @@ function MultiMonth({ picked, onToggle, today }: { picked: readonly string[]; on
  * The picker. `allowSeries` false (a post that already is one of a series) shows only «Один раз».
  * `story` shows the sticker switch (owner 13.12: stickers / links / polls / music → a Telegram reminder instead of the API).
  */
-export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, disabled, modes = ["once", "dates", "repeat"], slotAt = null }: {
+export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, reserveSticker = false, disabled, modes = ["once", "dates", "repeat"], slotAt = null }: {
   plan: WhenPlan; setPlan: (fn: (p: WhenPlan) => WhenPlan) => void; allowSeries?: boolean; story?: boolean; disabled?: boolean;
+  /** Round 4: the window can switch «Пост в ленте ↔ Сторис»: the sticker block keeps its place (hidden) so nothing jumps under the cursor. */
+  reserveSticker?: boolean;
   /** The brand's nearest free time: «Один раз» says so when it stands on it. */
   slotAt?: string | null;
   /** Which choices the segmented control offers (the calendar «Повторить» has no «Один раз»). */
@@ -234,7 +239,8 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
       </div>
 
       {plan.mode === "once" && <DateTimeField value={plan.when} onChange={(when) => set({ when })} hint={false} disabled={disabled} className="w-full" />}
-      {plan.mode === "once" && slotAt && plan.when && Date.parse(plan.when) === Date.parse(slotAt) && <p className="text-xs text-muted" data-testid="when-slot-hint">{tl("series.slotHint")}</p>}
+      {/* round 4: the line keeps its place when the time is changed (the buttons below never move under the cursor) */}
+      {plan.mode === "once" && slotAt && <p className={clsx("min-h-[1.25rem] text-xs text-muted", !(plan.when && Date.parse(plan.when) === Date.parse(slotAt)) && "invisible")} aria-hidden={!(plan.when && Date.parse(plan.when) === Date.parse(slotAt)) || undefined} data-testid="when-slot-hint">{tl("series.slotHint")}</p>}
 
       {plan.mode === "repeat" && (
         <div className="space-y-3">
@@ -322,9 +328,10 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, d
         </div>
       )}
 
-      {story && (
-        // round 3: the sticker fields are always in place (disabled while off): ticking the box never moves the window under the cursor
-        <div className="space-y-2 rounded-xl border border-line p-3" data-testid="story-sticker">
+      {(story || reserveSticker) && (
+        // round 3: the sticker fields are always in place (disabled while off): ticking the box never moves the window under the cursor;
+        // round 4: with `reserveSticker` the block keeps its place for a feed post too (hidden), so «Пост в ленте → Сторис» does not grow the window
+        <div className={clsx("space-y-2 rounded-xl border border-line p-3", !story && "invisible")} aria-hidden={!story || undefined} inert={!story || undefined} data-testid="story-sticker">
           <label className="flex items-start gap-2 text-sm font-semibold">
             <input type="checkbox" className="mt-0.5 h-5 w-5" checked={plan.sticker.on} disabled={disabled} onChange={(e) => set({ sticker: { ...plan.sticker, on: e.target.checked } })} />
             {tl("series.sticker.toggle")}

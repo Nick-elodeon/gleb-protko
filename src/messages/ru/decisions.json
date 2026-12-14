@@ -139,7 +139,6 @@
   "decisions.decisions.tekstyGotovySkopiruyteIli": "Тексты готовы. Скопируйте или откройте WhatsApp, отправьте и нажмите «Отправлено».",
   "decisions.decisions.tip": "Тип: ",
   "decisions.decisions.upominaniya": "Упоминания",
-  "decisions.decisions.upominaniyaINaznacheniya": "Упоминания и назначения",
   "decisions.decisions.vse": "Все",
   "decisions.decisions.vseChtoZhdetVashego": "Всё, что ждёт вашего решения: одобрить, отправить вручную, проверить задачу, ответить на упоминание.",
   "decisions.decisions.vseTipy": "Все типы",
@@ -559,5 +558,6 @@
   "decisions.items.timesAria": "{n, plural, one{# такая задача} few{# одинаковые задачи} many{# одинаковых задач} other{# одинаковых задачи}}",
   "decisions.items.overdueSince": "просрочено с {date}",
   "decisions.postCard.effectSlot": "Выйдет в ближайшее свободное время: {when} (можно изменить). Куда: {where}.",
-  "decisions.postCard.effectAt": "Выйдет: {when} (можно изменить). Куда: {where}."
+  "decisions.postCard.effectAt": "Выйдет: {when} (можно изменить). Куда: {where}.",
+  "decisions.waiting.threads": "Threads: {n, plural, one{# текст ждёт} few{# текста ждут} many{# текстов ждут} other{# текста ждут}} одобрения в «Ленте Threads» →"
 }

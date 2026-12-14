@@ -1332,7 +1332,7 @@
   "content.cw.slideN": "Slaids {n}",
   "content.cw.slideOf": "Slaids {n} no {m}",
   "content.cw.railItem": "Slaids {n}: {role}",
-  "content.cw.flag": "Ir ko pārbaudīt",
+  "content.cw.flag": "Slaidā ir pārbaudes piezīme",
   "content.cw.prev": "Iepriekšējais slaids",
   "content.cw.next": "Nākamais slaids",
   "content.cw.openLarge": "Atvērt slaidu {n} lielāku",
@@ -1954,5 +1954,6 @@
   "content.realise.photosByDate": "Dienas — pēc uzņemšanas datuma (ja tā nav — pēc augšupielādes datuma), kā sadaļā «Foto un video».",
   "content.poolGrid.brandAskTitle": "Pārvietot foto uz «{biz}»?",
   "content.poolGrid.brandAskText": "Foto tiks piedāvāts šī zīmola ierakstiem, nevis iepriekšējā. Atgriezt var uzreiz ar «Atcelt» vai tepat.",
-  "content.poolGrid.brandAskOk": "Pārvietot"
+  "content.poolGrid.brandAskOk": "Pārvietot",
+  "content.cal.legend.group.making": "Tiek gatavots"
 }

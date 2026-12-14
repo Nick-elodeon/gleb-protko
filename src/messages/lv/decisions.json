@@ -139,7 +139,6 @@
   "decisions.decisions.tekstyGotovySkopiruyteIli": "Teksti ir gatavi. Nokopējiet vai atveriet WhatsApp, nosūtiet un nospiediet «Nosūtīts».",
   "decisions.decisions.tip": "Veids: ",
   "decisions.decisions.upominaniya": "Pieminējumi",
-  "decisions.decisions.upominaniyaINaznacheniya": "Pieminējumi un norīkojumi",
   "decisions.decisions.vse": "Visi",
   "decisions.decisions.vseChtoZhdetVashego": "Viss, kas gaida jūsu lēmumu: apstiprināt, nosūtīt manuāli, pārbaudīt uzdevumu, atbildēt uz pieminējumu.",
   "decisions.decisions.vseTipy": "Visi veidi",
@@ -559,5 +558,6 @@
   "decisions.items.timesAria": "{n, plural, one{# šāds uzdevums} other{# vienādi uzdevumi}}",
   "decisions.items.overdueSince": "nokavēts kopš {date}",
   "decisions.postCard.effectSlot": "Iznāks tuvākajā brīvajā laikā: {when} (var mainīt). Kur: {where}.",
-  "decisions.postCard.effectAt": "Iznāks: {when} (var mainīt). Kur: {where}."
+  "decisions.postCard.effectAt": "Iznāks: {when} (var mainīt). Kur: {where}.",
+  "decisions.waiting.threads": "Threads: {n, plural, one{# teksts gaida} other{# teksti gaida}} apstiprinājumu «Threads lentē» →"
 }

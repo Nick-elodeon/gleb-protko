@@ -1332,7 +1332,7 @@
   "content.cw.slideN": "Слайд {n}",
   "content.cw.slideOf": "Слайд {n} из {m}",
   "content.cw.railItem": "Слайд {n}: {role}",
-  "content.cw.flag": "Есть что проверить",
+  "content.cw.flag": "На слайде есть замечание проверки",
   "content.cw.prev": "Предыдущий слайд",
   "content.cw.next": "Следующий слайд",
   "content.cw.openLarge": "Открыть слайд {n} крупно",
@@ -1954,5 +1954,6 @@
   "content.realise.photosByDate": "Дни — по дате съёмки (если её нет — по дате загрузки), как в «Фото и видео».",
   "content.poolGrid.brandAskTitle": "Перенести фото в «{biz}»?",
   "content.poolGrid.brandAskText": "Фото будет предлагаться для постов этого бренда, а не прежнего. Вернуть можно сразу кнопкой «Отменить» или здесь же.",
-  "content.poolGrid.brandAskOk": "Перенести"
+  "content.poolGrid.brandAskOk": "Перенести",
+  "content.cal.legend.group.making": "Готовится"
 }

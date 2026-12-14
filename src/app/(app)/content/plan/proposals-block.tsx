@@ -87,7 +87,7 @@ export function ProposalsBlock({ data, period, brands, today, canWrite, canDecid
                     {it.business && <span>{BIZ_NAME[it.business]}</span>}
                   </span>
                   <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
-                  {(it.hook || it.reason) && <span className="block truncate text-xs text-muted">{oneLine(it.hook || it.reason || "")}</span>}
+                  {(() => { const line = oneLine(it.hook || it.reason || ""); return line && line !== oneLine(it.title) ? <span className="block truncate text-xs text-muted">{line}</span> : null; })()}
                 </button>
                 {canDecide && (
                   <span className="flex shrink-0 items-center gap-1">

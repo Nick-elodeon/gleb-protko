@@ -22,6 +22,12 @@ export function awaitsApproval(p: { status: string; deletedAt?: Date | null }, c
   return p.status === "pending_approval" || (p.status === "ready" && cardOpen);
 }
 
+/**
+ * Round 7: the status a person sees for a post — a «ready» post whose approval card is open IS «Ждёт одобрения» (`pending_approval`) on
+ * every screen: the Library, «Посты», /decisions and «Сегодня → Последние посты» (it said «Готов» there while the rest said «Ждёт одобрения»).
+ */
+export const shownPostStatus = (status: string, cardOpen: boolean): string => (status === "ready" && cardOpen ? "pending_approval" : status);
+
 /** `where` part: the open approval card of the post row in the query. */
 export const openCardOfPost = (): SQL => {
   const A = schema.approvals;

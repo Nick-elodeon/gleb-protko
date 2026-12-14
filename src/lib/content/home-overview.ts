@@ -10,7 +10,7 @@ import type { Business } from "@/lib/db/schema";
 import type { Session } from "@/lib/auth";
 import { notThreadsFeedRow } from "./d/threads-sql";
 import { livePost } from "@/lib/content/live-posts";
-import { awaitingApprovalCond } from "@/lib/content/awaiting-approval";
+import { awaitingApprovalCond, openCardPostIds, shownPostStatus } from "@/lib/content/awaiting-approval";
 
 const item = z.object({
   id: z.string().min(1), business: z.enum(["polar", "homestory"]), format: z.string(), title: z.string().min(1), status: z.string().min(1),
@@ -55,10 +55,12 @@ export async function contentOverview(s: Session, only: Business | "all", now = 
   const thumbOf = (p: typeof P.$inferSelect) => p.coverAssetId ?? p.outputAssetIds?.[0] ?? p.sourceAssetIds?.[0] ?? null;
   const ids = [...new Set([...upcomingRows, ...recentRows].map(thumbOf).filter((x): x is string => Boolean(x)))];
   const assets = ids.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey, kind: schema.assets.kind, vis: schema.assets.visibility }).from(schema.assets).where(inArray(schema.assets.id, ids)) : [];
+  // round 7: the one rule of awaiting-approval.ts — a «ready» post with an open card is «Ждёт одобрения» here too, not «Готов»
+  const cards = await openCardPostIds([...upcomingRows, ...recentRows].filter((p) => p.status === "ready").map((p) => p.id));
   const project = (p: typeof P.$inferSelect) => {
     const a = assets.find((x) => x.id === thumbOf(p));
     return {
-      id: p.id, business: p.business, format: p.format, title: postTitle(p) || "—", status: p.status,
+      id: p.id, business: p.business, format: p.format, title: postTitle(p) || "—", status: shownPostStatus(p.status, cards.has(p.id)),
       scheduledAt: p.scheduledAt ? p.scheduledAt.toISOString() : null, updatedAt: p.updatedAt.toISOString(),
       coverUrl: a && a.kind === "image" && a.vis === "public" && /^[\w./-]+$/u.test(a.key) ? `/api/files/${a.key}` : null,
     };

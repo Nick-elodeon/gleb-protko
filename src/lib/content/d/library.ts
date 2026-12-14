@@ -14,7 +14,7 @@ import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
 import { buildPercent, isDeletableStatus, slideCountOf, sortRows, type LibrarySort } from "./library-status";
 import { isUrgent, shownStatus } from "./library-shown";
-import { awaitingApprovalCond, openCardOfPost, openCardPostIds } from "@/lib/content/awaiting-approval";
+import { awaitingApprovalCond, openCardOfPost, openCardPostIds, shownPostStatus } from "@/lib/content/awaiting-approval";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -247,7 +247,7 @@ function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
 }
 
 /** The status a card works with: «ready» + an open approval card = «pending_approval» (one definition, awaiting-approval.ts). */
-const withCard = (status: string, cardOpen: boolean) => (status === "ready" && cardOpen ? "pending_approval" : status);
+const withCard = shownPostStatus;
 /** What a card shows: a post that waits for approval says so whatever its deliveries say (one number on every screen). */
 const shownOf = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => (status === "pending_approval" ? status : shownStatus(status, has, dels));
 

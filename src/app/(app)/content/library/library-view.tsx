@@ -30,7 +30,9 @@ function AfterDelay({ children }: { children: React.ReactNode }) {
   return shown ? <>{children}</> : null;
 }
 
-export function LibraryView({ businesses, writable, scope = "all", threads = false, video = false }: { businesses: string[]; writable: string[]; scope?: string; threads?: boolean; video?: boolean }) {
+export function LibraryView({ businesses, writable, scope = "all", threads = false, video = false, initial = null }: { businesses: string[]; writable: string[]; scope?: string; threads?: boolean; video?: boolean;
+  /** Round 7: the first answer, rendered on the server — the filter counts are there in the first paint (they appeared after a delay). */
+  initial?: Resp | null }) {
   const canWrite = writable.length > 0;
   const canWriteIn = (b: string) => writable.includes(b);
   const toast = useToast();
@@ -38,7 +40,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const sp = useSearchParams();
   // Бизнес — из общего переключателя в шапке: своего второго фильтра «Оба бизнеса» здесь нет.
   const biz = scope === "polar" || scope === "homestory" ? scope : "";
-  const [data, setData] = useState<Resp | null>(null);
+  const [data, setData] = useState<Resp | null>(initial);
   const [best, setBest] = useState<Best[]>([]);
   const [q, setQ] = useState(sp.get("q") ?? ""), [status, setStatus] = useState(sp.get("status") ?? ""), [format, setFormat] = useState(sp.get("format") ?? "");
   const [fav, setFav] = useState(sp.get("fav") === "1"), [tag, setTag] = useState(sp.get("tag") ?? "");

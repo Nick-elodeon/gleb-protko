@@ -1918,5 +1918,6 @@
   "content.slideSource.badge.ai": "Fons: MI attēls",
   "content.slideSource.badge.design": "Fons: dizains",
   "content.slideSource.badgeTip": "Kas ir šī slaida fonā. Mainīt — cilnē «Fons».",
-  "content.cw.postTextHintEdit": "Šis ir paraksts zem ieraksta. Teksts uz paša slaida — blakus cilnē «Teksts»."
+  "content.cw.postTextHintEdit": "Šis ir paraksts zem ieraksta. Teksts uz paša slaida — blakus cilnē «Teksts».",
+  "content.pub.storyMargins": "{ratio} slaidi stāstā tiks rādīti ar malām: stāsts ir 9:16."
 }

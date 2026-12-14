@@ -55,8 +55,9 @@ export function EditorWhen({ postId, story, scheduledAt, slotAt = null, channels
       {series && <p className="text-sm" data-testid="in-series">{tl("series.inSeries", { label: seriesLabel(series) })}</p>}
       <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!series} story={story} disabled={disabled || busy} slotAt={slotAt} />
       <p className="min-h-[2.5rem] text-sm text-ink-2" data-testid="when-channels">{channelsNote(channels, { sticker: !!story && plan.sticker.on })}</p>
-      {/* round 3: «Отмена» and the main button always share one row */}
-      <div className="flex items-stretch justify-end gap-2" data-testid="publish-footer">
+      {/* round 3: «Отмена» and the main button always share one row; round 6: the row sticks to the bottom of the dialog's scrolling
+          body — on a ~780 px screen the buttons stay on screen while the dates / the sticker fields scroll above them */}
+      <div className="sticky bottom-0 z-10 -mx-5 -mb-4 flex items-stretch justify-end gap-2 border-t border-line bg-white px-5 py-3" data-testid="publish-footer">
         <button type="button" className="btn-ghost shrink-0" disabled={busy} onClick={onCancel} data-testid="editor-plan-cancel">{tl("series.cancel")}</button>
         <button type="button" className="btn-primary h-auto min-w-0 whitespace-normal text-balance" disabled={disabled || busy || !check.n || !!check.problem} onClick={() => void go()} data-testid="editor-plan">{confirmLabel(check.n, check.first)}</button>
       </div>

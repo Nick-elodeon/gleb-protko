@@ -92,8 +92,10 @@
   "series.note.auto": "Пост выйдет сам в {where} в это время.",
   "series.note.manual": "В {where} — вручную: в это время придёт напоминание с готовым пакетом.",
   "series.note.none": "Выберите, куда выложить пост.",
-  "series.note.sticker": "В это время пришлём сторис в Telegram — добавьте стикер и выложите.",
   "series.dates.dayFor": "Другой день вместо {date}",
   "series.cancel": "Отмена",
-  "series.slotHint": "Ближайшее свободное время по расписанию бренда. Можно выбрать другое."
+  "series.slotHint": "Ближайшее свободное время по расписанию бренда. Можно выбрать другое.",
+  "series.note.stickerIg": "Instagram: в это время пришлём сторис в Telegram — добавьте стикер и выложите.",
+  "series.note.netAuto": "{where}: выйдет сам.",
+  "series.note.netManual": "{where}: вручную, по напоминанию."
 }

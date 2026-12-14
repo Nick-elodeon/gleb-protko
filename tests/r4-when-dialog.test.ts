@@ -56,11 +56,11 @@ describe("date and time fields: a real input mask", () => {
 });
 
 describe("the window does not jump", () => {
-  it("the sticker block keeps its place for a feed post, the slot hint keeps its line", () => {
+  it("the slot hint keeps its line; round 6: the sticker block is not reserved for a feed post (the footer is fixed instead)", () => {
     const picker = readFileSync("src/components/content/series/when-picker.tsx", "utf8");
-    expect(picker).toMatch(/\(story \|\| reserveSticker\)/);
+    expect(picker).toMatch(/stickerBlockShown\(story, reserveSticker\)/);
     expect(picker).toMatch(/min-h-\[1\.25rem\][^\n]*when-slot-hint|when-slot-hint[^\n]*min-h-\[1\.25rem\]/);
     const panel = readFileSync("src/app/(app)/content/posts/[id]/carousel-panel.tsx", "utf8");
-    expect(panel).toMatch(/reserveSticker=/);
+    expect(panel).not.toMatch(/reserveSticker=/);
   });
 });

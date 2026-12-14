@@ -92,8 +92,10 @@
   "series.note.auto": "Ieraksts pats iznāks {where} šajā laikā.",
   "series.note.manual": "{where} — manuāli: šajā laikā pienāks atgādinājums ar gatavu paketi.",
   "series.note.none": "Izvēlieties, kur publicēt ierakstu.",
-  "series.note.sticker": "Šajā laikā atsūtīsim stāstu uz Telegram — pievienojiet uzlīmi un publicējiet.",
   "series.dates.dayFor": "Cita diena {date} vietā",
   "series.cancel": "Atcelt",
-  "series.slotHint": "Tuvākais brīvais laiks pēc zīmola grafika. Var izvēlēties citu."
+  "series.slotHint": "Tuvākais brīvais laiks pēc zīmola grafika. Var izvēlēties citu.",
+  "series.note.stickerIg": "Instagram: šajā laikā atsūtīsim stāstu uz Telegram — pievienojiet uzlīmi un publicējiet.",
+  "series.note.netAuto": "{where}: iznāks pats.",
+  "series.note.netManual": "{where}: manuāli, pēc atgādinājuma."
 }

@@ -139,9 +139,21 @@ export function channelsNote(channels: readonly string[], opts: { sticker?: bool
   const rest = viaTelegram ? channels.filter((c) => net(c) !== "instagram") : channels;
   const auto = [...new Set(rest.filter((c) => !c.startsWith("manual:")).map(name))];
   const manual = [...new Set(rest.filter((c) => c.startsWith("manual:")).map((c) => name(c.slice(7))))];
-  const parts = [viaTelegram ? tl("series.note.sticker") : "", auto.length ? tl("series.note.auto", { where: join(auto) }) : "", manual.length ? tl("series.note.manual", { where: join(manual) }) : ""].filter(Boolean);
+  // round 6: with a sticker each network gets its own short line — «Instagram: пришлём в Telegram… Facebook: выйдет сам.» — never
+  // «Пост выйдет сам в Facebook» right after the Telegram sentence (read as if the whole story went by itself)
+  if (viaTelegram) {
+    const lines = [tl("series.note.stickerIg"), ...auto.map((where) => tl("series.note.netAuto", { where })), ...manual.map((where) => tl("series.note.netManual", { where }))];
+    return lines.join(" ");
+  }
+  const parts = [auto.length ? tl("series.note.auto", { where: join(auto) }) : "", manual.length ? tl("series.note.manual", { where: join(manual) }) : ""].filter(Boolean);
   return parts.length ? parts.join(" ") : tl("series.note.none");
 }
+
+/** Round 6: the sticker block takes space only for a story (a feed post has no sticker), unless a caller still asks to reserve it. */
+export const stickerBlockShown = (story: boolean, reserve = false): boolean => story || reserve;
+
+/** Round 6: a 4:5 or 1:1 carousel sent as a story is shown with margins (the story is 9:16) — say so before it goes. */
+export const storyMargins = (format: "feed" | "story", slideFormat?: string): boolean => format === "story" && !!slideFormat && slideFormat !== "9:16";
 
 /** The sticker part of the request (null = an ordinary story). */
 export const stickerOf = (s: StickerState) => (s.on ? { ...(s.link.trim() ? { link: s.link.trim() } : {}), ...(s.note.trim() ? { note: s.note.trim() } : {}) } : null);
@@ -191,7 +203,10 @@ function MultiMonth({ picked, onToggle, today }: { picked: readonly string[]; on
  */
 export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, reserveSticker = false, disabled, modes = ["once", "dates", "repeat"], slotAt = null }: {
   plan: WhenPlan; setPlan: (fn: (p: WhenPlan) => WhenPlan) => void; allowSeries?: boolean; story?: boolean; disabled?: boolean;
-  /** Round 4: the window can switch «Пост в ленте ↔ Сторис»: the sticker block keeps its place (hidden) so nothing jumps under the cursor. */
+  /**
+   * Round 4: kept the sticker block's place for a feed post. Round 6: that empty place pushed «Одобрить…» below a ~780 px screen —
+   * the dialogs now have a fixed footer, so the block is there only for a story (`stickerBlockShown`); the prop is no longer passed.
+   */
   reserveSticker?: boolean;
   /** The brand's nearest free time: «Один раз» says so when it stands on it. */
   slotAt?: string | null;
@@ -328,7 +343,7 @@ export function WhenPicker({ plan, setPlan, allowSeries = true, story = false, r
         </div>
       )}
 
-      {(story || reserveSticker) && (
+      {stickerBlockShown(story, reserveSticker) && (
         // round 3: the sticker fields are always in place (disabled while off): ticking the box never moves the window under the cursor;
         // round 4: with `reserveSticker` the block keeps its place for a feed post too (hidden), so «Пост в ленте → Сторис» does not grow the window
         <div className={clsx("space-y-2 rounded-xl border border-line p-3", !story && "invisible")} aria-hidden={!story || undefined} inert={!story || undefined} data-testid="story-sticker">

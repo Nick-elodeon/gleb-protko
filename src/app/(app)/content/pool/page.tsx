@@ -11,13 +11,17 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { env } from "@/lib/env";
 import { PoolGrid } from "./pool-grid";
 import { PoolUploadPanel } from "./upload-panel";
+import { t } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 type SP = { sort?: string; month?: string; biz?: string; tab?: string; kind?: string; people?: string; rights?: string; q?: string; business?: string; unused?: string; collection?: string };
-const TABS = [["inbox", "Все"], ["archive", "Архив"], ["bot", "Бот"]] as const;
+// round 6: the tab is «Всё · 66»; the kind chips say «Все типы · Фото · Видео» — no second «Всё» next to it
+const TABS = [["inbox", "content.pool.tab.all"], ["archive", "content.pool.tab.archive"], ["bot", "content.pool.tab.bot"]] as const;
 
 export default async function PoolPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await initLocale();
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.features?.["marketing.pool"] !== true || !can(s, "pool.read", { type: "material", business: null })) redirect("/marketing");
@@ -56,14 +60,16 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   return (
     <div className="page-wide">
       <PageHeader title="Фото и видео" sub="Фото, видео, голос и заметки приходят из Telegram-бота. Можно и загрузить с компьютера или телефона — кнопка ниже." />
-      <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Разделы «Фото и видео»">
+      <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label={t("content.pool.tabsAria")}>
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
-            {label}{k === "inbox" ? ` · ${allCount}` : ""}
+            {t(label)}{k === "inbox" ? ` · ${allCount}` : ""}
           </Link>
         ))}
       </nav>
+      {/* round 6: the upload block is above the filters — never between the filters and what they show */}
+      {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz[0] ?? null} />}
       {tab !== "bot" && (
         // round 2: search by a word (texts and tags) and «Всё / Фото / Видео»; the other filters stay as they are
         <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="pool-search">
@@ -71,14 +77,14 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
             {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
             {/* round 3: «Сбросить поиск» sits inside the field (×), so the «Всё / Фото / Видео» buttons never move */}
             <span className="relative min-w-0 flex-1">
-              <input type="search" name="q" defaultValue={sp.q ?? ""} placeholder="Найти по описанию или метке" aria-label="Найти по описанию или метке" className="input w-full pr-10" maxLength={100} />
-              {sp.q && <Link href={withParam("q", null)} aria-label="Сбросить поиск" title="Сбросить поиск" data-testid="pool-search-reset" className="absolute inset-y-0 right-1 my-auto flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-muted hover:bg-stone-2 hover:text-ink">×</Link>}
+              <input type="search" name="q" defaultValue={sp.q ?? ""} placeholder={t("content.pool.searchPh")} aria-label={t("content.pool.searchPh")} className="input w-full pr-10" maxLength={100} />
+              {sp.q && <Link href={withParam("q", null)} aria-label={t("content.pool.searchReset")} title={t("content.pool.searchReset")} data-testid="pool-search-reset" className="absolute inset-y-0 right-1 my-auto flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-muted hover:bg-stone-2 hover:text-ink">×</Link>}
             </span>
-            <button type="submit" className="btn-ghost shrink-0">Найти</button>
+            <button type="submit" className="btn-ghost shrink-0">{t("content.pool.searchGo")}</button>
           </form>
-          <div className="flex gap-1.5" role="group" aria-label="Что показать">
-            {([[null, "Всё"], ["photo", "Фото"], ["video", "Видео"]] as const).map(([k, label]) => (
-              <Link key={label} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{label}</Link>
+          <div className="flex gap-1.5" role="group" aria-label={t("content.pool.kindGroup")}>
+            {([[null, "content.pool.kind.any"], ["photo", "content.pool.kind.photo"], ["video", "content.pool.kind.video"]] as const).map(([k, label]) => (
+              <Link key={label} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{t(label)}</Link>
             ))}
           </div>
         </div>
@@ -99,7 +105,6 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           </nav>
         </div>
       )}
-      {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz[0] ?? null} />}
       {bot ? (
         <div className="card space-y-2 p-4 text-sm">
           {bot.mode === "cloud" ? (

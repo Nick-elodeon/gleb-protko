@@ -177,12 +177,13 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
             {LANGS.map((l) => <button key={l.id} aria-pressed={l.id === lang} onClick={() => setLang(l.id)} className={clsx("chip-btn chip border px-3 py-1.5", l.id === lang ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-muted")}>{l.label}</button>)}
           </div>
         </div>
-        <p className="text-small text-muted">11 коротких постов на неделю. Ничего не уходит в Threads без вашего решения.</p>
+        {/* round 4: one count — the rhythm's slots and the posts that exist, the same numbers as «Постов: N» below */}
+        <p className="text-small text-muted" data-testid="threads-week-line">{t("content.wp4.threads.weekLine", { slots: (data?.slots ?? THREADS_WEEK).length, n: posts.length })}</p>
         {canWrite && (
           <div className="space-y-2">
             <input className="input" value={focus} maxLength={600} onChange={(e) => setFocus(e.target.value)} placeholder="Пожелание на неделю (необязательно): тема, повод, что не повторять" aria-label="Пожелание на неделю" />
             <div className="flex flex-wrap items-center gap-2">
-              <button className="btn-primary min-h-[44px]" disabled={waiting || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{waiting ? "Готовлю…" : hasDrafts ? "Предложить заново" : "Предложить посты"}</button>
+              <button className={hasDrafts ? "btn-ghost min-h-[44px]" : "btn-primary min-h-[44px]"} disabled={waiting || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{waiting ? "Готовлю…" : hasDrafts ? "Предложить заново" : "Предложить посты"}</button>
               {posts.length > 0 && <button className="btn-ghost min-h-[44px]" onClick={copyWeek}>Копировать неделю</button>}
               {past && <span className="text-small text-muted">Неделя прошла: собрать можно текущую или следующую.</span>}
             </div>
@@ -208,7 +209,13 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
             {([["all", "Все"], ["draft", "Черновики"], ["approved", "Одобренные"], ["queued", "Отправлены"]] as [Filter, string][]).map(([id, label]) => (
               <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={clsx("chip-btn chip border px-3 py-1.5", filter === id ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-muted")}>{label}</button>
             ))}
-            <span className="ml-auto text-small text-muted">{posts.length ? `Постов: ${posts.length} · одобрено ${approved.length}${withProblems ? ` · замечаний: ${withProblems}` : ""}` : ""}</span>
+            {/* round 4: the week's summary and «Одобрить без замечаний» live in the flow (a floating bar covered the first card's buttons) */}
+            {posts.length > 0 && (
+              <span className="ml-auto flex flex-wrap items-center gap-2" role="region" aria-label="Действия с неделей">
+                <span className="text-small text-muted" data-testid="threads-week-summary">{`Постов: ${posts.length} · одобрено ${approved.length}${withProblems ? ` · замечаний: ${withProblems}` : ""}`}</span>
+                {canWrite && <button className="btn-primary min-h-[44px]" disabled={!!busy || !posts.some((p) => p.status === "draft" && !p.problems.length && !p.queued)} onClick={() => void approveAll()}>Одобрить без замечаний</button>}
+              </span>
+            )}
           </div>
 
           {!posts.length && !waiting && (
@@ -233,14 +240,6 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
 
           <ReplyTasks business={business} weekStart={weekStart} tasks={data.replyTasks} posts={posts} />
         </>
-      )}
-
-      {data && posts.length > 0 && canWrite && (
-        <div className="sticky z-fab mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-2 rounded-2xl border border-line bg-white/95 px-3 py-2 shadow-pop backdrop-blur bottom-[calc(80px+env(safe-area-inset-bottom))] sm:bottom-4" role="region" aria-label="Действия с неделей">
-          <span className="text-small"><b>{approved.length}</b> из {posts.length} одобрено{withProblems ? `, замечаний: ${withProblems}` : ""}</span>
-          <span className="flex-1" />
-          <button className="btn-primary min-h-[44px]" disabled={!!busy || !posts.some((p) => p.status === "draft" && !p.problems.length && !p.queued)} onClick={() => void approveAll()}>Одобрить без замечаний</button>
-        </div>
       )}
 
       <ConfirmDialog open={confirmGen} onClose={() => setConfirmGen(false)} onConfirm={generate} title="Перегенерировать неделю?"

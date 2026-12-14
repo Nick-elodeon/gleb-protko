@@ -17,3 +17,13 @@ export function isThreadsFeedIdea(row: { source: string; details: unknown }): bo
 export function isPlanIdea(row: { source: string; status: string; details: unknown }): boolean {
   return row.status !== "dropped" && !isThreadsFeedIdea(row);
 }
+
+/**
+ * Round 4: the ideas a plan run made for one business, counted by the same rule as the board, the list and the calendar
+ * (not dropped; the plan's Threads texts included). `feed` = Instagram/Facebook ideas, `threads` = texts for Threads.
+ */
+export function runIdeaCounts(ideas: readonly { planRunId?: string | null; business: string | null; status: string; threads?: unknown }[], runId: string, business: string): { total: number; feed: number; threads: number } {
+  const mine = ideas.filter((i) => i.planRunId === runId && i.business === business && i.status !== "dropped");
+  const threads = mine.filter((i) => !!i.threads).length;
+  return { total: mine.length, feed: mine.length - threads, threads };
+}

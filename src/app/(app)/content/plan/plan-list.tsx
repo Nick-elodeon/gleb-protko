@@ -142,7 +142,7 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                     {it.business && <span className="font-semibold text-ink-2">{brandName(it.business)}</span>}
-                    <span>{FORMAT_LABEL[it.format]}</span>
+                    <span>{it.threads ? "Threads" : FORMAT_LABEL[it.format]}</span>
                     {it.time && <span className="num">{it.time}</span>}
                     {stage && <span className="chip border border-line px-2">{enumLabel("awareness", stage)}</span>}
                     {it.pillar && <span className="chip border border-line px-2">{it.pillar}</span>}

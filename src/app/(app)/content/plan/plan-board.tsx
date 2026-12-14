@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PlanList } from "./plan-list";
 import { readPlanList, writePlanList, type PlanListParams } from "@/lib/content/plan-list";
+import { runIdeaCounts } from "@/lib/content/plan-ideas";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
@@ -280,7 +281,13 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
             </div>
           </div>
           <ul className="space-y-1 text-sm text-muted">
-            {Object.entries(run.run.result?.perBusiness ?? {}).map(([b, v]) => <li key={b}>{t("content.planBoard.idey", { bizname: BIZ_NAME[b], length: v.ideaIds.length, modeword: MODE_WORD[v.mode] ?? v.mode })}{v.note ? ` — ${v.note}` : ""}</li>)}
+            {Object.entries(run.run.result?.perBusiness ?? {}).map(([b, v]) => {
+              // round 4: the same count as the week, the list and the calendar — the run's Threads texts included and named
+              const c = runIdeaCounts(ideas, run.run.id, b);
+              const total = c.total || v.ideaIds.length;
+              const modeword = MODE_WORD[v.mode] ?? v.mode;
+              return <li key={b} data-testid="plan-run-count">{c.threads ? t("content.planBoard.runIdeasSplit", { bizname: BIZ_NAME[b], n: total, feed: c.feed, threads: c.threads, modeword }) : t("content.planBoard.runIdeas", { bizname: BIZ_NAME[b], n: total, modeword })}{v.note ? ` — ${v.note}` : ""}</li>;
+            })}
           </ul>
           <p className="text-xs text-muted">{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(runMonday ?? monday), monday2: labelYmd(addDaysYmd(runMonday ?? monday, 6)) })}</p>
           {run.run.params.trial && run.run.params.remainingWeeks > 0 && <p className="text-xs text-muted">{t("content.planBoard.esliProbnayaNedelyaPodoydet", { remainingWeeks: run.run.params.remainingWeeks })}</p>}

@@ -396,7 +396,6 @@
   "content.planBoard.esliProbnayaNedelyaPodoydet": "Если пробная неделя подойдёт, соберём остальные: ещё {remainingWeeks, plural, one{{remainingWeeks} неделя} few{{remainingWeeks} недели} many{{remainingWeeks} недель} other{{remainingWeeks} недель}}.",
   "content.planBoard.format": "Формат",
   "content.planBoard.ideiBezDaty": "Идеи без даты",
-  "content.planBoard.idey": "{bizname}: {length} идей · {modeword}",
   "content.planBoard.ideyBezDatyNet": "Идей без даты нет",
   "content.planBoard.ideyaDobavlena": "Идея добавлена",
   "content.planBoard.ideyaPeredanaVChto": "Идея передана в «Что попробовать»",
@@ -1888,5 +1887,8 @@
   "content.cw.src.ai": "Изменено по просьбе",
   "content.cw.src.edit": "Правка вручную",
   "content.cw.src.manual": "Сделано без ИИ",
-  "content.cw.src.revert": "Возврат к старой версии"
+  "content.cw.src.revert": "Возврат к старой версии",
+  "content.wp4.threads.weekLine": "По ритму недели — {slots, plural, one{# пост} few{# поста} many{# постов} other{# поста}}, сейчас готово {n}. Ничего не уходит в Threads без вашего решения.",
+  "content.planBoard.runIdeas": "{bizname}: {n, plural, one{# идея} few{# идеи} many{# идей} other{# идеи}} · {modeword}",
+  "content.planBoard.runIdeasSplit": "{bizname}: {n, plural, one{# идея} few{# идеи} many{# идей} other{# идеи}} — {feed} для Instagram/Facebook и {threads} для Threads · {modeword}"
 }

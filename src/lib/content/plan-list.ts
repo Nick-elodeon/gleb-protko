@@ -43,8 +43,11 @@ export const isFiltered = (p: PlanListParams) => !!p.q.trim() || p.stage !== "al
 export const stageOf = (i: IdeaView): string => i.ie?.analysis?.awareness ?? "";
 const stageRank = (s: string) => { const n = (awarenessLevels as readonly string[]).indexOf(s); return n < 0 ? 99 : n; };
 
-/** The ideas of the plan list: not dropped, not a Threads text (those live in «Лента Threads»). */
-export const listable = (ideas: readonly IdeaView[]) => ideas.filter((i) => i.status !== "dropped" && !i.threads);
+/**
+ * The ideas of the plan list — round 4: the SAME set as «Идеи недели» and the calendar (`isPlanIdea`): every idea that is not dropped,
+ * Threads texts of the plan included (a «Лента Threads» feed draft never reaches the page: `listIdeas` leaves it out).
+ */
+export const listable = (ideas: readonly IdeaView[]) => ideas.filter((i) => i.status !== "dropped");
 
 type Names = { brand: (b: string | null) => string };
 export function applyPlanList(ideas: readonly IdeaView[], p: PlanListParams, names: Names): IdeaView[] {

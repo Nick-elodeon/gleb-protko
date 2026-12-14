@@ -396,7 +396,6 @@
   "content.planBoard.esliProbnayaNedelyaPodoydet": "Ja izmēģinājuma nedēļa derēs, saliksim pārējās: vēl {remainingWeeks, plural, zero{{remainingWeeks} nedēļu} one{{remainingWeeks} nedēļa} other{{remainingWeeks} nedēļas}}.",
   "content.planBoard.format": "Formāts",
   "content.planBoard.ideiBezDaty": "Idejas bez datuma",
-  "content.planBoard.idey": "{bizname}: {length} idejas · {modeword}",
   "content.planBoard.ideyBezDatyNet": "Ideju bez datuma nav",
   "content.planBoard.ideyaDobavlena": "Ideja pievienota",
   "content.planBoard.ideyaPeredanaVChto": "Ideja nodota sadaļai «Ko izmēģināt»",
@@ -1888,5 +1887,8 @@
   "content.cw.src.ai": "Mainīts pēc lūguma",
   "content.cw.src.edit": "Labots manuāli",
   "content.cw.src.manual": "Veidots bez MI",
-  "content.cw.src.revert": "Atgriezta vecā versija"
+  "content.cw.src.revert": "Atgriezta vecā versija",
+  "content.wp4.threads.weekLine": "Pēc nedēļas ritma — {slots, plural, one{# ieraksts} other{# ieraksti}}, gatavi {n}. Nekas nenonāk Threads bez jūsu lēmuma.",
+  "content.planBoard.runIdeas": "{bizname}: {n, plural, one{# ideja} other{# idejas}} · {modeword}",
+  "content.planBoard.runIdeasSplit": "{bizname}: {n, plural, one{# ideja} other{# idejas}} — {feed} Instagram/Facebook un {threads} Threads · {modeword}"
 }

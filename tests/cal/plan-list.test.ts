@@ -16,26 +16,27 @@ const rows = [
 ];
 
 describe('plan list', () => {
-  it('shows only plan ideas: no dropped, no Threads texts', () => expect(listable(rows).map((r) => r.id)).toEqual(['a', 'b', 'c']));
+  // round 4: the list counts the same ideas as «Идеи недели» and the calendar — Threads texts of the plan included
+  it('shows the plan ideas: no dropped; a Threads text of the plan is a plan idea', () => expect(listable(rows).map((r) => r.id)).toEqual(['a', 'b', 'c', 'e']));
   it('sorts by date with the undated last, by stage, by brand', () => {
     const base = listable(rows);
-    expect(applyPlanList(base, DEFAULT_PLAN_LIST, names).map((r) => r.id)).toEqual(['b', 'a', 'c']);
-    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, sort: 'stage' }, names).map((r) => r.id)).toEqual(['b', 'a', 'c']);
-    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, sort: 'brand' }, names).map((r) => r.id)).toEqual(['b', 'a', 'c']);
+    expect(applyPlanList(base, DEFAULT_PLAN_LIST, names).map((r) => r.id)).toEqual(['b', 'a', 'c', 'e']);
+    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, sort: 'stage' }, names).map((r) => r.id)).toEqual(['b', 'a', 'c', 'e']);
+    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, sort: 'brand' }, names).map((r) => r.id)).toEqual(['b', 'a', 'c', 'e']);
   });
   it('filters by stage and by used, and searches every word', () => {
     const base = listable(rows);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, stage: 'most' }, names).map((r) => r.id)).toEqual(['a']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, used: 'done' }, names).map((r) => r.id)).toEqual(['b']);
-    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, used: 'open' }, names).map((r) => r.id)).toEqual(['a', 'c']);
+    expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, used: 'open' }, names).map((r) => r.id)).toEqual(['a', 'c', 'e']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, q: 'polar rules' }, names).map((r) => r.id)).toEqual(['a']);
     expect(applyPlanList(base, { ...DEFAULT_PLAN_LIST, q: 'nothing here' }, names)).toEqual([]);
   });
   it('summarises what is shown', () => {
-    expect(summarize(listable(rows))).toEqual({ total: 3, decision: 1, categories: 1, used: 1 });
+    expect(summarize(listable(rows))).toEqual({ total: 4, decision: 1, categories: 1, used: 1 });
   });
   it('the copied text is the visible list, in the visible order', () => {
-    const shown = applyPlanList(listable(rows), { ...DEFAULT_PLAN_LIST, used: 'open' }, names);
+    const shown = applyPlanList(listable(rows).filter((r) => !r.threads), { ...DEFAULT_PLAN_LIST, used: 'open' }, names);
     const text = ideasAsText(shown.map((i) => ({ title: i.title, brand: names.brand(i.business), date: i.date ?? undefined })));
     expect(text).toBe('1. Sauna rules\n   Polar · 2026-12-12\n\n2. No date idea\n   Polar');
   });

@@ -44,7 +44,7 @@ export type CardCtx = {
 
 /** Round 7: «вт 15 дек, 18:00» — the day of the week, the date and the time of a post's moment (Riga). */
 export function slotWhen(d: Date): string {
-  const date = new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(d).replace(/\./gu, "");
+  const date = new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(d).replace(/\./gu, "").replace(/^([^\s,]+),\s*/u, "$1 ");
   return `${date}, ${hmRiga(d)}`;
 }
 

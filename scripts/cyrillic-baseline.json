@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 21106,
+  "total": 21086,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -27,7 +27,6 @@
     "src/app/(app)/content/knowledge/brand-assets-panel.tsx": 33,
     "src/app/(app)/content/knowledge/entries-panel.tsx": 34,
     "src/app/(app)/content/layout.tsx": 1,
-    "src/app/(app)/content/plan/plan-board.tsx": 16,
     "src/app/(app)/content/plan/realise/[id]/actions.ts": 1,
     "src/app/(app)/content/pool/page.tsx": 21,
     "src/app/(app)/content/pool/pool-grid.tsx": 21,
@@ -422,7 +421,6 @@
     "src/components/content/ie/idea-board.tsx": 33,
     "src/components/content/ie/idea-insight.tsx": 3,
     "src/components/content/ie/idea-score-bars.tsx": 6,
-    "src/components/content/ie/plan-autopilot.tsx": 4,
     "src/components/content/lint-panel.tsx": 21,
     "src/components/content/meta-audio-picker.tsx": 39,
     "src/components/content/tabs.tsx": 1,

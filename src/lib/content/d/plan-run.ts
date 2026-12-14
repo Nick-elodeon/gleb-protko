@@ -4,7 +4,7 @@
  * job `content-idea-drafts` (idea-drafts.ts); without the AI, empty drafts on their days (`createDrafts`) or just `planned`.
  * Reject: handled by the consumer in `rules.ts` (`dropPlanIdeas`), proposals go to «убранные» and can be restored.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Approval, Business } from "@/lib/db/schema";
 import type { RunContext } from "@/lib/approvals/registry";
@@ -83,10 +83,52 @@ export async function acceptRunBySystem(runId: string): Promise<number> {
   return n;
 }
 
-/** Rejected / cancelled plan: proposals leave the plan but stay restorable (status `dropped`). */
-export async function dropPlanIdeas(runId: string, status: "rejected" | "cancelled" = "rejected"): Promise<number> {
-  const rows = await db().update(schema.contentIdeas).set({ status: "dropped", used: true, updatedAt: new Date() })
-    .where(and(eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new"))).returning({ id: schema.contentIdeas.id });
-  await db().update(schema.planRuns).set({ status }).where(and(eq(schema.planRuns.id, runId), eq(schema.planRuns.status, "done")));
-  return rows.length;
+/** What the rejection of a plan run took away, kept in `plan_runs.params.rejection` so «Вернуть план» brings back exactly that. */
+export type PlanRejection = { at: string; status: "rejected" | "cancelled"; ideaIds: string[]; approvalId: string | null };
+export const rejectionOf = (params: unknown): PlanRejection | null => {
+  const r = (params as { rejection?: PlanRejection } | null)?.rejection;
+  return r && Array.isArray(r.ideaIds) && typeof r.at === "string" ? r : null;
+};
+
+/**
+ * Rejected / cancelled plan: proposals leave the plan but stay restorable (status `dropped`); the dropped ids are recorded on the run.
+ * `approvalId` (the consumer of `approval.decided`): the drop happens only while that rejected card is still the run's latest card and
+ * the run is still `done` — a plan restored by «Вернуть план» before the consumer ran (a new card exists) is never dropped again.
+ */
+export async function dropPlanIdeas(runId: string, status: "rejected" | "cancelled" = "rejected", approvalId: string | null = null): Promise<number> {
+  return withTx(async (tx) => {
+    const [run] = await tx.select().from(schema.planRuns).where(eq(schema.planRuns.id, runId)).for("update");
+    if (!run || run.status !== "done") return 0;
+    if (approvalId) {
+      const [latest] = await tx.select({ id: schema.approvals.id }).from(schema.approvals)
+        .where(and(eq(schema.approvals.kind, "content.plan"), eq(schema.approvals.entityId, runId))).orderBy(desc(schema.approvals.createdAt)).limit(1);
+      if (latest && latest.id !== approvalId) return 0;
+    }
+    const now = new Date();
+    const rows = await tx.update(schema.contentIdeas).set({ status: "dropped", used: true, updatedAt: now })
+      .where(and(eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new"))).returning({ id: schema.contentIdeas.id });
+    const rejection: PlanRejection = { at: now.toISOString(), status, ideaIds: rows.map((r) => r.id), approvalId };
+    await tx.update(schema.planRuns).set({ status, params: { ...(run.params as Record<string, unknown>), rejection } as never }).where(eq(schema.planRuns.id, runId));
+    await mutate(tx, { entityType: "plan_run", entityId: runId, actor: { kind: "system" }, changes: { status: ["done", status], droppedIdeas: [0, rows.length] } });
+    return rows.length;
+  });
+}
+
+/**
+ * Ideas of a rejected run that «Вернуть план» brings back: the ids recorded at the rejection (still `dropped`), or — for runs rejected
+ * before the ids were recorded — the run's `dropped` ideas changed at or after the rejection moment (ideas dropped by hand earlier stay).
+ */
+export async function restorableIdeaIds(run: { id: string; params: unknown }, rejectedAt: Date | null, ex: Pick<ReturnType<typeof db>, "select"> = db()): Promise<string[]> {
+  const rec = rejectionOf(run.params);
+  const I = schema.contentIdeas;
+  if (rec) {
+    if (!rec.ideaIds.length) return [];
+    const rows = await ex.select({ id: I.id }).from(I).where(and(inArray(I.id, rec.ideaIds), eq(I.planRunId, run.id), eq(I.status, "dropped")));
+    return rows.map((r) => r.id);
+  }
+  if (!rejectedAt) return [];
+  // the consumer drops a moment after the decision; one second of slack for clocks of the app and the database
+  const since = new Date(rejectedAt.getTime() - 1000);
+  const rows = await ex.select({ id: I.id }).from(I).where(and(eq(I.planRunId, run.id), eq(I.status, "dropped"), gte(I.updatedAt, since)));
+  return rows.map((r) => r.id);
 }

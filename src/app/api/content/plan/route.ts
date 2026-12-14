@@ -2,7 +2,7 @@ import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import { dSession } from "../_d";
 import { getIdea, ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, setIdeaUsed, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
-import { startAndRunPlan, latestOpenRun, runView, reRequestPlan, planReadinessOf, MAX_WEEKS } from "@/lib/content/d/plan";
+import { startAndRunPlan, latestOpenRun, latestRejectedRun, runView, reRequestPlan, restoreRejectedPlan, planReadinessOf, MAX_WEEKS } from "@/lib/content/d/plan";
 import { loadRubrics } from "@/lib/content/d/plan-data";
 import { normalizeRubrics } from "@/lib/content/d/pure";
 import { setSetting } from "@/lib/settings";
@@ -16,7 +16,10 @@ const Biz = z.enum(["polar", "homestory"]);
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Fmt = z.enum(["post", "carousel", "reel", "story"]);
 
-/** GET /api/content/plan?from=&to=&status=&run=  — ideas of the person's businesses; `run=open` the latest open plan run, `run=<id>` one run. */
+/**
+ * GET /api/content/plan?from=&to=&status=&run=  — ideas of the person's businesses; `run=open` the latest open plan run (+ `rejected`: the
+ * latest rejected plan that «Вернуть план» can still bring back, or null), `run=<id>` one run.
+ */
 export const GET = route(async (req: Request) => {
   const s = await dSession("content.plan");
   const q = new URL(req.url).searchParams;
@@ -25,7 +28,7 @@ export const GET = route(async (req: Request) => {
   const one = q.get("id");
   if (one) return json({ idea: ideaView(await getIdea(s, one)) });
   const rv = (v: Awaited<ReturnType<typeof runView>> | null) => (v ? { ...v, ideas: v.ideas.map(ideaView) } : null);
-  if (run === "open") return json({ run: rv(await latestOpenRun(s)) });
+  if (run === "open") return json({ run: rv(await latestOpenRun(s)), rejected: await latestRejectedRun(s) });
   if (run) return json({ run: rv(await runView(s, run)) });
   const business = q.get("business");
   const from = q.get("from"), to = q.get("to");
@@ -59,6 +62,8 @@ const Body = z.discriminatedUnion("action", [
   /** SA CAL D4: a Threads draft from the idea, no AI (the analyst's Threads text or the idea's own words); one per idea. */
   z.object({ action: z.literal("threads"), id: z.string().uuid(), language: z.enum(["lv", "ru", "en"]).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
+  /** «Вернуть план»: a rejected plan run comes back (the ideas its rejection dropped, the run `done`, a new card in «Решения»). */
+  z.object({ action: z.literal("restoreRun"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
   z.object({ action: z.literal("rubrics"), business: Biz }),
   z.object({ action: z.literal("saveRubrics"), business: Biz, rubrics: z.array(z.object({ key: z.string().max(40), label: z.string().max(60), share: z.number().min(0).max(100), pillar: z.string(), risk: z.enum(["low", "high"]).optional(), formats: z.array(z.string()).optional(), topics: z.array(z.string().max(160)).max(12).optional() })).max(12) }),
@@ -93,6 +98,7 @@ export const POST = route(async (req: Request) => {
     }
     case "threads": return json(await threadsFromIdea(s, b.id, new Date(), { language: b.language }));
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
+    case "restoreRun": return json({ ok: true, ...(await restoreRejectedPlan(s, b.runId)) });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });
     case "saveRubrics": {

@@ -86,6 +86,7 @@ defineConsumer({
     const p = ev.payload as { kind?: string; decision?: string };
     if (p.kind !== "content.plan" || p.decision !== "reject" || !ev.entityId) return;
     const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, ev.entityId));
-    if (a?.entityId) await dropPlanIdeas(a.entityId, "rejected");
+    // only while this rejected card is the run's latest one: «Вернуть план» clicked before the consumer ran keeps the restored plan
+    if (a?.entityId && a.status === "rejected") await dropPlanIdeas(a.entityId, "rejected", a.id);
   },
 });

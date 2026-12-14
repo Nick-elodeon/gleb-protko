@@ -15,6 +15,7 @@ import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
 import { capSlots } from "./plan-count";
 import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput } from "./agents";
+import { restorableIdeaIds } from "./plan-run";
 import { failStaleRuns, finishPlanBusiness, rotationFor, rotateIn, ctaOf, type PlanWindowFacts, type RunResult } from "./plan-data";
 import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
 import type { IdeaFactsBundle } from "./idea-facts";
@@ -355,6 +356,87 @@ export async function reRequestPlan(s: Session, id: string): Promise<void> {
   if (run.status !== "done") throw new UserError("План ещё собирается или уже решён.", 409);
   const { requestPlanCard } = await import("./plan-data");
   await requestPlanCard(id);
+}
+
+const SUPERSEDED = "Заменён новым планом";
+
+/** The latest `content.plan` card of a run (any status). */
+async function latestPlanApproval(runId: string) {
+  const [ap] = await db().select().from(schema.approvals).where(and(eq(schema.approvals.kind, "content.plan"), eq(schema.approvals.entityId, runId))).orderBy(desc(schema.approvals.createdAt)).limit(1);
+  return ap ?? null;
+}
+
+/** A later plan of the same businesses and week that is building, waiting or accepted: the rejected one must not come back over it. */
+async function newerPlanOf(run: PlanRun): Promise<PlanRun | null> {
+  const from = (run.params as PlanParams).from;
+  const rows = await db().select().from(schema.planRuns).where(and(inArray(schema.planRuns.status, ["queued", "running", "done", "accepted"]), gte(schema.planRuns.createdAt, run.createdAt)));
+  return rows.find((r) => r.id !== run.id && (r.params as PlanParams).from === from && [...r.businesses].sort().join() === [...run.businesses].sort().join()) ?? null;
+}
+
+/** The week of a run as dates (Monday of the first idea day … Sunday), for «План на 14.12 — 20.12». */
+export function runWeekOf(run: { params: unknown }): { from: string; to: string } {
+  const p = run.params as Partial<PlanParams>;
+  const from = p.from ?? todayRiga();
+  return { from, to: addDaysYmd(from, Math.max(1, p.days ?? 7) - 1) };
+}
+
+export type RejectedPlan = { runId: string; businesses: Business[]; from: string; to: string; ideas: number };
+
+/**
+ * The latest plan the person rejected that can still be brought back (its week has not ended, no newer plan of that week, some of its
+ * ideas are still among «Убранные»): the plan screen shows «План на … отклонён · Вернуть план».
+ */
+export async function latestRejectedRun(s: Session, now = new Date()): Promise<RejectedPlan | null> {
+  const today = ymd(now);
+  const rows = await db().select().from(schema.planRuns).where(and(inArray(schema.planRuns.status, ["rejected", "cancelled"]), gte(schema.planRuns.createdAt, new Date(now.getTime() - 21 * 86_400_000))))
+    .orderBy(desc(schema.planRuns.createdAt)).limit(10);
+  for (const r of rows) {
+    if (r.error === SUPERSEDED || !(r.businesses as Business[]).every((b) => s.businesses.includes(b))) continue;
+    const week = runWeekOf(r);
+    if (week.to < today || (await newerPlanOf(r))) continue;
+    const ap = await latestPlanApproval(r.id);
+    const ids = await restorableIdeaIds(r, ap?.status === "rejected" ? ap.decidedAt : null);
+    if (ids.length) return { runId: r.id, businesses: r.businesses as Business[], ...week, ideas: ids.length };
+  }
+  return null;
+}
+
+/**
+ * «Вернуть план» (incident 14.12: one click on «Отклонить» dropped the whole week). Brings back exactly the ideas the rejection dropped
+ * (status `new`, not used), sets the run back to `done` and puts a fresh `content.plan` card into «Решения» — the plan waits for a decision
+ * again. Rights: `content.write` for every business of the run (like «Запросить снова»). Also works in the moment between the «Нет»
+ * and the consumer that drops the ideas (the run is still `done`): then only the new card is requested and the consumer skips the run.
+ */
+export async function restoreRejectedPlan(s: Session, runId: string): Promise<{ restored: number; approvalId: string | null }> {
+  const run = await getRun(s, runId);
+  for (const b of run.businesses as Business[]) assertContent(s, "content.write", b);
+  if (run.error === SUPERSEDED) throw new UserError("Этот план заменён новым планом той же недели: вернуть его нельзя.", 409);
+  const ap = await latestPlanApproval(run.id);
+  const early = run.status === "done" && ap?.status === "rejected";
+  if (run.status === "done" && ap?.status === "pending") throw new UserError("План уже ждёт одобрения.", 409);
+  if (!early && run.status !== "rejected" && run.status !== "cancelled") throw new UserError("Вернуть можно только отклонённый план.", 409);
+  if (await newerPlanOf(run)) throw new UserError("На эту неделю уже собран новый план: старый не возвращаем поверх него.", 409);
+  const rejectedAt = ap?.status === "rejected" ? ap.decidedAt : null;
+  const restored = await withTx(async (tx) => {
+    const [cur] = await tx.select().from(schema.planRuns).where(eq(schema.planRuns.id, run.id)).for("update");
+    if (!cur) throw new NotFound("План не найден.");
+    const isEarly = cur.status === "done";
+    if (!isEarly && cur.status !== "rejected" && cur.status !== "cancelled") throw new UserError("Вернуть можно только отклонённый план.", 409);
+    const ids = isEarly ? [] : await restorableIdeaIds(cur, rejectedAt, tx);
+    if (!isEarly && !ids.length) throw new UserError("Нечего вернуть: идеи этого плана уже вернули по одной или удалили.", 409);
+    const I = schema.contentIdeas;
+    const rows = ids.length ? await tx.update(I).set({ status: "new", used: false, updatedAt: new Date() }).where(and(inArray(I.id, ids), eq(I.planRunId, cur.id), eq(I.status, "dropped"))).returning({ id: I.id }) : [];
+    for (const r of rows) await mutate(tx, { entityType: "content_idea", entityId: r.id, actor: userActor(s.userId), changes: { status: ["dropped", "new"] } });
+    const { rejection: _r, ...params } = cur.params as Record<string, unknown>;
+    await tx.update(schema.planRuns).set({ status: "done", params: { ...params, restored: { at: new Date().toISOString(), by: s.userId, ideaIds: rows.map((r) => r.id) } } as never }).where(eq(schema.planRuns.id, cur.id));
+    await mutate(tx, { entityType: "plan_run", entityId: cur.id, actor: userActor(s.userId), changes: { status: [cur.status, "done"], restoredIdeas: [0, rows.length] } });
+    return rows.length;
+  });
+  // after the commit: the card's version is read from the committed run (status `done`), so «Одобрить» on it is never «stale»
+  const { requestPlanCard } = await import("./plan-data");
+  await requestPlanCard(run.id);
+  const fresh = await latestPlanApproval(run.id);
+  return { restored, approvalId: fresh?.status === "pending" ? fresh.id : null };
 }
 
 export async function planReadinessOf(business: Business): Promise<Readiness> {

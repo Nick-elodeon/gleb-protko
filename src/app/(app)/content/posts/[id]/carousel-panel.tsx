@@ -15,9 +15,9 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen } from "@/components/content/post-when";
-import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, storyMargins, type WhenPlan } from "@/components/content/series/when-picker";
+import { planCheck, planSpec, stickerOf } from "@/components/content/series/when-picker";
+import { PublishWhenDialog } from "@/components/content/series/publish-when-dialog";
 import { t } from "@/i18n";
 import { issueText } from "@/lib/content/editor/element-name";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel, slideBadgeLabel } from "@/components/content/carousel/labels";
@@ -671,8 +671,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
         onApply={async (assetId) => { if (await act({ action: "background", slide: index + 1, assetId }, t("content.slidePhoto.done"))) { setPhotoPreview(null); if (canvasMode) ed.setPreviewBg(null); setPhotoOpen(false); } }} />}
       <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
         onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
-      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt} slotAt={slotAt}
-        seriesId={p.seriesId ?? null} sticker={p.storySticker ?? null} slideFormat={format}
+      {/* round 7: the ONE «Когда выпустить?» window — the same as the photo / story / Reels editor (publish-when-dialog.tsx) */}
+      <PublishWhenDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt} slotAt={slotAt}
+        inSeries={!!p.seriesId} sticker={p.storySticker ?? null} slideFormat={format} error={publishOpen ? err : null}
         onPlan={async (plan, channels, fmt) => {
           // stage 2: «Несколько дат» / «Повторять» — this post is the first of a series, each date its own post, approved once here
           const spec = planSpec(plan);
@@ -731,85 +732,6 @@ function PostText({ caption, tags, onChange, onBlur, onSave, disabled, saving, d
         <button type="button" className="btn-ghost min-h-[40px] shrink-0 px-3 text-sm" disabled={disabled || saving || !dirty} onClick={onSave} data-testid="cw-post-text-save">{t("content.common.sohranit")}</button>
       </div>
     </section>
-  );
-}
-
-type Target = { network: "instagram" | "facebook" | "threads"; channel: string; auto: boolean; handle: string | null; note: string | null; checked: boolean };
-/**
- * «Опубликовать» (SA carousel-publish-action): the brand's accounts with checkboxes (automatic through the connected account, or a manual
- * package and why), feed or stories (a Stories 9:16 carousel: only stories), date and time. «Запланировать» approves the version and
- * queues one delivery per ticked account (panel: deliveries and «Решения»). Nothing goes out before the chosen time.
- */
-function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, slotAt, seriesId, sticker, slideFormat, onPlan }: {
-  open: boolean; onClose: () => void; postId: string; busy: boolean; blocked: boolean; planned: boolean; scheduledAt: string | null; slotAt: string | null;
-  seriesId: string | null; sticker: { link?: string; note?: string } | null;
-  /** The slide shape («4:5», «1:1», «9:16»): a 4:5 / 1:1 carousel sent as a story gets a warning about the margins. */
-  slideFormat?: string;
-  onPlan: (plan: WhenPlan, channels: string[], format: "feed" | "story") => Promise<void>;
-}) {
-  // «Когда выйдет»: Один раз · Несколько дат · Повторять (stage 2); a post that already is one of a series is planned once
-  // the default moment: the post's own planned time, else the brand's nearest free time (round 2: never an empty field)
-  const [plan, setPlan] = useState<WhenPlan>(() => initialPlan(scheduledAt, sticker, slotAt));
-  const check = planCheck(plan);
-  const [format, setFormat] = useState<"feed" | "story">("feed");
-  const [data, setData] = useState<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] } | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    setErr(null);
-    api<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] }>(`/api/content/carousel/${postId}/targets?format=${format}`)
-      .then((r) => { setData(r); if (r.format !== format) setFormat(r.format); setPicked(new Set(r.accounts.filter((a) => a.checked).map((a) => a.channel))); })
-      .catch((e) => setErr(errorMessage(e)));
-  }, [open, postId, format]);
-  const name = (n: string) => (n === "facebook" ? "Facebook" : n === "threads" ? "Threads" : "Instagram");
-  return (
-    // round 6: the body scrolls, «Отмена» / «Одобрить…» are the Dialog footer — always on screen (a ~780 px laptop included)
-    <Dialog open={open} onClose={onClose} title={t("content.cw.publishTitle")} description={data?.storyOnly ? t("content.cfmt.storyNote") : undefined}
-      footer={
-        // round 3: «Отмена» and the main button always share one row (a long «… на пт 18 дек, 18:00» wraps inside its button)
-        <div className="flex w-full items-stretch justify-end gap-2" data-testid="publish-footer">
-          <button type="button" className="btn-ghost shrink-0" disabled={busy} onClick={onClose} data-testid="cw-plan-cancel">{t("series.cancel")}</button>
-          <button type="button" className="btn-primary h-auto min-w-0 whitespace-normal text-balance" disabled={busy || !check.n || !!check.problem || blocked || !picked.size} onClick={() => void onPlan(plan, [...picked], format)} data-testid="cw-plan">{confirmLabel(check.n, check.first)}</button>
-        </div>
-      }>
-      <div className="space-y-4" data-testid="publish-time">
-        {planned && scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(scheduledAt) })}</p>}
-        <div>
-          <span className="label">{t("content.pub.where")}</span>
-          {!data && !err && <p className="text-sm text-muted" role="status">{t("content.pub.loading")}</p>}
-          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
-          {data && (
-            <ul className="space-y-1.5" data-testid="pub-accounts">
-              {data.accounts.map((a) => (
-                <li key={a.channel}>
-                  <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border border-line px-3 py-2">
-                    <input type="checkbox" className="mt-1 h-5 w-5" checked={picked.has(a.channel)} onChange={(e) => setPicked((x) => { const n = new Set(x); if (e.target.checked) n.add(a.channel); else n.delete(a.channel); return n; })} />
-                    <span className="min-w-0 flex-1 text-sm">
-                      <b>{name(a.network)}</b>{a.handle ? <span className="text-muted"> · {a.handle}</span> : null}
-                      <span className={clsx("block text-xs", a.auto ? "text-ok-text" : "text-warn-text")}>{a.auto ? t("content.pub.auto") : t("content.pub.manual", { why: a.note ?? "" })}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div>
-          <span className="label" id="pub-fmt">{t("content.pub.format")}</span>
-          <div className="inline-flex rounded-xl border border-line bg-stone-2 p-1" role="radiogroup" aria-labelledby="pub-fmt">
-            {(["feed", "story"] as const).map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={format === f} disabled={f === "feed" && data?.storyOnly} onClick={() => setFormat(f)}
-                className={clsx("min-h-[40px] rounded-lg px-4 text-sm font-semibold disabled:opacity-40", format === f ? "bg-white text-ink shadow-sm" : "text-muted")}>{f === "feed" ? t("content.pub.feed") : t("content.pub.story")}</button>
-            ))}
-          </div>
-          {storyMargins(format, slideFormat) && <p className="mt-2 text-sm text-warn-text" role="note" data-testid="story-margins">{t("content.pub.storyMargins", { ratio: slideFormat ?? "4:5" })}</p>}
-        </div>
-        {/* round 6: the sticker block is there only for a story (the footer is fixed, so «Лента → Сторис» moves no button) */}
-        <WhenPicker plan={plan} setPlan={setPlan} allowSeries={!seriesId} story={format === "story"} disabled={busy} slotAt={slotAt} />
-        {data && <p className="min-h-[2.5rem] text-sm text-ink-2" data-testid="when-channels">{channelsNote(data.accounts.filter((a) => picked.has(a.channel)).map((a) => (a.auto ? a.network : `manual:${a.network}`)), { sticker: format === "story" && plan.sticker.on })} {t("content.cw.publishNote")}</p>}
-      </div>
-    </Dialog>
   );
 }
 

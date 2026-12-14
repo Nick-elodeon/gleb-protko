@@ -16,7 +16,9 @@ import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-aud
 import { t as tl } from "@/i18n";
 import { postBuildPhase } from "@/lib/content/post-progress";
 import { SlidePhotoPicker } from "@/components/content/carousel/slide-photo-picker";
-import { EditorWhen } from "@/components/content/series/editor-when";
+import { PublishWhenDialog } from "@/components/content/series/publish-when-dialog";
+import { planSpec, stickerOf } from "@/components/content/series/when-picker";
+import { seriesLabel } from "@/components/content/series/series-text";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -119,7 +121,7 @@ export function PostEditor(props: {
   }
 
   /** true — the server took the approval. */
-  async function approve(w: string): Promise<boolean> {
+  async function approve(w: string, channels?: string[], format?: "feed" | "story"): Promise<boolean> {
     if (post.status === "generating") { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; }
     if (dirtyFrames || dirtyText) {
       if (!(await save())) return false; // the text did not save: do not approve the old one
@@ -127,7 +129,7 @@ export function PostEditor(props: {
     }
     // A post that is already planned: take it off the schedule first, then plan it again (new time or «now»).
     if (planned && !(await call("unschedule", "POST", { action: "unschedule" }))) return false;
-    const j = await call("approve", "POST", { action: "approve", when: w });
+    const j = await call("approve", "POST", { action: "approve", when: w, ...(channels?.length ? { channels } : {}), ...(format ? { format } : {}) });
     if (!j) return false;
     setMsg({ ok: true, text: j.future ? tl("content.editor.zaplanirovanoNa", { dateStyle: new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) }) : tl("content.editor.publikuyu") });
     return true;
@@ -437,19 +439,30 @@ export function PostEditor(props: {
         <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("content.wp3.redoAskTitle")}
           description={post.format === "reel" ? tl("content.wp3.redoAskReel") : tl("content.wp3.redoAskText")} confirmLabel={tl("content.wp3.redoAskSave")} cancelLabel={tl("content.common.otmena")} busy={!!busy}
           onConfirm={async () => { setRedoAsk(false); if (await save()) await redo(); }} />
-        <Dialog open={schedOpen} onClose={() => setSchedOpen(false)} title={tl("content.cw.publishTitle")} description={tl("content.editor.schedDescr")}>
-          <div className="space-y-3" data-testid="post-schedule">
-            {planned && when && <p className="text-sm font-bold">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
-            {/* stage 2 «Когда выйдет» inside the one primary flow: Один раз · Несколько дат · Повторять (+ the sticker switch of a story) */}
-            <EditorWhen postId={post.id} story={post.format === "story"} scheduledAt={when} slotAt={props.slotAt ?? null} channels={props.channels} series={props.series ?? null} sticker={props.storySticker ?? null}
-              onCancel={() => setSchedOpen(false)}
-              disabled={!images.length || !!busy || working || needsMontage}
-              prepare={async () => { if (dirtyFrames || dirtyText) { if (!(await save())) return false; if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return false; } } return true; }}
-              approveOnce={async (w) => { if (await approve(w)) setSchedOpen(false); }}
-              onMessage={(m) => { setMsg(m); if (m.ok) setSchedOpen(false); }} />
-            {msg && !msg.ok && <p role="alert" className="text-sm font-semibold text-bad-text">{msg.text}</p>}
-          </div>
-        </Dialog>
+        {/* round 7: the ONE «Когда выпустить?» window — the same as the carousel's (publish-when-dialog.tsx): «Куда опубликовать», the time
+            (Один раз · Несколько дат · Повторять, the sticker of a story), the channels line, «Отмена» / «Одобрить и запланировать …» */}
+        <PublishWhenDialog open={schedOpen} onClose={() => setSchedOpen(false)} postId={post.id} busy={!!busy} blocked={!images.length || working || needsMontage}
+          planned={planned} scheduledAt={when} slotAt={props.slotAt ?? null} inSeries={!!props.series} seriesLine={props.series ? seriesLabel(props.series) : null}
+          sticker={props.storySticker ?? null} error={schedOpen && msg && !msg.ok ? msg.text : null} testid="editor-plan"
+          onPlan={async (plan, channels, fmt) => {
+            if (dirtyFrames || dirtyText) { if (!(await save())) return; if (dirtyFrames) { setMsg({ ok: false, text: tl("content.editor.snachalaDozhdites") }); return; } }
+            const story = post.format === "story";
+            const want = story ? stickerOf(plan.sticker) : null;
+            const spec = planSpec(plan);
+            if (spec) {
+              // «Несколько дат» / «Повторять»: this post is the first of a series, each date its own post, approved once here
+              setBusy("series"); setMsg(null);
+              try {
+                const r = await api<{ created: number }>(`/api/posts/${post.id}/series`, { method: "POST", body: { action: "create", spec, approve: true, channels, format: fmt, ...(story ? { storySticker: want } : {}) } });
+                setMsg({ ok: true, text: tl("series.done", { n: r.created }) }); setSchedOpen(false); router.refresh();
+              } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); } finally { setBusy(null); }
+              return;
+            }
+            if (story && JSON.stringify(want) !== JSON.stringify(props.storySticker ?? null)) {
+              try { await api(`/api/posts/${post.id}`, { method: "PATCH", body: { storySticker: want } }); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); return; }
+            }
+            if (await approve(plan.when!, channels, fmt)) setSchedOpen(false);
+          }} />
         <ConfirmDialog open={rejectOpen} onClose={() => setRejectOpen(false)} danger focusCancel title={tl("content.editor.rejectAskTitle")} description={tl("content.editor.rejectAskText")}
           confirmLabel={tl("content.editor.nePublikovat")} cancelLabel={tl("content.common.otmena")} busy={busy === "reject"}
           onConfirm={async () => { await call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno")); setRejectOpen(false); }} />

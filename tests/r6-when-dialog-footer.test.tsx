@@ -21,18 +21,19 @@ describe("sticker space only for a story", () => {
     expect(pick(true)).toContain('data-testid="story-sticker"');
   });
   it("the carousel dialog no longer reserves it and puts the buttons into the Dialog footer (outside the scrolling body)", () => {
-    const panel = readFileSync("src/app/(app)/content/posts/[id]/carousel-panel.tsx", "utf8");
-    const dlg = panel.slice(panel.indexOf("function PublishDialog"));
+    // round 7: the carousel and the post editor share ONE window (publish-when-dialog.tsx)
+    const dlg = readFileSync("src/components/content/series/publish-when-dialog.tsx", "utf8");
     expect(dlg).not.toMatch(/reserveSticker=/);
-    expect(dlg).toMatch(/footer=\{[\s\S]*?data-testid="publish-footer"[\s\S]*?data-testid="cw-plan"/);
+    expect(dlg).toMatch(/footer=\{[\s\S]*?data-testid="publish-footer"[\s\S]*?data-testid=\{testid\}/);
     expect(dlg.indexOf('data-testid="publish-footer"')).toBeLessThan(dlg.indexOf('data-testid="publish-time"'));
     // the Dialog's body scrolls and its footer stays: the same Dialog every modal uses
     const ui = readFileSync("src/components/ui/dialog.tsx", "utf8");
     expect(ui).toMatch(/min-h-0 flex-1 overflow-y-auto/);
   });
-  it("the post editor's «Когда выйдет» keeps its buttons stuck to the bottom of the scrolling body", () => {
-    const src = readFileSync("src/components/content/series/editor-when.tsx", "utf8");
-    expect(src).toMatch(/className="sticky bottom-0[^"]*"[^>]*data-testid="publish-footer"/);
+  it("the post editor's «Когда выйдет» is the same window: its buttons are the Dialog footer too", () => {
+    const src = readFileSync("src/app/(app)/content/posts/[id]/editor.tsx", "utf8");
+    expect(src).toMatch(/<PublishWhenDialog /);
+    expect(src).not.toMatch(/EditorWhen/);
   });
 });
 

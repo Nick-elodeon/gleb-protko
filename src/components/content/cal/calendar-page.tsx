@@ -251,6 +251,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const choiceOn = query.status.length > 0 || query.type.length > 0 || query.net.length > 0;
   const filtersOn = query.brand !== 'all' || choiceOn;
   const nothing = shown.entries.length === 0;
+  const pastPeriod = periodDays.length > 0 && periodDays[periodDays.length - 1]! < today;
   // the day view says by itself that its day is empty (with the hours still in view); only «filters hide everything» is the page's block
   const emptyBlock = nothing && !loading && (shown.view !== 'day' || (filtersOn && rawInRange > 0));
   // a phone has room for the short form of the date only (390 px, one line)
@@ -301,8 +302,10 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
     {calendar.error && data ? <p className="cal-banner cal-banner-float" role="status" data-tone="warn" data-testid="calendar-stale">{t('cal.err.stale')} <button type="button" className="cal-link" onClick={() => { void calendar.refresh(); }}>{t('cal.err.refresh')}</button></p> : null}
 
     {emptyBlock ? <section className="cal-empty" data-testid="calendar-empty">
-      <h3>{filtersOn && rawInRange ? t('cal.empty.filtered') : shown.view === 'week' ? t('cal.empty.week') : t('cal.empty.title')}</h3>
+      <h3>{filtersOn && rawInRange ? t('cal.empty.filtered') : pastPeriod ? t(shown.view === 'month' ? 'cal.empty.pastMonth' : 'cal.empty.past') : shown.view === 'week' ? t('cal.empty.week') : t('cal.empty.title')}</h3>
       {filtersOn && rawInRange ? <button type="button" className="cal-btn" onClick={resetAll}>{t('cal.filter.reset')}</button>
+        // round 7: a period that is over proposes nothing (no plan for days that passed): the way back to this week instead
+        : pastPeriod ? <div className="cal-empty-actions"><button type="button" className="cal-btn" onClick={goToday} data-testid="calendar-to-today">{t('cal.empty.toToday')}</button></div>
         : <><p>{t('cal.empty.body')}</p>
           {writable.size > 0 ? <div className="cal-empty-actions">
             <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false} data-testid="calendar-propose">{t('cal.empty.primary.noPlan')}</Link>

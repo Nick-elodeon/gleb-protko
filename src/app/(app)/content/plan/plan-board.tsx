@@ -250,7 +250,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const weekHasIdeas = visible.some((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
   const businessesInRun = run?.run.businesses ?? [];
   const waitingElsewhere = !!waiting && runOffset !== null && runOffset !== offset;
-  const primary = planPrimary({ runKnown, waiting: !!waiting, building: !!building, weekHasIdeas, canApprove, waitingElsewhere });
+  // round 7: a past week gets no «Предложить идеи на неделю» (it proposed a plan for days that passed): «Неделя прошла» + the current week
+  const pastWeek = addDaysYmd(monday, 6) < today;
+  const primary = planPrimary({ runKnown, waiting: !!waiting, building: !!building, weekHasIdeas, canApprove, waitingElsewhere, pastWeek });
   // «Предложить идеи на неделю» proposes for the week on screen (a past week: from this week on)
   const proposeHref = offset > 0 ? `/content/plan/studio?from=${monday}` : "/content/plan/studio";
 
@@ -269,7 +271,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           <div className="flex flex-wrap gap-2">
             <button className="btn-ghost px-3" onClick={() => setAddOpen(true)}>{t("content.planBoard.dobavitIdeyu")}</button>
             {/* one primary per state: «Предложить идеи на неделю» only while the week is empty and nothing waits for approval */}
-            <Link href={proposeHref} className={clsx(primary === "propose" ? "btn-primary" : "btn-ghost", "px-3")} data-primary={primary === "propose" ? "" : undefined} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>
+            {pastWeek
+              ? <span className="inline-flex items-center gap-2 text-sm text-muted" data-testid="plan-week-past">{t("content.planBoard.weekPast")}<button type="button" className="btn-ghost px-3" onClick={() => setOffset(0)}>{t("content.planBoard.toThisWeek")}</button></span>
+              : <Link href={proposeHref} className={clsx(primary === "propose" ? "btn-primary" : "btn-ghost", "px-3")} data-primary={primary === "propose" ? "" : undefined} aria-disabled={!!building} data-testid="plan-propose">{t("content.planBoard.sobratNedelyu")}</Link>}
           </div>
         )}
       </header>

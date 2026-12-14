@@ -10,6 +10,7 @@
  * The analysts' final rules (office/smety/B-rules.json, D-rules.json) are merged over these by `mergeRules` (DB row `estimate_rules`).
  */
 import type { EstimateRules } from "./types";
+import { supplierRulesOf } from "../suppliers/formula";
 
 export const DEFAULT_RULES: EstimateRules = {
   version: "sheet-2026-12-08",
@@ -39,6 +40,8 @@ export const DEFAULT_RULES: EstimateRules = {
   ],
   paymentLabels: ["Priekšapmaksa", "Kārtējais maksājums", "Norēķinu datums"],
   tkalnsMarkup: 2.42,
+  /** Owner 14.12: supplier blinds sell = purchase × 1.21 (PVN) × 2; transport (25 / 30 €?) not decided yet → 0, not shown. */
+  suppliers: { vat: 1.21, markup: 2, transport: 0 },
 };
 
 const LEGACY_WORK_COST: Partial<Record<keyof EstimateRules["kinds"], number>> = { tulle: 150, curtain: 175, blackout: 175, roman: 1400 };
@@ -66,6 +69,7 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
     delivery: Array.isArray(over.delivery) && over.delivery.length ? (over.delivery as EstimateRules["delivery"]) : base.delivery,
     tkalnsMarkup: pick("tkalnsMarkup"),
     ...(over.smart && typeof over.smart === "object" ? { smart: over.smart as EstimateRules["smart"] } : base.smart ? { smart: base.smart } : {}),
+    suppliers: supplierRulesOf({ ...(base.suppliers ?? {}), ...(over.suppliers && typeof over.suppliers === "object" ? over.suppliers : {}) }),
     paymentLabels: Array.isArray(over.paymentLabels) && over.paymentLabels.length ? (over.paymentLabels as string[]) : base.paymentLabels,
   };
 }

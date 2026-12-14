@@ -12,7 +12,7 @@ import type { EstimateParseOutput } from "./parse";
 
 const BLIND_TYPES: [RegExp, BlindType][] = [[/koka|дерев|wood|bambu|бамбук/iu, "koka"], [/plis|плисс/iu, "plise"], [/kaset|кассет/iu, "kasete"], [/rullo|рулон/iu, "rullo"], [/alu|алюм/iu, "alu"], [/zebra|d\/n|день|зебр/iu, "zebra"], [/vert|вертик/iu, "vert"]];
 export const blindTypeOf = (s: string): BlindType => BLIND_TYPES.find(([re]) => re.test(s))?.[1] ?? "other";
-const isBlindText = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет/iu.test(s);
+export const isBlindText = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет/iu.test(s);
 
 /** Lines the roman system computes itself: a separate «подъёмная система / механизм» extra is the same mechanism read twice. */
 const isMechanismText = (s: string) => /paceļam|pacelšan|подъ[её]мн|механизм|mehānism/iu.test(s);
@@ -80,7 +80,7 @@ export function smartPositionOf(p: PositionInput): SmartPosition {
     // the roman system makes its own mechanism; a position with a roman blind has no separate blinds (owner 10.12)
     if (hasRoman && (isBlindText(e.name) || isMechanismText(e.name))) continue;
     if (e.rail) items.push({ type: "cornice", profile: [e.name, e.variant].filter(Boolean).join(" ") || "KS balts", ...(p.cornice ? { length: p.cornice } : {}) });
-    else if (isBlindText(e.name)) items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.price ? { price: e.price } : {}) });
+    else if (isBlindText(e.name) || e.supplier) items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.price ? { price: e.price } : {}), ...(e.supplier ? { supplier: e.supplier } : {}) });
     else if (/kronšt|кроншт|aukla|slīdposm|liekum|savienoj|uzgaļ/iu.test(e.name)) continue; // brackets, cord, bends come with the cornice
     else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, unit: e.unit, price: e.price, ...(e.discount ? { discountPct: e.discount } : {}) });
   }
@@ -209,6 +209,8 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     if (differs(o.price, o.sv.price)) { e.price = o.price; e.needs = null; }
     if (differs(o.discount, o.sv.discount)) e.discount = o.discount;
     if (o.cost !== null) e.cost = o.cost;
+    // a blind priced from a supplier keeps its link and price over a refill
+    if (o.supplier) { e.supplier = o.supplier; e.price = o.price; e.needs = null; }
   }
   np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => structuredClone(e)));
   if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv || old.montage.qf)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; if (old.montage.qf) np.montage.qf = old.montage.qf; if (old.montage.fx) np.montage.fx = old.montage.fx; else delete np.montage.fx; }

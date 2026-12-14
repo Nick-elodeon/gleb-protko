@@ -375,6 +375,16 @@ function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   const b = ctx.R.blinds[it.blind] ?? ctx.R.blinds.other;
   const ops = coveredOf(pos, it.openings);
   const disc = it.discountPct ?? 0;
+  // «Цена от поставщика» (linked in the editor): the supplier's sell price, the link travels with the line
+  if (it.supplier && it.price !== undefined) {
+    const qty = it.qty ?? Math.max(1, ops.length);
+    const s = it.supplier;
+    const l = line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, s.purchase !== null && s.fx
+      ? why("blind.supplier", { src: s.supplier === "zaluzi" ? "ZALUZI.LV" : "Dextera", p: fmt(s.purchase / 100), v: fmt(s.fx.v.v ?? 1.21), m: fmt(s.fx.v.m ?? 2), q: eur(it.price), what: s.title })
+      : why("blind.manual", { n: qty }), ii);
+    l.supplier = s;
+    return { lines: [l], pieces: qty };
+  }
   if (it.qty !== undefined || ops.length <= 1 || it.price !== undefined) {
     const qty = it.qty ?? Math.max(1, ops.length);
     if (it.price !== undefined) return { lines: [line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, why("blind.manual", { n: qty }), ii)], pieces: qty };
@@ -548,7 +558,8 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Comp
         // becomes its own row of «Papildus», exactly as the sheet writes «Audums, Darbs, Darbs, Darbs» — nothing is merged or lost
       }
       {
-        const e = newExtra({ name: l.name, variant: l.veids, qty: l.qty, unit: l.unit || "gab.", price: l.price, discount: l.discountPct, rail: l.kind === "rail", fx: l.fx ?? null });
+        const e = newExtra({ name: l.name, variant: l.veids, qty: l.qty, unit: l.unit || "gab.", price: l.price, discount: l.discountPct, rail: l.kind === "rail", fx: l.fx ?? null,
+          ...(l.supplier ? { supplier: l.supplier, cost: l.supplier.purchase } : {}) });
         extras.push(e);
         whyMap[e.id] = l.why;
       }

@@ -3,7 +3,7 @@
  * Pure data types (no DB). Money: integer cents (VAT 21 % inside, as in every sheet). Sizes: metres.
  * The model and every rule with its evidence: office/smety/F-model.md.
  */
-import type { PositionInput } from "../types";
+import type { PositionInput, SupplierLink } from "../types";
 import type { Fx } from "../formula";
 
 /** Role of a curtain fabric: decides allowance, sewing passes and defaults. «velvet» is cut in drops (roll 1.40 m). */
@@ -72,6 +72,8 @@ export type BlindItem = {
   /** Price per piece, cents. Without it the line gets a €/m² hint and is marked «needs price». */
   price?: number;
   discountPct?: number;
+  /** Linked in the editor («Цена от поставщика»): the line takes the supplier's sell price (`price` holds it) and carries the link. */
+  supplier?: SupplierLink;
 };
 
 export type CorniceItem = {
@@ -160,6 +162,8 @@ export type SmartLine = {
   item: number;
   /** The quantity's formula with its numbers (montage / delivery: the price in euros) — shown in the editor like a spreadsheet. */
   fx?: Fx;
+  /** A blind priced from a supplier: the link goes to the editor line. */
+  supplier?: SupplierLink;
 };
 
 /** A default the model took for a human choice, with the question the UI should ask. */

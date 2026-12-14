@@ -20,6 +20,8 @@ import { NumCell, TextCell } from "./fields";
 import { FxContext, type FxCtx } from "./fx";
 import { originalFx } from "@/lib/estimates/formula";
 import { Why } from "./why";
+import { SupplierDialog, looksLikeBlind, sourceText, type SupplierApply } from "./supplier-dialog";
+import { supplierRulesOf } from "@/lib/suppliers/formula";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -282,7 +284,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         {canWrite && <button type="button" className="btn-ghost" onClick={() => update((d) => { d.positions.push(newPosition()); })}><Icon name="plus" className="h-4 w-4" />{t("estimates.ui.addPosition")}</button>}
       </div>
       {doc.positions.map((p, pi) => (
-        <PositionCard key={p.id} p={p} pi={pi} count={doc.positions.length} r={r} ro={ro} rules={rules}
+        <PositionCard key={p.id} p={p} pi={pi} count={doc.positions.length} r={r} ro={ro} rules={rules} canCost={canCost}
           set={(fn) => update((d) => fn(d.positions[pi]))}
           move={(dir) => update((d) => { const [x] = d.positions.splice(pi, 1); d.positions.splice(pi + dir, 0, x); })}
           remove={() => update((d) => { d.positions.splice(pi, 1); })}
@@ -443,14 +445,24 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 }
 
 
-function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra, pickLine, suggest, busy }: {
-  p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules;
+function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, duplicate, pickExtra, pickLine, suggest, busy }: {
+  p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules; canCost: boolean;
   set: (fn: (p: PositionInput) => void) => void; move: (dir: 1 | -1) => void; remove: () => void; duplicate: () => void; pickExtra: (e: ExtraInput, name: string) => void;
   pickLine: (l: LineInput, kind: "fabric" | "tape", name: string) => void;
   suggest: (choice?: { key: string; item?: number; value: string }) => void; busy: boolean;
 }) {
   const pr = r.positions[pi];
   const [open, setOpen] = useState(true);
+  /** «Цена от поставщика»: the extra line it is for (−1 = a new line). */
+  const [sup, setSup] = useState<number | null>(null);
+  const applySupplier = (ei: number, a: SupplierApply) => set((x) => {
+    const e = ei >= 0 && x.extras[ei] ? x.extras[ei] : newExtra({ qty: 1, unit: "gab." });
+    if (ei < 0 || !x.extras[ei]) x.extras.push(e);
+    if (!e.name.trim() || ei < 0) e.name = a.name;
+    e.variant = a.variant; e.price = a.sell; e.needs = null; e.supplier = a.link; e.why = null;
+    if (a.purchase !== null) e.cost = a.purchase;
+    if (e.qty === null || e.qty === 0) e.qty = 1;
+  });
   if (!pr) return null;
   return (
     <section className="card overflow-hidden">
@@ -564,7 +576,15 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
               <tbody>
                 {p.extras.map((e, ei) => (
                   <tr key={e.id} className={clsx("border-t border-line", e.needs === "price" && !e.price && "bg-warn/10")} title={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : undefined}>
-                    <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span></td>
+                    <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span>
+                      {e.supplier ? (
+                        <button type="button" disabled={ro} className={clsx("mt-0.5 block text-left text-micro hover:underline", e.supplier.source === "live" ? "text-muted" : "text-warn-text")} title={t("suppliers.dlg.open")} onClick={() => setSup(ei)}>
+                          {e.supplier.supplier === "zaluzi" ? "ZALUZI.LV" : "Dextera"} · {sourceText(e.supplier)}
+                        </button>
+                      ) : !ro && looksLikeBlind(`${e.name} ${e.variant}`) ? (
+                        <button type="button" className="mt-0.5 block text-micro text-primary hover:underline" onClick={() => setSup(ei)}>{t("suppliers.dlg.open")}</button>
+                      ) : null}
+                    </td>
                     <td className="pr-2"><TextCell label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
                     <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={e.sv?.qty ?? pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })}
                       f={pr.extras[ei]?.f} shown={pr.extras[ei]?.qty} onFormula={(v, qf) => set((x) => { x.extras[ei].qty = v; x.extras[ei].qf = qf; })}
@@ -575,7 +595,9 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                         {["gab.", "m", "m²", "kompl."].map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </td>
-                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} auto={e.sv?.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })} onReset={e.sv ? () => set((x) => { x.extras[ei].price = x.extras[ei].sv!.price; }) : undefined} /></td>
+                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} auto={e.sv?.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })} onReset={e.sv ? () => set((x) => { x.extras[ei].price = x.extras[ei].sv!.price; }) : undefined}
+                      f={pr.extras[ei]?.priceF ?? undefined} shown={e.price}
+                      onFx={(fx, v) => set((x) => { const z = x.extras[ei]; z.price = v; if (z.supplier) z.supplier.fx = fx; })} /></td>
                     <td className="pr-2"><NumCell label="Atlaide" disabled={ro} value={e.discount || null} auto={0} max={100} onChange={(v) => set((x) => { x.extras[ei].discount = v ?? 0; })} /></td>
                     <td className="text-right tabular-nums">{eur(pr.extras[ei]?.total ?? 0)}</td>
                     <td className="text-center">{!ro && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={() => set((x) => { x.extras.splice(ei, 1); })}>✕</button>}</td>
@@ -587,10 +609,15 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
               <div className="flex flex-wrap gap-1.5 border-t border-line px-3 py-2">
                 <button type="button" className="btn-quiet" onClick={() => set((x) => { x.extras.push(newExtra()); })}>+ {t("estimates.ui.addLine")}</button>
                 <button type="button" className="btn-quiet" onClick={() => set((x) => { const n = Math.max(1, x.blocks.filter((b) => b.kind !== "roman" && b.kind !== "other").length); x.extras.push(newExtra({ name: "Sliedes", unit: "m", price: 2000, rail: true, auto: { base: "cornice", k: n, add: 0 } })); })}>+ {t("estimates.ui.addRail")}</button>
+                <button type="button" className="btn-quiet" onClick={() => setSup(-1)}>+ {t("suppliers.dlg.add")}</button>
               </div>
             )}
           </div>
 
+          {sup !== null && (
+            <SupplierDialog open onClose={() => setSup(null)} link={sup >= 0 ? p.extras[sup]?.supplier ?? null : null} w={p.width ?? p.cornice} h={p.height}
+              rules={supplierRulesOf(rules.suppliers)} canCost={canCost} onApply={(a) => { applySupplier(sup, a); setSup(null); }} />
+          )}
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
             <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>
             <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={p.montage.sv ?? pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })}

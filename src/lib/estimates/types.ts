@@ -69,6 +69,34 @@ export const BlockInput = z.object({
 });
 export type BlockInput = z.infer<typeof BlockInput>;
 
+/**
+ * A blind priced from a supplier (src/lib/suppliers): which product, what was chosen, the size asked, the purchase price and where
+ * it came from (live / cache / snapshot, with its time). `fx` — the sell price formula in euros («61.78 × 1.21 × 2»); the price
+ * cell of the line shows it like every other formula. `purchase` is a cost: stripped for roles without the cost right.
+ */
+export const SupplierLink = z.object({
+  supplier: z.enum(["zaluzi", "dextera"]),
+  product: str(120),
+  /** «Рольшторы · Mini · …» / «Roller blinds day-night · DN 32». */
+  title: str(240).default(""),
+  /** field / select id → chosen option id (dborders valueId, Dextera attribute value id). */
+  choices: z.record(z.string().max(40), z.string().max(80)).default({}),
+  /** What was chosen, short («50-0001; Управление справа»). */
+  choiceText: str(300).default(""),
+  /** Size asked, metres. */
+  w: z.number().min(0).max(20),
+  h: z.number().min(0).max(20),
+  purchase: cents.nullable().default(null),
+  list: cents.nullable().optional(),
+  source: z.enum(["live", "cache", "snapshot"]),
+  /** ISO time of the price. */
+  at: str(40),
+  /** The supplier does not make this size. */
+  notAllowed: z.boolean().optional(),
+  fx: FxSchema.nullable().default(null),
+});
+export type SupplierLink = z.infer<typeof SupplierLink>;
+
 export const ExtraInput = z.object({
   id: str(40),
   name: str(160).default(""),
@@ -88,6 +116,8 @@ export const ExtraInput = z.object({
   sv: z.object({ name: str(160), variant: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
   fx: FxSchema.nullable().default(null),
   qf: str(300).nullable().default(null),
+  /** Priced from a supplier («Цена от поставщика»). */
+  supplier: SupplierLink.nullable().optional(),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 
@@ -206,6 +236,8 @@ export type EstimateRules = {
   tkalnsMarkup: number;
   /** Coefficients of the smart fill (src/lib/estimates/smart/rules.ts); absent → its defaults. */
   smart?: SmartRules;
+  /** Supplier blinds: sell = purchase × vat × markup + transport (cents). Absent → src/lib/suppliers/formula.ts defaults. */
+  suppliers?: { vat: number; markup: number; transport: number };
 };
 
 export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";
@@ -237,4 +269,5 @@ export const RulesInput = z.object({
   paymentLabels: z.array(str(80)).min(1).max(6),
   tkalnsMarkup: z.number().min(0.5).max(10),
   smart: SmartRules.optional(),
+  suppliers: z.object({ vat: z.number().min(1).max(3), markup: z.number().min(0.5).max(20), transport: cents }).optional(),
 });

@@ -28,7 +28,9 @@ export type LineResult = {
  */
 export type CellFormula = { text: string; hand: boolean; fx: Fx | null } | null;
 export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents };
-export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents; f: CellFormula };
+export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents; f: CellFormula;
+  /** Price formula (euros) of a supplier blind: «61.78 × 1.21 × 2»; null when the price was typed by hand. */
+  priceF: CellFormula };
 export type PositionResult = {
   id: string; windows: number; base: number;
   blocks: BlockResult[]; extras: ExtraResult[];
@@ -242,7 +244,8 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
     const qtyAuto = extraAutoQty(e, p);
     const qty = e.qty ?? qtyAuto ?? 0;
     const auto: Fx | null = e.auto && qtyAuto !== null ? { t: "{B} × {k} + {c}", v: { B: e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : r3(pos(p.width) * pos(p.height)), k: e.auto.k, c: e.auto.add } } : null;
-    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto }) };
+    const priceF = e.supplier?.fx && e.price ? formulaOf(e.price, { fx: e.supplier.fx, eur: true }) : null;
+    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto }), priceF };
   });
   const blocksTotal = blocks.reduce((s, b) => s + b.total, 0);
   const extrasTotal = extras.reduce((s, e) => s + e.total, 0);

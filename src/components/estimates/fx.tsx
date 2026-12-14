@@ -25,13 +25,14 @@ export function fxLabel(name: string, key: string | undefined): string {
     workHeight: t("estimates.fx.workHeight"), workMeters: t("estimates.fx.workMeters"), romanAdd: t("estimates.fx.allowance"),
     rail_m: t("estimates.fx.montageM"), existing_m: t("estimates.fx.montageExisting"), blind: t("estimates.fx.montageBlind"), base: t("estimates.fx.montageBase"),
     riga: t("estimates.fx.delivery"), near: t("estimates.fx.delivery"),
+    vat: t("estimates.fx.vat"), markup: t("estimates.fx.markup"), transport: t("estimates.fx.transport"),
   };
   if (key && byKey[last]) return byKey[last];
   if (key?.startsWith("price:delivery:")) return t("estimates.fx.delivery");
   const byName: Record<string, string> = {
     W: t("estimates.fx.width"), H: t("estimates.fx.height"), B: t("estimates.fx.cornice"), C: t("estimates.fx.width"), M: t("estimates.fx.meters"), L: t("estimates.fx.length"),
     A: t("estimates.fx.meters"), k: t("estimates.fx.ratio"), f: t("estimates.fx.ratio"), n: t("estimates.fx.count"), N: t("estimates.fx.count"), e: t("estimates.fx.edges"),
-    r: t("estimates.fx.rows"), c: t("estimates.fx.add"), add: t("estimates.fx.add"),
+    r: t("estimates.fx.rows"), c: t("estimates.fx.add"), add: t("estimates.fx.add"), p: t("estimates.fx.purchase"),
   };
   return byName[name] ?? name;
 }

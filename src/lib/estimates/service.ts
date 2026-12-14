@@ -28,7 +28,7 @@ export function stripCostDoc(doc: EstimateDoc): EstimateDoc {
   d.costOther = 0;
   for (const p of d.positions) {
     for (const b of p.blocks) for (const k of LINE_KEYS) { const l = b.lines[k]; l.cost = null; if (l.snap) l.snap.cost = null; }
-    for (const e of p.extras) e.cost = null;
+    for (const e of p.extras) { e.cost = null; if (e.supplier) { e.supplier.purchase = null; e.supplier.list = null; e.supplier.fx = null; } }
   }
   return d;
 }
@@ -60,7 +60,16 @@ export function restoreCost(doc: EstimateDoc, stored: EstimateDoc): void {
         b.lines[k].snap = null; // retaken from the stored line (same name) or from the live catalog by snapshotDoc
       }
     }
-    for (const e of p.extras) e.cost = extras.get(e.id)?.cost ?? null;
+    for (const e of p.extras) {
+      const se = extras.get(e.id);
+      e.cost = se?.cost ?? null;
+      // the supplier's purchase price comes back only for the same link (same product, choices, size and time)
+      if (e.supplier) {
+        const ss = se?.supplier;
+        const same = ss && ss.supplier === e.supplier.supplier && ss.product === e.supplier.product && ss.at === e.supplier.at && ss.w === e.supplier.w && ss.h === e.supplier.h;
+        if (same) { e.supplier.purchase = ss.purchase; e.supplier.list = ss.list ?? null; e.supplier.fx = ss.fx; } else { e.supplier.purchase = null; e.supplier.fx = null; }
+      }
+    }
   }
 }
 
@@ -162,7 +171,7 @@ export async function saveRules(rules: Record<string, unknown>, note = ""): Prom
 /** Fields of a fabric family a formula may name (`smart:families.<key>.<field>`). */
 const FAMILY_FIELDS = new Set(["ratio", "passes", "allowance", "dropAllowance", "dropWidth", "maxH"]);
 /** Rules values kept in cents (the formula shows euros). */
-const RULES_CENTS = /^montage\./;
+const RULES_CENTS = /^(montage\.|suppliers\.transport$)/;
 
 function setNumber(root: Record<string, unknown>, path: string[], value: number): boolean {
   let o: unknown = root;

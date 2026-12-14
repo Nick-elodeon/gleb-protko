@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { t } from "@/i18n";
 import { api, errorMessage } from "@/lib/api-client";
-import { answerLost, genPhase, readGen, runSaved, weekSig, writeGen, type GenMark } from "@/lib/content/wp4/threads-state";
+import { answerLost, genPhase, readGen, runSaved, threadsWeekCount, weekSig, writeGen, type GenMark } from "@/lib/content/wp4/threads-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -105,6 +105,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
 
   const posts = data?.posts ?? [];
   const own = posts.filter((p) => !p.fromPlan);
+  const count = threadsWeekCount(posts);
   const approved = posts.filter((p) => p.status === "approved");
   const withProblems = posts.filter((p) => p.problems.length).length;
   const shown = posts.filter((p) => filter === "all" || (filter === "queued" ? p.queued : filter === "approved" ? p.status === "approved" && !p.queued : p.status === "draft"));
@@ -178,7 +179,10 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
           </div>
         </div>
         {/* round 4: one count — the rhythm's slots and the posts that exist, the same numbers as «Постов: N» below */}
-        <p className="text-small text-muted" data-testid="threads-week-line">{t("content.wp4.threads.weekLine", { slots: (data?.slots ?? THREADS_WEEK).length, n: posts.length })}</p>
+        {/* round 6: the plan's Threads ideas and the posts written here are named apart — «7: 5 из плана + 2 своих» (threadsWeekCount) */}
+        <p className="text-small text-muted" data-testid="threads-week-line">{count.split
+          ? t("content.wp4.threads.weekLineSplit", { slots: (data?.slots ?? THREADS_WEEK).length, n: count.total, plan: count.fromPlan, own: count.own })
+          : t("content.wp4.threads.weekLine", { slots: (data?.slots ?? THREADS_WEEK).length, n: count.total })}</p>
         {canWrite && (
           <div className="space-y-2">
             <input className="input" value={focus} maxLength={600} onChange={(e) => setFocus(e.target.value)} placeholder="Пожелание на неделю (необязательно): тема, повод, что не повторять" aria-label="Пожелание на неделю" />
@@ -212,7 +216,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
             {/* round 4: the week's summary and «Одобрить без замечаний» live in the flow (a floating bar covered the first card's buttons) */}
             {posts.length > 0 && (
               <span className="ml-auto flex flex-wrap items-center gap-2" role="region" aria-label="Действия с неделей">
-                <span className="text-small text-muted" data-testid="threads-week-summary">{`Постов: ${posts.length} · одобрено ${approved.length}${withProblems ? ` · замечаний: ${withProblems}` : ""}`}</span>
+                <span className="text-small text-muted" data-testid="threads-week-summary">{`${count.split ? t("content.wp4.threads.summarySplit", { n: count.total, plan: count.fromPlan, own: count.own }) : t("content.wp4.threads.summary", { n: count.total })} · ${t("content.wp4.threads.summaryApproved", { n: approved.length })}${withProblems ? ` · ${t("content.wp4.threads.summaryProblems", { n: withProblems })}` : ""}`}</span>
                 {canWrite && <button className="btn-primary min-h-[44px]" disabled={!!busy || !posts.some((p) => p.status === "draft" && !p.problems.length && !p.queued)} onClick={() => void approveAll()}>Одобрить без замечаний</button>}
               </span>
             )}

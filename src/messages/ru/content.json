@@ -1919,5 +1919,10 @@
   "content.slideSource.badge.design": "Фон: дизайн",
   "content.slideSource.badgeTip": "Что стоит фоном этого слайда. Поменять — во вкладке «Фон».",
   "content.cw.postTextHintEdit": "Это подпись под постом. Текст на самом слайде — во вкладке «Текст» рядом.",
-  "content.pub.storyMargins": "Слайды {ratio} будут показаны в сторис с полями: сторис — 9:16."
+  "content.pub.storyMargins": "Слайды {ratio} будут показаны в сторис с полями: сторис — 9:16.",
+  "content.wp4.threads.weekLineSplit": "По ритму недели — {slots, plural, one{# пост} few{# поста} many{# постов} other{# поста}}. Сейчас {n}: {plan} из плана + {own} {own, plural, one{свой} other{своих}}. Ничего не уходит в Threads без вашего решения.",
+  "content.wp4.threads.summary": "Постов: {n}",
+  "content.wp4.threads.summarySplit": "Постов: {n} ({plan} из плана + {own} {own, plural, one{свой} other{своих}})",
+  "content.wp4.threads.summaryApproved": "одобрено {n}",
+  "content.wp4.threads.summaryProblems": "замечаний: {n}"
 }

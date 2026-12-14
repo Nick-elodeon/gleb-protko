@@ -1919,5 +1919,10 @@
   "content.slideSource.badge.design": "Fons: dizains",
   "content.slideSource.badgeTip": "Kas ir šī slaida fonā. Mainīt — cilnē «Fons».",
   "content.cw.postTextHintEdit": "Šis ir paraksts zem ieraksta. Teksts uz paša slaida — blakus cilnē «Teksts».",
-  "content.pub.storyMargins": "{ratio} slaidi stāstā tiks rādīti ar malām: stāsts ir 9:16."
+  "content.pub.storyMargins": "{ratio} slaidi stāstā tiks rādīti ar malām: stāsts ir 9:16.",
+  "content.wp4.threads.weekLineSplit": "Pēc nedēļas ritma — {slots, plural, one{# ieraksts} other{# ieraksti}}. Tagad {n}: {plan} no plāna + {own} savi. Nekas nenonāk Threads bez jūsu lēmuma.",
+  "content.wp4.threads.summary": "Ierakstu: {n}",
+  "content.wp4.threads.summarySplit": "Ierakstu: {n} ({plan} no plāna + {own} savi)",
+  "content.wp4.threads.summaryApproved": "apstiprināti {n}",
+  "content.wp4.threads.summaryProblems": "piezīmes: {n}"
 }

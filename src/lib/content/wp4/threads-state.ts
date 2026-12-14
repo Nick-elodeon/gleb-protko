@@ -19,6 +19,17 @@ export const weekSig = (posts: ReadonlyArray<{ id: string; text?: string; status
 export const runSaved = (posts: ReadonlyArray<{ fromPlan?: boolean; createdAt?: string | null }>, mark: GenMark) =>
   posts.some((p) => !p.fromPlan && !!p.createdAt && Date.parse(p.createdAt) >= mark.at - 5000);
 
+/**
+ * Round 6: «Лента Threads» said «По ритму недели — 5 постов, сейчас готово 7» and «Постов: 7» while the plan said «5 для Threads».
+ * The week's posts are two sets: the plan's Threads ideas (`fromPlan`, the plan's «N для Threads») and the posts written here («свои»).
+ * Every count on the page names both when both exist: «7: 5 из плана + 2 своих».
+ */
+export function threadsWeekCount(posts: ReadonlyArray<{ fromPlan?: boolean }>): { total: number; fromPlan: number; own: number; split: boolean } {
+  const fromPlan = posts.filter((p) => p.fromPlan).length;
+  const own = posts.length - fromPlan;
+  return { total: posts.length, fromPlan, own, split: fromPlan > 0 && own > 0 };
+}
+
 /** A lost answer (no connection, a gateway timeout) says nothing about the run on the server: keep waiting for it, never start a second paid one. */
 export const answerLost = (e: unknown) => {
   const x = e as { status?: number; kind?: string; name?: string } | null;

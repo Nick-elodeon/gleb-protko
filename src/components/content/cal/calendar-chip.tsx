@@ -19,8 +19,15 @@ export type ChipHandlers = {
 const FORMAT_ICON: Record<CalendarFormat, typeof Images> = { carousel: Images, story: RectangleVertical, photo: ImageIcon, post: FileText, reel: Clapperboard, threads: AtSign };
 export function FormatIcon({ format, size = 14 }: { format: CalendarFormat; size?: number }) {
   const Icon = FORMAT_ICON[format] ?? Images;
-  return <Icon aria-hidden="true" size={size} strokeWidth={2} className="cal-format"/>;
+  // round 7: the Threads mark is an «@» — its tooltip says «Threads», so «@ 09:00» is not read as «at 09:00»
+  return format === 'threads'
+    ? <span title="Threads" className="cal-format-wrap"><Icon aria-hidden="true" size={size} strokeWidth={2} className="cal-format"/></span>
+    : <Icon aria-hidden="true" size={size} strokeWidth={2} className="cal-format"/>;
 }
+
+/** Round 7: the time on the card is a plan («план 18:00»: an idea, a Threads text not out yet, a post that waits without a booked time), not a publication. */
+export const planTimeOf = (entry: Pick<CalendarEntry, 'kind' | 'planTime' | 'status'>): boolean =>
+  entry.planTime === true || entry.kind === 'idea' || (entry.kind === 'threads' && entry.status !== 'published');
 
 // round 2: «Th» read as nothing to the client — Threads is written out (its tile widens, cal.css)
 const NET_LETTERS: Record<CalendarNetwork, string> = { instagram: 'IG', facebook: 'FB', threads: 'Threads' };
@@ -78,8 +85,11 @@ export type ChipProps = {
 export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex, dragging, grabbed, movable, handlers, onEnter, onLeave }: ChipProps) {
   const t: Translate = (key, vars) => calText(locale, key, vars);
   const clockTime = entryTime(entry, zone, locale);
-  // an idea put on an hour says it is a plan, not a post that is booked
-  const time = clockTime && entry.kind === 'idea' && !entry.threads ? t('cal.chip.plan', { time: clockTime }) : clockTime;
+  // an idea put on an hour says it is a plan, not a post that is booked; round 7: so does a post that waits for approval without a time
+  const plan = planTimeOf(entry);
+  const time = clockTime && plan && !entry.threads ? t('cal.chip.plan', { time: clockTime }) : clockTime;
+  // round 7: «@ 09:00» (the Threads mark) and «план 09:00» read alike — the time says which one it is
+  const timeTip = clockTime ? t(plan ? 'cal.chip.planTip' : 'cal.chip.atTip') : undefined;
   const cover = coverSrc(entry.cover);
   const date = fullDay(locale, day);
   const live = useEntryProgress(entry.key);
@@ -97,7 +107,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
     {variant === 'chip' ? <>
       <span className="cal-chip-meta">
         <FormatIcon format={entry.format} size={12}/>
-        {time ? <span className="cal-chip-time">{time}</span> : null}
+        {time ? <span className="cal-chip-time" title={timeTip}>{time}</span> : null}
         <span className="cal-chip-spacer"/>
         <SeriesMark entry={entry}/>
         {entry.networks.length ? <span className="cal-nets" aria-hidden="true">{entry.networks.map((network) => <NetworkGlyph key={network} network={network}/>)}</span> : null}
@@ -114,7 +124,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
         : <span className="cal-thumb" aria-hidden="true">{cover ? <img src={cover} alt="" loading="lazy" decoding="async"/> : <FormatIcon format={entry.format} size={20}/>}</span>}
       <span className="cal-chip-main">
         {/* stage 2: every card says its format, the cover too (owner: «каждая карточка — название и формат») */}
-        {time || cover ? <span className="cal-chip-time">{cover ? <FormatIcon format={entry.format} size={12}/> : null}{time ? <> {time}</> : null}</span> : null}
+        {time || cover ? <span className="cal-chip-time" title={timeTip}>{cover ? <FormatIcon format={entry.format} size={12}/> : null}{time ? <> {time}</> : null}</span> : null}
         <span className="cal-chip-title" lang={titleLang(entry.title)}>{entry.title}</span>
         {percent !== undefined ? <MakingBar percent={percent}/> : null}
       </span>

@@ -59,6 +59,11 @@ export type CalendarEntry = {
   series?: CalendarSeries;
   /** A story with a sticker whose time has come: it waits to be put out by hand (Telegram reminder, «Выложил»). */
   manual?: true;
+  /**
+   * Round 7: the time is not booked — an idea's planned hour or the day a post that waits for approval WOULD go (its idea's date, else the
+   * brand's nearest free time). The card says «план 18:00» («время из плана»), never «18:00» («время публикации»).
+   */
+  planTime?: true;
   /** Round 2: an idea of a proposed plan nobody approved yet — «Идея · ждёт одобрения плана» (never «Черновик»). */
   proposal?: true;
   /** Version token for 409: the idea's plannedAt, or `<deliveryId>|<scheduledAt>` of every queued delivery joined with ','. */

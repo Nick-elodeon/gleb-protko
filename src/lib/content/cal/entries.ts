@@ -23,6 +23,8 @@ export type PostSource = {
   /** Stage 2: the series the post belongs to, and whether a sticker story waits to be put out by hand. */
   series?: import('./types').CalendarSeries;
   manualWait?: boolean;
+  /** Round 7: `scheduledAt` is where the post WOULD go (it waits for approval and has no time yet): the card says «план …». */
+  planTime?: boolean;
 };
 export type IdeaSource = {
   id: string; business: string | null; source: string; format: string; status: string; plannedAt: Date; title: string; hook: string; postId: string | null; details: unknown;
@@ -52,6 +54,15 @@ export function clipTitle(value: string, max = CALENDAR_TITLE_MAX): string {
   const flat = value.replace(/\s+/gu, ' ').trim();
   const points = Array.from(flat);
   return points.length <= max ? flat : points.slice(0, max).join('').trimEnd();
+}
+
+/**
+ * Round 7: the networks a card may show are the ones that can publish that format — a story and a Reels go to Instagram and Facebook,
+ * Threads takes only a Threads text (a Stories idea said «IG FB Threads»).
+ */
+export function networksForFormat(format: CalendarFormat, networks: readonly CalendarNetwork[]): CalendarNetwork[] {
+  const out = [...new Set(networks)];
+  return format === 'threads' ? out.filter((n) => n === 'threads') : out.filter((n) => n !== 'threads');
 }
 
 /** A channel word of a delivery as a network of the calendar; a manual channel counts for none. */
@@ -116,6 +127,7 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
     ...(failedReason ? { reason: failedReason } : {}), ...(link ? { permalink: link } : {}),
     ...(post.flag ? { flag: post.flag } : {}), ...(needsApprove ? { live: true as const } : {}),
     ...(post.series ? { series: post.series } : {}), ...(post.manualWait && state !== 'published' ? { manual: true as const } : {}),
+    ...(post.planTime && !post.publishedAt ? { planTime: true as const } : {}),
     move: movable ? 'publication' : null,
     rev: at.toISOString(),
   });
@@ -161,7 +173,7 @@ function ideaEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null
   const state = IDEA_STATE[row.status];
   if (!brand || !state) return null;
   const format: CalendarFormat = row.format === 'story' || row.format === 'reel' || row.format === 'post' || row.format === 'carousel' ? row.format : 'carousel';
-  const networks = row.ie ? [...new Set(row.ie.channels.map((channel) => channel.network))] as CalendarNetwork[] : [];
+  const networks = row.ie ? networksForFormat(format, row.ie.channels.map((channel) => channel.network) as CalendarNetwork[]) : [];
   return finish({
     key: `idea:${row.id}`, kind: 'idea', state, brand: brand.slug, at: row.plannedAt.toISOString(), timed: ideaTimed(row),
     title: clipTitle(row.title), format, networks, ideaId: row.id, ...(row.genre ? { genre: row.genre } : {}),

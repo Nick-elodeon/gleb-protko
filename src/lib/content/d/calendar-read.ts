@@ -1,7 +1,7 @@
-import { and, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
-import { getBrand } from "@/lib/posts";
+import { getBrand, nextSlot } from "@/lib/posts";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
 import type { Session } from "@/lib/auth";
@@ -17,7 +17,7 @@ import { currentLocale } from "@/i18n";
 import { genreForHook } from "@/lib/montage/genre-guide";
 import type { CalendarResponse, CalendarSlot } from "@/lib/content/cal/types";
 import { livePost } from "@/lib/content/live-posts";
-import { countAwaitingApproval, openCardPostIds } from "@/lib/content/awaiting-approval";
+import { awaitingApprovalCond, countAwaitingApproval, openCardPostIds } from "@/lib/content/awaiting-approval";
 import { listIdeas } from "./ideas";
 import { isPlanIdea } from "@/lib/content/plan-ideas";
 
@@ -50,6 +50,32 @@ export async function postCovers(rows: readonly { id: string; coverAssetId: stri
   return out;
 }
 
+type PostRow = typeof schema.posts.$inferSelect;
+/**
+ * Round 7: the posts of these businesses that wait for approval (awaiting-approval.ts) and have no time: each gets the moment it would
+ * go — its idea's planned time when it is still ahead, else the brand's nearest free time after the previous one (nextSlot). Nothing is written.
+ */
+export async function placeUndatedAwaiting(biz: readonly Business[], now = new Date()): Promise<PostRow[]> {
+  const P = schema.posts, I = schema.contentIdeas;
+  const rows = await db().select().from(P).where(and(inArray(P.business, [...biz]), awaitingApprovalCond(), isNull(P.scheduledAt), isNull(P.publishedAt))).orderBy(P.createdAt).limit(100);
+  if (!rows.length) return [];
+  const ideaIds = [...new Set(rows.map((r) => r.ideaId).filter((x): x is string => !!x))];
+  const ideas = ideaIds.length ? await db().select({ id: I.id, plannedAt: I.plannedAt }).from(I).where(inArray(I.id, ideaIds)) : [];
+  const ideaAt = new Map(ideas.filter((i) => i.plannedAt && i.plannedAt > now).map((i) => [i.id, i.plannedAt!] as const));
+  const after = new Map<string, Date>();
+  const out: PostRow[] = [];
+  for (const r of rows) {
+    let at: Date | null = r.ideaId ? ideaAt.get(r.ideaId) ?? null : null;
+    if (!at) {
+      const from = after.get(`${r.business}|${r.format}`) ?? now;
+      at = await nextSlot(r.format, from, r.business).catch(() => null);
+      if (at) after.set(`${r.business}|${r.format}`, new Date(at.getTime() + 60_000));
+    }
+    if (at) out.push({ ...r, scheduledAt: at });
+  }
+  return out;
+}
+
 export async function readCalendar(s: Session, businesses: readonly Business[], range: { from: Date; to: Date }, now = new Date()): Promise<CalendarResponse> {
   const biz = businesses.filter((b) => s.businesses.includes(b));
   const base: CalendarResponse = { serverNow: now.toISOString(), range: { from: range.from.toISOString(), to: range.to.toISOString() }, entries: [], brands: [], undatedCount: 0, slots: [], occasions: [] };
@@ -64,6 +90,11 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
     or(and(gte(P.scheduledAt, range.from), lt(P.scheduledAt, range.to)), and(gte(P.publishedAt, range.from), lt(P.publishedAt, range.to))))).limit(POST_TAKE);
   // round 3: the SAME read as «Идеи недели» (GET /api/content/plan → listIdeas: same businesses, same «Лента Threads» rule), not a second query
   const ideaRows = planOn ? (await listIdeas(s, { businesses: [...biz], from: range.from, to: range.to, limit: IDEA_TAKE })).filter(isPlanIdea) : [];
+  // round 7: «Ждут одобрения 0 (всего 3)» and no card — a post that waits for approval and has no time yet stands on the day it WOULD
+  // go: its idea's planned moment, else the brand's nearest free time (one after another, never two on one slot). The card says «план …».
+  const placed = await placeUndatedAwaiting(biz, now);
+  for (const row of placed) if (row.scheduledAt && row.scheduledAt >= range.from && row.scheduledAt < range.to && !postRows.some((p) => p.id === row.id)) postRows.push(row);
+  const planTimeIds = new Set(placed.map((p) => p.id));
   const ids = postRows.map((p) => p.id);
   const deliveryRows = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
   const undated = planOn ? await db().select({ n: sql<number>`count(*)::int` }).from(I).where(and(inArray(I.business, biz), inArray(I.status, ["new"]), sql`${I.plannedAt} is null`, sql`${I.source} <> 'threads'`)) : [{ n: 0 }];
@@ -82,6 +113,7 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
     canApprove: can(s, "approval.decide", { type: "post", business: p.business, authorId: s.role === "owner" ? null : p.createdBy }),
     ...(p.seriesId && seriesById.get(p.seriesId) && !seriesById.get(p.seriesId)!.deletedAt ? { series: (() => { const r = seriesById.get(p.seriesId!)!; return { id: r.id, mode: r.mode, freq: r.freq, interval: r.interval, byWeekday: r.byWeekday, time: r.time, date: p.seriesDate ?? "" }; })() } : {}),
     ...(waiting.has(p.id) ? { manualWait: true } : {}),
+    ...(planTimeIds.has(p.id) ? { planTime: true } : {}),
   }));
   const ideas: IdeaSource[] = ideaRows.flatMap((i) => i.plannedAt ? [{
     id: i.id, business: i.business, source: i.source, format: i.format, status: i.status, plannedAt: i.plannedAt, title: i.title, hook: i.hook, postId: i.postId, details: i.details, planRunId: i.planRunId,

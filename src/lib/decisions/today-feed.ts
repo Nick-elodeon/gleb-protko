@@ -50,7 +50,7 @@ export type TodayFeed = {
   caps: Capabilities;
 };
 
-export async function buildTodayFeed(s: Session, opts: { business?: string; now?: Date; caps?: Capabilities } = {}): Promise<TodayFeed> {
+export async function buildTodayFeed(s: Session, opts: { business?: string; now?: Date; caps?: Capabilities; /** round 7: the list the cards live in («/decisions»), where «Одобрить и запланировать» returns */ returnTo?: string } = {}): Promise<TodayFeed> {
   const now = opts.now ?? new Date();
   await syncPostApprovals().catch(() => undefined); // posts that became «ready» by any path get their approval
   const [rows, caps] = await Promise.all([pendingApprovalsFor(s, { business: opts.business, now }), opts.caps ?? loadCapabilities().catch((): Capabilities => ({ adsWrite: false, messageChannel: false, instagram: { polar: false, homestory: false } }))]);
@@ -60,13 +60,16 @@ export async function buildTodayFeed(s: Session, opts: { business?: string; now?
   const offers = await ruleOffersFor(kept.map((v) => v.id)).catch(() => new Map<string, { lessonId: string; text: string }>());
   const cards = await Promise.all(kept.map(async (v): Promise<FeedCard> => {
     let slotAt: Date | null = null;
-    if (v.kind === "post.publish" && (v.payload as { when?: unknown }).when === "slot" && caps.instagram[v.business ?? "polar"]) {
+    // round 7: the nearest free time is said on every post card («Выйдет в ближайшее свободное время: вт 15 дек, 18:00»), also when the
+    // post has no time at all yet (`when` absent) and also for a package to publish by hand
+    const w = (v.payload as { when?: unknown }).when;
+    if (v.kind === "post.publish" && (w === "slot" || w === undefined || w === null)) {
       // the row holds the glossary word («Карусель», «Фото»): back to the format id for the slot grid
       const fmt = postFormatIdOf(String((v.preview.rows as [string, string][] | undefined)?.find((r) => r[0] === "Формат")?.[1] ?? "carousel")) ?? "carousel";
       try { slotAt = await (await import("@/lib/posts")).nextSlot(fmt as never, now, v.business ?? "polar"); } catch { slotAt = null; }
     }
     return {
-      model: toCardModel(v, { now, caps, slotAt, ruleOffer: offers.get(v.id) ?? null }), chip: chipOf(v), approvalId: v.id, entityHref: v.entity?.href ?? null,
+      model: toCardModel(v, { now, caps, slotAt, ruleOffer: offers.get(v.id) ?? null, returnTo: opts.returnTo }), chip: chipOf(v), approvalId: v.id, entityHref: v.entity?.href ?? null,
       learns: aiWillLearn(v.kind), revisable: canRevise({ kind: v.kind, business: v.business, payload: v.payload }), reviseNote: noReviseReason({ kind: v.kind, business: v.business, payload: v.payload }),
     };
   }));

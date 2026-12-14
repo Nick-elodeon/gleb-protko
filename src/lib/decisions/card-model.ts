@@ -38,7 +38,15 @@ export type CardCtx = {
   slotAt?: Date | null;
   /** Правило из комментария, ждёт «Да/Нет» (`pendingRuleFor`). */
   ruleOffer?: { lessonId: string; text: string } | null;
+  /** Round 7: where «Одобрить и запланировать» comes back to — the list the person pressed it in («/decisions» or «Сегодня» = «/»). */
+  returnTo?: string;
 };
+
+/** Round 7: «вт 15 дек, 18:00» — the day of the week, the date and the time of a post's moment (Riga). */
+export function slotWhen(d: Date): string {
+  const date = new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(d).replace(/\./gu, "");
+  return `${date}, ${hmRiga(d)}`;
+}
 
 /** `preview.revision` пишет `approvals/revise.ts`: проверяем форму, чужое в карточку не пускаем. */
 function revisionOf(v: Pick<ApprovalView, "preview">): DecisionCardModel["revision"] {
@@ -102,7 +110,16 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
   // round 3: a post is approved in ONE place — its «Когда выпустить?» window, with the post's own channels (IG + FB), the same as on the
   // post page; «Одобрить и выложить в Instagram завтра 18:00» (Instagram only, a time nobody chose) is gone from «Сегодня»
   const nets = Array.isArray(v.preview.networks) ? (v.preview.networks as PostNetwork[]).filter((n) => n === "instagram" || n === "facebook") : [];
-  const postWindow = v.kind === "post.publish" && !manual && v.preview.origin !== "video" && v.entity?.type === "post" ? `${v.entity.href}${v.entity.href.includes("?") ? "&" : "?"}approve=1&returnTo=${encodeURIComponent("/")}` : null;
+  // round 7: the window comes back to the list it was opened from (/decisions → /decisions, «Сегодня» → «/»)
+  const back = c.returnTo && c.returnTo.startsWith("/") && !c.returnTo.startsWith("//") ? c.returnTo : "/";
+  const postWindow = v.kind === "post.publish" && !manual && v.preview.origin !== "video" && v.entity?.type === "post" ? `${v.entity.href}${v.entity.href.includes("?") ? "&" : "?"}approve=1&returnTo=${encodeURIComponent(back)}` : null;
+  // round 7: before a time is chosen the card says WHEN the post would go («Выйдет в ближайшее свободное время: вт 15 дек, 18:00 (можно
+  // изменить)»); «Отменить можно до …» is said only after the approval (the exec state), never before a time exists
+  const when = (v.payload as { when?: unknown }).when;
+  const own = typeof when === "string" && when !== "now" && when !== "slot" && !Number.isNaN(new Date(when).getTime()) ? new Date(when) : null;
+  const where = nets.length ? postNetworksText(nets) : "Instagram";
+  const postEffect = own ? tl("decisions.postCard.effectAt", { when: slotWhen(own), where })
+    : c.slotAt ? tl("decisions.postCard.effectSlot", { when: slotWhen(c.slotAt), where }) : tl("decisions.postCard.effect", { where });
   return {
     id: v.id, kind: v.kind, type: verbs.type, business: v.business ?? "all",
     topic: v.kind === "post.publish" ? tl("decisions.rank.chip.post") : chip === "other" ? (/^[a-z]+\.[a-z_]+$/i.test(v.kindLabel) ? kindLabel(v.kind) : v.kindLabel) : chipLabel(chip),
@@ -117,7 +134,7 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
     },
     ...(client && !hideClient ? { external: { label: tl("decisions.cardModel.izSoobscheniyaKlienta"), text: client } } : {}),
     ...(hideClient ? { externalHidden: true } : {}),
-    effect: postWindow ? tl("decisions.postCard.effect", { where: nets.length ? postNetworksText(nets) : "Instagram" }) : verbs.effect, undo: verbs.undo, effectMore: verbs.more,
+    effect: postWindow ? postEffect : verbs.effect, undo: postWindow ? "" : verbs.undo, effectMore: verbs.more,
     ...(firstSentence ? { why: short(firstSentence, 140), ...(why.length > firstSentence.length ? { whyMore: short(why, 240) } : {}) } : {}),
     ...(v.amountCents != null ? { amountCents: v.amountCents } : {}),
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),

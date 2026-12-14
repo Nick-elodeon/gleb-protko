@@ -8,7 +8,7 @@ import { safePermalink } from '@/lib/content/cal/permalink';
 import type { CalKey } from '@/lib/content/cal/text';
 import { titleLang } from '@/lib/content/cal/text';
 import type { CalendarAccount, CalendarEntry } from '@/lib/content/cal/types';
-import { brandLabel, brandStyle, coverSrc, entryTime, fullDay, formatKey, statusName } from './calendar-format';
+import { brandLabel, brandStyle, coverSrc, coverVideo, entryTime, fullDay, formatKey, statusName } from './calendar-format';
 import { FormatIcon, NetworkGlyph, StatusIcon } from './calendar-chip';
 import { EntryExtras } from './cal-extras';
 import { failureLine, subLine } from './entry-status-text';
@@ -60,6 +60,7 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
   const { t, locale } = ctx;
   if (!entry) return <div className="cal-card-empty" data-testid="calendar-entry-empty"><p>{gone ? t('cal.card.gone') : t('cal.card.pick')}</p></div>;
   const cover = coverSrc(entry.cover);
+  const video = cover ? undefined : coverVideo(entry.cover);
   const time = entryTime(entry, ctx.zone, locale);
   const sub = subLine(t, entry);
   const unconfirmed = entry.sub === 'unconfirmed';
@@ -76,8 +77,13 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
       {sub && !unconfirmed ? <span className="cal-card-sub">{sub}</span> : null}
     </header>
     {why ? <p className="cal-card-why">{why}</p> : null}
-    {/* eslint-disable-next-line @next/next/no-img-element -- our own small cover from /api/media (?w=160), nothing to optimise */}
-    <div className="cal-card-cover">{cover ? <img src={cover} alt="" decoding="async"/> : <FormatIcon format={entry.format} size={28}/>}</div>
+    {/* round 6: the first slide / photo, or the Reels video's first frame; without media a compact format mark, not a big grey tile */}
+    {cover
+      // eslint-disable-next-line @next/next/no-img-element -- our own public file, nothing to optimise
+      ? <div className="cal-card-cover" data-testid="calendar-entry-cover"><img src={cover} alt="" decoding="async"/></div>
+      : video
+        ? <div className="cal-card-cover" data-testid="calendar-entry-cover"><video src={video} muted playsInline preload="metadata" aria-hidden="true"/></div>
+        : <div className="cal-card-cover" data-empty="" data-testid="calendar-entry-nocover"><FormatIcon format={entry.format} size={20}/></div>}
     <h2 className="cal-card-title" lang={titleLang(entry.title)} title={entry.title}>{entry.title}</h2>
     <p className="cal-card-meta" style={brandStyle(entry.brand)}>
       <i className="cal-card-dot" aria-hidden="true"/>

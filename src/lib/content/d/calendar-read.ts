@@ -28,6 +28,28 @@ const IDEA_TAKE = 1000, POST_TAKE = 1500;
  * One light read of everything the calendar shows in [from, to): posts of the businesses (by their day), plan ideas without a post,
  * the Threads texts of the plan, the free posting slots and the holidays. It writes nothing. A person sees only the businesses of `businesses`.
  */
+/**
+ * Round 6: the picture of a post in the calendar — the first public image among its cover, rendered slides and source photos
+ * (`/api/files/<key>`, the library's rule), else a public video (`video:/api/files/<key>`: the card shows its first frame).
+ */
+export async function postCovers(rows: readonly { id: string; coverAssetId: string | null; outputAssetIds: string[] | null; sourceAssetIds: string[] | null }[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const candidates = (p: (typeof rows)[number]) => [p.coverAssetId, ...(p.outputAssetIds ?? []), ...(p.sourceAssetIds ?? [])].filter((x): x is string => !!x).slice(0, 12);
+  const ids = [...new Set(rows.flatMap(candidates))];
+  if (!ids.length) return out;
+  const A = schema.assets;
+  const assets = await db().select({ id: A.id, key: A.storageKey, kind: A.kind, vis: A.visibility }).from(A).where(inArray(A.id, ids));
+  const byId = new Map(assets.filter((a) => a.vis === "public" && /^[\w./-]+$/u.test(a.key)).map((a) => [a.id, a]));
+  for (const p of rows) {
+    const list = candidates(p).map((id) => byId.get(id)).filter((a): a is NonNullable<typeof a> => !!a);
+    const img = list.find((a) => a.kind === "image");
+    const vid = list.find((a) => a.kind === "video");
+    if (img) out.set(p.id, `/api/files/${img.key}`);
+    else if (vid) out.set(p.id, `video:/api/files/${vid.key}`);
+  }
+  return out;
+}
+
 export async function readCalendar(s: Session, businesses: readonly Business[], range: { from: Date; to: Date }, now = new Date()): Promise<CalendarResponse> {
   const biz = businesses.filter((b) => s.businesses.includes(b));
   const base: CalendarResponse = { serverNow: now.toISOString(), range: { from: range.from.toISOString(), to: range.to.toISOString() }, entries: [], brands: [], undatedCount: 0, slots: [], occasions: [] };
@@ -52,9 +74,10 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
   const seriesById = new Map(seriesRows.map((r) => [r.id, r]));
   const waiting = await (await import("@/lib/content/series/sticker")).waitingManual(postRows.filter((p) => p.storySticker).map((p) => p.id));
   const cards = await openCardPostIds(postRows.filter((p) => p.status === "ready").map((p) => p.id));
+  const covers = await postCovers(postRows);
   const posts: PostSource[] = postRows.map((p) => ({
     id: p.id, business: p.business, format: p.format as PostSource["format"], status: p.status, scheduledAt: p.scheduledAt, publishedAt: p.publishedAt, caption: p.caption, brief: p.brief,
-    cover: p.coverAssetId, error: p.error, ideaId: p.ideaId, ...(p.status === "ready" ? { awaiting: cards.has(p.id) } : {}),
+    cover: covers.get(p.id) ?? null, error: p.error, ideaId: p.ideaId, ...(p.status === "ready" ? { awaiting: cards.has(p.id) } : {}),
     flag: reelNeedsMontage(p) ? "needs_montage" : p.format === "carousel" && p.status === "ready" && (p.quality as { pass?: boolean } | null)?.pass === false ? "needs_fix" : undefined,
     canApprove: can(s, "approval.decide", { type: "post", business: p.business, authorId: s.role === "owner" ? null : p.createdBy }),
     ...(p.seriesId && seriesById.get(p.seriesId) && !seriesById.get(p.seriesId)!.deletedAt ? { series: (() => { const r = seriesById.get(p.seriesId!)!; return { id: r.id, mode: r.mode, freq: r.freq, interval: r.interval, byWeekday: r.byWeekday, time: r.time, date: p.seriesDate ?? "" }; })() } : {}),

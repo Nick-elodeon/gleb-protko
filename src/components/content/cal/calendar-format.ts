@@ -112,7 +112,10 @@ export const formatKey = (format: CalendarEntry['format']): CalKey => {
 };
 
 /** A cover is only ever our own media path; the client adds the size and nothing else. */
-export const coverSrc = (cover?: string): string | undefined => (cover && /^\/api\/media\/[A-Za-z0-9_-]{1,64}$/.test(cover) ? `${cover}?w=160` : undefined);
+/** Round 6: a picture cover (`/api/files/<key>`); a video cover is `coverVideo`. */
+export const coverSrc = (cover?: string): string | undefined => (cover && /^\/api\/files\/[\w./-]{1,200}$/.test(cover) ? cover : undefined);
+/** Round 6: a Reels video without a picture: its first frame is the poster (`#t=0.1`). */
+export const coverVideo = (cover?: string): string | undefined => (cover && /^video:\/api\/files\/[\w./-]{1,200}$/.test(cover) ? `${cover.slice(6)}#t=0.1` : undefined);
 
 /** Up to three status dots for the compact month and the week strip, the most important first; `more` is how many other statuses the day holds. */
 export function dotStatuses(entries: readonly CalendarEntry[]): { shown: StatusKey[]; more: number } {

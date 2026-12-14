@@ -38,8 +38,13 @@ const finish = (draft: Draft): CalendarEntry => { const sub = subOf(draft); retu
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown) => typeof value === 'string' ? value : '';
-const MEDIA_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const mediaPath = (id: string | null) => id && MEDIA_ID.test(id) ? `/api/media/${id}` : undefined;
+/**
+ * Round 6: the cover is a ready file path from the server (`/api/files/<key>`: the first public picture of the post — its cover, the
+ * first slide, the first photo — or `video:/api/files/<key>` for a Reels video whose first frame is the poster). The old
+ * `/api/media/<id>` route never existed: every card showed an empty grey tile.
+ */
+const FILE_PATH = /^(?:video:)?\/api\/files\/[\w./-]{1,200}$/;
+const mediaPath = (path: string | null) => (path && FILE_PATH.test(path) ? path : undefined);
 const inRange = (date: Date, options: BuildOptions) => date.getTime() >= options.from.getTime() && date.getTime() < options.to.getTime();
 
 /** Cut by code points: a surrogate pair is never split. */

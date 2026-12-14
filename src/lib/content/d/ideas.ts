@@ -102,7 +102,8 @@ export async function updateIdea(s: S, id: string, patch: IdeaPatch): Promise<Id
   if (patch.date !== undefined) {
     const keepTime = cur.plannedAt ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(cur.plannedAt) : TIME_DEFAULT;
     set.plannedAt = plannedAtOf(patch.date, patch.time ?? keepTime);
-    if (patch.date && cur.status === "new" && patch.status === undefined) set.status = "planned";
+    // round 8: a proposal of a plan run (planRunId, «new») stays a proposal when its day changes — only «Взять в план» accepts it
+    if (patch.date && cur.status === "new" && !cur.planRunId && patch.status === undefined) set.status = "planned";
     if (!patch.date && cur.status === "planned" && patch.status === undefined) set.status = "new";
   }
   if (patch.status) {
@@ -149,7 +150,9 @@ export const dropIdea = (s: S, id: string) => updateIdea(s, id, { status: "dropp
 export async function restoreIdea(s: S, id: string) {
   const cur = await getIdea(s, id);
   if (cur.status !== "dropped") return cur;
-  return updateIdea(s, id, { status: cur.postId ? "in_work" : cur.plannedAt ? "planned" : "new" });
+  // round 8: a dropped proposal of a plan that still waits for its decision comes back as a proposal (not straight into the calendar)
+  const [run] = cur.planRunId && !cur.postId ? await db().select({ status: schema.planRuns.status }).from(schema.planRuns).where(eq(schema.planRuns.id, cur.planRunId)) : [];
+  return updateIdea(s, id, { status: cur.postId ? "in_work" : run?.status === "done" ? "new" : cur.plannedAt ? "planned" : "new" });
 }
 
 /** Permanent delete: only a dropped idea without a post. */

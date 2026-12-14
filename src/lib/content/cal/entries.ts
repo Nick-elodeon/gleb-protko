@@ -33,7 +33,14 @@ export type IdeaSource = {
   ie: IdeaEngineMeta | null; genre?: string;
 };
 export type CalendarSources = { posts: PostSource[]; ideas: IdeaSource[]; deliveries: DeliverySource[] };
-export type BuildOptions = { from: Date; to: Date; brands: ReadonlyMap<string, { slug: string; writable: boolean }>; max?: number };
+export type BuildOptions = {
+  from: Date; to: Date; brands: ReadonlyMap<string, { slug: string; writable: boolean }>; max?: number;
+  /**
+   * Round 8 (owner 14.12): the plan runs still waiting for a decision. Their «new» ideas are proposals of «Предложения ИИ на неделю»
+   * (the block under the calendar) and never stand in the calendar grid: the calendar shows only what is accepted.
+   */
+  openRuns?: ReadonlySet<string>;
+};
 
 type Draft = Omit<CalendarEntry, 'status' | 'sub'>;
 const finish = (draft: Draft): CalendarEntry => { const sub = subOf(draft); return { ...draft, status: statusOf(draft), ...(sub ? { sub } : {}) }; };
@@ -133,7 +140,11 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
   });
 }
 
-/** Round 2: an idea of a plan that is proposed and not yet approved (accepting the plan turns «new» into «planned», plan-run.ts). */
+/**
+ * Round 2: an idea of a plan that is proposed and not yet approved (accepting the plan turns «new» into «planned», plan-run.ts).
+ * Round 8: proposals of an open plan never reach the calendar (`openRuns`); a «new» idea of a run that is decided (a Threads text of an
+ * accepted plan) still carries the mark.
+ */
 export const isProposal = (row: Pick<IdeaSource, 'status' | 'planRunId'>): boolean => row.status === 'new' && !!row.planRunId;
 /**
  * The plan board shows an idea at its own time (plan-board.tsx, ideaView): a plan idea stands on a slot of the brand, so it has a real time.
@@ -150,7 +161,8 @@ function threadsEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | n
   const details = record(row.details);
   const info = record(details.threads);
   const week = text(info.weekStart);
-  const proposal = isProposal(row);
+  // round 8: with `openRuns` known the proposals are filtered out before; a «new» Threads text of a decided plan is no proposal
+  const proposal = isProposal(row) && !options.openRuns;
   const state: CalendarState = row.status === 'done' ? 'published' : row.status === 'in_work' ? 'approved' : proposal ? 'idea' : text(info.text).trim() ? 'draft' : 'idea';
   const link = safePermalink(record(info.publish).permalink);
   return finish({
@@ -177,7 +189,7 @@ function ideaEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null
   return finish({
     key: `idea:${row.id}`, kind: 'idea', state, brand: brand.slug, at: row.plannedAt.toISOString(), timed: ideaTimed(row),
     title: clipTitle(row.title), format, networks, ideaId: row.id, ...(row.genre ? { genre: row.genre } : {}),
-    ...(row.hook ? { hook: row.hook } : {}), ...(row.ie ? { ie: row.ie } : {}), ...(isProposal(row) ? { proposal: true as const } : {}),
+    ...(row.hook ? { hook: row.hook } : {}), ...(row.ie ? { ie: row.ie } : {}), ...(isProposal(row) && !options.openRuns ? { proposal: true as const } : {}),
     ...(row.postId ? { contentId: row.postId } : {}),
     move: brand.writable && state === 'idea' ? 'idea' : null, rev: row.plannedAt.toISOString(),
   });
@@ -199,6 +211,8 @@ export function buildCalendarEntries(sources: CalendarSources, options: BuildOpt
   // the plan board's own rule decides which ideas are on the calendar at all (plan-ideas.ts: not dropped, no «Лента Threads» drafts)
   for (const row of sources.ideas) {
     if (!isPlanIdea(row)) continue;
+    // round 8: a proposal of an open plan is not in the calendar (it waits in «Предложения ИИ» under it)
+    if (options.openRuns && row.status === 'new' && row.planRunId && options.openRuns.has(row.planRunId)) continue;
     // the idea's post is a card of this range: the post stands for the idea. A post out of the range (no date, another week) does not.
     if (row.postId && shownPosts.has(row.postId)) covered.add(row.id);
     if (!inRange(row.plannedAt, options)) continue;

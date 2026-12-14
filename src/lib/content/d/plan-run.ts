@@ -8,7 +8,7 @@ import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Approval, Business } from "@/lib/db/schema";
 import type { RunContext } from "@/lib/approvals/registry";
-import { mutate, userActor, withTx } from "@/lib/mutate";
+import { mutate, userActor, withTx, type Tx } from "@/lib/mutate";
 import { aiReady } from "@/lib/ai";
 import { draftFromIdea } from "./ideas";
 
@@ -25,16 +25,26 @@ export async function runPlanApproval(a: Approval, ctx: RunContext): Promise<voi
   await acceptPlanIdeas(runId, pl.ideaIds ?? [], pl.createDrafts !== false, ctx.actorId ?? null, a.id);
 }
 
+/**
+ * Round 8 (owner 14.12): the per-idea step of approving a plan — one proposal («new» of the run) becomes a planned idea in the calendar.
+ * The plan «Да» runs it for every proposal; «Взять в план» of the proposals block runs it for one (plan-proposals.ts). Audited.
+ * AUTO_DRAFTS_OFF: nothing else happens (no post is made by itself). Returns false when the idea was not a proposal any more.
+ */
+export async function markIdeaAccepted(tx: Tx, ideaId: string, by: string | null, via?: string): Promise<boolean> {
+  const [row] = await tx.update(schema.contentIdeas).set({ status: "planned", used: false, updatedAt: new Date() })
+    .where(and(eq(schema.contentIdeas.id, ideaId), eq(schema.contentIdeas.status, "new"))).returning({ id: schema.contentIdeas.id });
+  if (!row) return false;
+  await mutate(tx, { entityType: "content_idea", entityId: ideaId, actor: by ? userActor(by) : { kind: "system" }, changes: { status: ["new", "planned"], ...(via ? { via: [null, via] } : {}) } });
+  return true;
+}
+
 /** The run's proposals become the plan (+ drafts on their days). Shared by the «Да» on the card and the level-4 executor. */
 async function acceptPlanIdeas(runId: string, ids: string[], createDrafts: boolean, by: string | null, approvalId: string | null): Promise<number> {
   const rows = ids.length ? await db().select().from(schema.contentIdeas).where(and(inArray(schema.contentIdeas.id, ids), eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new"))) : [];
   const ai = createDrafts && rows.length ? await aiReady().catch(() => false) : false;
   const soon = Date.now() + DRAFT_AHEAD_MS;
   for (const idea of rows) {
-    await withTx(async (tx) => {
-      await tx.update(schema.contentIdeas).set({ status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, idea.id));
-      await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: by ? userActor(by) : { kind: "system" }, changes: { status: ["new", "planned"] } });
-    });
+    await withTx((tx) => markIdeaAccepted(tx, idea.id, by));
     // owner 13.12: the accepted plan stays ideas; a post is made only by «Реализовать» (no drafts on their days, no AI writing)
     if (AUTO_DRAFTS_OFF || !createDrafts || !idea.business) continue;
     // With the AI ready: the next 72 h become written posts now, later days wait for the job `content-idea-drafts`

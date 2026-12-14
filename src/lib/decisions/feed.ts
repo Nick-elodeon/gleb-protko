@@ -164,7 +164,8 @@ async function approvalItems(s: Session, f: DecisionFilters, mode: "pending" | "
   // hideUnmet: the same cards as the «Сегодня» feed (readyApprovalCounts): decidable now, one card per object
   const views = mode === "pending" && f.hideUnmet ? dedupeByEntity(partitionReady(all).ready).kept : all;
   return views.map((v): DecisionItem => ({
-    id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/?open=${v.id}`,
+    // round 8: «Предложения ИИ: N на {даты}» leads to the proposals block under the calendar (the plan is taken idea by idea there)
+    id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: v.kind === "content.plan" && v.status === "pending" && v.entity ? v.entity.href : `/?open=${v.id}`,
     entity: { type: "approval", id: v.id }, business: v.business, approval: v, resolvedAt: v.decidedAt ? new Date(v.decidedAt) : null,
     dueAt: v.expiresAt ? new Date(v.expiresAt) : null, actorName: v.requestedByName,
   }));

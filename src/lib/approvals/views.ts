@@ -125,6 +125,8 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
   const propOf = new Map(props.filter((p) => p.approvalId).map((p) => [p.approvalId as string, p]));
   const caps = approvedIds.length ? await loadCapabilities().catch(() => null) : null;
   const posts = await livePostLabels(rows);
+  // round 8: the plan card reads «Предложения ИИ: N на {даты}» from the live proposals (the block under the calendar)
+  const plans = await (await import("@/lib/content/d/plan-proposals")).planCardLabels(rows).catch(() => new Map<string, { title: string; summary: string }>());
   return Promise.all(rows.map(async (a): Promise<ApprovalView> => {
     const spec = kindSpec(a.kind);
     const pending = a.status === "pending";
@@ -150,7 +152,7 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
       id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary,
       // round 3: a post card reads from the live post in the glossary words (an old card said «Опубликовать «…» в Instagram»)
       // round 6: stored texts in plain words («2FA», «отчёт №1», «72 позиции», «КП» → plain-title.ts)
-      title: posts.get(a.id)?.title ?? plainTitle(a.title), summary: posts.get(a.id)?.summary ?? plainTitle(a.summary ?? ""), why: a.why,
+      title: posts.get(a.id)?.title ?? plans.get(a.id)?.title ?? plainTitle(a.title), summary: posts.get(a.id)?.summary ?? plans.get(a.id)?.summary ?? plainTitle(a.summary ?? ""), why: a.why,
       business: a.business, risk: a.risk, status: a.status, reversible: a.reversible === "yes", amountCents: a.amountCents,
       checks: a.checks, preview: { ...plainPreview(a.preview ?? {}), ...(Array.isArray(a.preview?.rows) ? { rows: normalizeFormatRows(plainPreview(a.preview).rows as never) } : {}), ...(posts.get(a.id) ? { networks: posts.get(a.id)!.networks } : {}) }, payload: { ...a.payload, ...(a.editedPayload ?? {}) }, editable: spec.editable ?? [], entity,
       requestedBy: a.requestedBy, requestedByName: a.requestedBy ? name.get(a.requestedBy) ?? null : null, assigneeName: a.assigneeUserId ? name.get(a.assigneeUserId) ?? null : null,

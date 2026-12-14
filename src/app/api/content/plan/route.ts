@@ -11,6 +11,7 @@ import type { Business } from "@/lib/db/schema";
 import { ANALYSE_MAX, requestIdeaAnalysis } from "@/lib/content/d/idea-analyse";
 import { threadsFromIdea } from "@/lib/content/d/threads-from-idea";
 import { UserError } from "@/lib/crm/errors";
+import { acceptProposals, dropProposal, rejectRun, listProposals, openRunIdsOf, sideIdeas } from "@/lib/content/d/plan-proposals";
 
 const Biz = z.enum(["polar", "homestory"]);
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -18,7 +19,8 @@ const Fmt = z.enum(["post", "carousel", "reel", "story"]);
 
 /**
  * GET /api/content/plan?from=&to=&status=&run=  — ideas of the person's businesses; `run=open` the latest open plan run (+ `rejected`: the
- * latest rejected plan that «Вернуть план» can still bring back, or null), `run=<id>` one run.
+ * latest rejected plan that «Вернуть план» can still bring back, or null), `run=<id>` one run; `proposals=1` (round 8) the open runs and their
+ * proposals for the block «Предложения ИИ» under the calendar (+ the building / failed run and the rejected plan).
  */
 export const GET = route(async (req: Request) => {
   const s = await dSession("content.plan");
@@ -29,6 +31,14 @@ export const GET = route(async (req: Request) => {
   if (one) return json({ idea: ideaView(await getIdea(s, one)) });
   const rv = (v: Awaited<ReturnType<typeof runView>> | null) => (v ? { ...v, ideas: v.ideas.map(ideaView) } : null);
   if (run === "open") return json({ run: rv(await latestOpenRun(s)), rejected: await latestRejectedRun(s) });
+  if (q.get("proposals") === "1") {
+    const [p, open, rejected] = await Promise.all([listProposals(s), latestOpenRun(s), latestRejectedRun(s)]);
+    return json({ runs: p.runs, ideas: await ideaViewsWithPosts(p.ideas), open: rv(open), rejected });
+  }
+  if (q.get("side") === "1") {
+    const side = await sideIdeas(s);
+    return json({ undated: await ideaViewsWithPosts(side.undated), dropped: side.dropped.map(ideaView) });
+  }
   if (run) return json({ run: rv(await runView(s, run)) });
   const business = q.get("business");
   const from = q.get("from"), to = q.get("to");
@@ -62,6 +72,10 @@ const Body = z.discriminatedUnion("action", [
   /** SA CAL D4: a Threads draft from the idea, no AI (the analyst's Threads text or the idea's own words); one per idea. */
   z.object({ action: z.literal("threads"), id: z.string().uuid(), language: z.enum(["lv", "ru", "en"]).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
+  /** Round 8: «Взять в план» — one or several proposals of open plans become planned ideas (the plan card closes when nothing is left). */
+  z.object({ action: z.literal("acceptIdeas"), ids: z.array(z.string().uuid()).min(1).max(60) }),
+  /** Round 8: «Отклонить все…» — the plan card is rejected and its proposals dropped at once (restorable: `restoreRun`). */
+  z.object({ action: z.literal("rejectRun"), runId: z.string().uuid() }),
   /** «Вернуть план»: a rejected plan run comes back (the ideas its rejection dropped, the run `done`, a new card in «Решения»). */
   z.object({ action: z.literal("restoreRun"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
@@ -77,7 +91,15 @@ export const POST = route(async (req: Request) => {
     case "update": { const { action: _a, id, ...patch } = b; return json({ idea: ideaView(await updateIdea(s, id, patch as never)) }); }
     case "move": return json({ idea: ideaView(await moveIdea(s, b.id, b.date, b.time, b.timeSet)) });
     case "used": return json({ idea: ideaView(await setIdeaUsed(s, b.id, b.used !== false)) });
-    case "drop": return json({ idea: ideaView(await dropIdea(s, b.id)) });
+    case "drop": {
+      // round 8: «Убрать» of a proposal of an open plan is a plan decision (rights of the plan card; the card closes when nothing is left)
+      const cur = await getIdea(s, b.id);
+      if (cur.status === "new" && cur.planRunId && (await openRunIdsOf([cur.planRunId])).size) {
+        const r = await dropProposal(s, b.id);
+        return json({ idea: ideaView(r.idea), closed: r.closed, runId: r.runId });
+      }
+      return json({ idea: ideaView(await dropIdea(s, b.id)) });
+    }
     case "restore": return json({ idea: ideaView(await restoreIdea(s, b.id)) });
     case "delete": await deleteIdea(s, b.id); return json({ ok: true });
     // `postId` at the top level: the plan screen opens the post (written at once when the AI is ready).
@@ -98,6 +120,8 @@ export const POST = route(async (req: Request) => {
     }
     case "threads": return json(await threadsFromIdea(s, b.id, new Date(), { language: b.language }));
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
+    case "acceptIdeas": return json(await acceptProposals(s, b.ids));
+    case "rejectRun": return json(await rejectRun(s, b.runId));
     case "restoreRun": return json({ ok: true, ...(await restoreRejectedPlan(s, b.runId)) });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });

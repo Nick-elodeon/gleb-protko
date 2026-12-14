@@ -20,6 +20,7 @@ import { livePost } from "@/lib/content/live-posts";
 import { awaitingApprovalCond, countAwaitingApproval, openCardPostIds } from "@/lib/content/awaiting-approval";
 import { listIdeas } from "./ideas";
 import { isPlanIdea } from "@/lib/content/plan-ideas";
+import { openRunIdsOf } from "./plan-proposals";
 
 const POST_STATUSES = ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"] as const;
 const IDEA_TAKE = 1000, POST_TAKE = 1500;
@@ -120,7 +121,9 @@ export async function readCalendar(s: Session, businesses: readonly Business[], 
     ie: parseIdeaEngineMeta(i.details), ...(i.format === "reel" ? { genre: genreForHook(parseIdeaEngineMeta(i.details)?.analysis.hook.type) } : {}),
   }] : []);
   const deliveries: DeliverySource[] = deliveryRows.map((d) => ({ id: d.id, postId: d.postId, channel: d.channel, format: d.format, status: d.status, scheduledAt: d.scheduledAt, permalink: d.permalink, error: d.error }));
-  const { entries, truncated } = buildCalendarEntries({ posts, ideas, deliveries }, { from: range.from, to: range.to, brands });
+  // round 8: proposals of open plans wait in «Предложения ИИ» under the calendar, not in the grid
+  const openRuns = await openRunIdsOf(ideas.map((i) => i.planRunId));
+  const { entries, truncated } = buildCalendarEntries({ posts, ideas, deliveries }, { from: range.from, to: range.to, brands, openRuns });
 
   // free posting slots of the brands, computed AFTER every idea and post is placed (round 3): a slot of a brand is not free when any
   // entry of that brand stands at that time (free-slots.ts — the page applies the same rule after a move)

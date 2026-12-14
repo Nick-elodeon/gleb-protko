@@ -23,7 +23,8 @@ describe("calendar = «Идеи недели» (DB)", () => {
     const { listIdeas, ideaView } = await import("@/lib/content/d/ideas");
     const I = dbm.schema.contentIdeas;
     const base = { business: "polar", pillar: "education", hook: "h", cta: "", status: "new", source: "plan" } as const;
-    const [run] = await dbm.db().insert(dbm.schema.planRuns).values({ businesses: ["polar"], status: "done", params: {} } as never).returning();
+    // round 8: an ACCEPTED plan (a plan still waiting keeps its proposals out of the calendar — r8-plan-proposals-db)
+    const [run] = await dbm.db().insert(dbm.schema.planRuns).values({ businesses: ["polar"], status: "accepted", params: {} } as never).returning();
     const rows = [
       ["Сторис пн", "story", riga(14, "12:30")], ["Сторис ср", "story", riga(16, "09:00")], ["Сторис пт", "story", riga(18, "12:30")],
       ["Reels сб", "reel", riga(19, "11:00")], ["Фото вс", "post", riga(20, "11:00")], ["Карусель вт", "carousel", riga(15, "18:00")],

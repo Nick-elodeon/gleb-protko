@@ -12,7 +12,7 @@ import { t as tl } from '@/i18n';
 import { RepeatDialog } from './repeat-dialog';
 import { SeriesScopeDialog } from './series-scope';
 import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
-import { ideaMenuKeys, ideaMenuLabel } from '@/lib/content/idea-menu';
+import { ideaMenuKeys, ideaMenuLabel, makeFormatsFor } from '@/lib/content/idea-menu';
 
 const RIGA = 'Europe/Riga';
 const rigaParts = (iso: string) => {
@@ -162,7 +162,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
           case 'repeat': return <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} data-testid="cal-copy" onClick={() => { close(false); setNote(null); setCopyOpen(true); }}>{label}</button>;
           case 'make': return !make ? null : <div key={key} role="group" aria-label={label}>
             <p className="cal-menu-label" aria-hidden="true">{label}</p>
-            {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
+            {makeFormatsFor(MAKE_AS, entry.format).map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
           </div>;
           case 'analyse': return <IdeaAnalyseButton key={key} ideaId={entry.ideaId!} again={!!entry.ie} onDone={ctx.reload} menuItem/>;
           case 'lab': return <button key={key} type="button" role="menuitem" className="cal-menu-item" tabIndex={-1} disabled={labBusy} data-testid="cal-idea-lab" onClick={async () => {
@@ -182,7 +182,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
         {planHref ? <Link role="menuitem" href={planHref} prefetch={false} className="cal-menu-item" tabIndex={-1} onClick={() => close(false)} data-testid="cal-open-plan">{t('cal.act.openPlan')}</Link> : null}
         {make ? <div role="group" aria-label={t('cal.act.makeAs')}>
           <p className="cal-menu-label" aria-hidden="true">{t('cal.act.makeAs')}</p>
-          {MAKE_AS.map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
+          {makeFormatsFor(MAKE_AS, entry.format).map((format) => <Link key={format} role="menuitem" href={ctx.makeHref(entry, format)} prefetch={false} className="cal-menu-item" tabIndex={-1} data-make-as={format}>{t(MAKE_LABEL[format])}</Link>)}
         </div> : null}
       </>}
       {extra ? <div className="cal-menu-extra">{extra}</div> : null}

@@ -21,6 +21,9 @@ const TONE: Record<string, StatusTone> = { new: "waiting", planned: "progress", 
 const brandName = (b: string | null) => (b ? BIZ[b] ?? b : "");
 
 /** The «Список» view of the plan: an agenda of ideas with sort, stage / used filters, search, summary, copy and download (the same text as the rows on screen). */
+/** Round 6: «Открыть в Ленте Threads» — the week of the idea's day (the Threads page reads `?w=`). */
+export const threadsHref = (date?: string | null): string => (date ? `/content/threads?w=${date}` : "/content/threads");
+
 export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, postLabel, onOpen, reload }: {
   ideas: IdeaView[]; setIdeas: (f: (l: IdeaView[]) => IdeaView[]) => void; params: PlanListParams; onParams: (p: PlanListParams) => void; canWrite: boolean; today: string;
   postLabel: (st: string | null | undefined) => string; onOpen: (it: IdeaView) => void; reload: () => Promise<void>;
@@ -134,7 +137,8 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
       {base.length > 0 && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted" role="status" data-testid="plan-summary">
           <span><strong className="num text-ink">{sum.total}</strong> {t("content.planList.sumIdeas", { n: sum.total })}</span>
-          <span><strong className="num text-ink">{sum.decision}</strong> {t("content.planList.sumDecision")}</span>
+          {/* round 6: «1 готовы купить» did not agree — the audience is the label, the number follows it */}
+          <span>{t("content.planList.sumDecisionLabel")}: <strong className="num text-ink">{sum.decision}</strong></span>
           <span><strong className="num text-ink">{sum.categories}</strong> {t("content.planList.sumCategories", { n: sum.categories })}</span>
           {sum.used > 0 && <span><strong className="num text-ink">{sum.used}</strong> {t("content.planList.sumUsed")}</span>}
         </p>
@@ -184,6 +188,8 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                       {(!it.postId || it.realise?.status === "failed") && it.status !== "done" && it.business && !it.threads && (
                         <Link className="btn-ghost px-3" aria-label={`${t("content.realise.cta")}: ${it.title}`} href={realiseHref(it.id)}>{t("content.realise.cta")}</Link>
                       )}
+                      {/* round 6: a Threads text is made in «Лента Threads» — the list says where, instead of no action at all */}
+                      {it.threads && <Link className="btn-ghost px-3" aria-label={`${t("content.planList.openThreads")}: ${it.title}`} href={threadsHref(it.date)} data-testid="plan-list-threads">{t("content.planList.openThreads")}</Link>}
                       {movable && (
                         <label className="flex items-center gap-1.5 text-sm"><span className="text-muted">{t("content.planList.move")}</span>
                           <input type="date" className="input w-auto" name="idea-date" min={today} value={it.date ?? ""} aria-label={`${t("content.planList.moveTo")}: ${it.title}`}

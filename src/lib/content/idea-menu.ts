@@ -60,6 +60,14 @@ export const isDanger = (key: IdeaMenuKey) => key === "drop";
 /** «Сделать как…»: the formats in the glossary order. */
 export const IDEA_MAKE_FORMATS = ["reel", "carousel", "post", "story", "threads"] as const;
 export type IdeaMakeFormat = (typeof IDEA_MAKE_FORMATS)[number];
+/**
+ * Round 6: «⋯ → Сделать как…» of an idea that already is a carousel offered «Карусель» again. The idea's own format is left out
+ * (it is made by «Сделать пост»); «Фото» covers «photo» too. Pure, for the plan's idea window and the calendar's «⋯».
+ */
+export function makeFormatsFor<T extends string>(all: readonly T[], current?: string | null): T[] {
+  const own = current === "photo" ? "post" : current;
+  return all.filter((f) => f !== own);
+}
 export function ideaMakeLabel(f: IdeaMakeFormat): string {
   return f === "reel" ? t("content.cal.format.video") : f === "carousel" ? t("content.cal.format.carousel") : f === "post" ? t("content.cal.format.photo") : f === "story" ? t("content.cal.format.story") : t("content.cal.format.threads");
 }

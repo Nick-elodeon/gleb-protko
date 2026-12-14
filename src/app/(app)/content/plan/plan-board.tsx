@@ -32,7 +32,7 @@ import { lockText } from "./lock-text";
 import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
-import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
+import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, makeFormatsFor, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
 import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
 import { PlanBannerPlaceholder, PlanRejectedBanner, nbsp, rejectedOnWeek, PlanWaitingCard, planRejectText } from "./plan-waiting";
 import type { RejectedPlan } from "@/lib/content/d/plan";
@@ -533,7 +533,7 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, onAct, 
                 switch (key) {
                   case "move": return [{ key, label, onClick: () => { dateInput.current?.focus(); try { dateInput.current?.showPicker?.(); } catch { /* not every browser */ } } }];
                   case "repeat": return [{ key, label, onClick: () => setRepeatOpen(true), disabled: dirty }];
-                  case "make": return IDEA_MAKE_FORMATS.map((f, n) => f === "threads"
+                  case "make": return makeFormatsFor(IDEA_MAKE_FORMATS, it.format).map((f, n) => f === "threads"
                     ? { key: `make-${f}`, label: ideaMakeLabel(f), onClick: () => setMore("threads"), group: n === 0 ? label : undefined }
                     : { key: `make-${f}`, label: ideaMakeLabel(f), href: realiseHref(it.id, f), group: n === 0 ? label : undefined });
                   case "analyse": return [{ key, label, onClick: onAnalyse, disabled: !!busy || dirty || !!it.ieQueued }];

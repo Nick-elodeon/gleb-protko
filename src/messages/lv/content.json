@@ -927,7 +927,6 @@
   "content.planList.downloadFail": "Neizdevās lejupielādēt failu.",
   "content.planList.reset": "Atiestatīt filtrus",
   "content.planList.sumIdeas": "{n, plural, one{ideja} other{idejas}}",
-  "content.planList.sumDecision": "gatavi pirkt",
   "content.planList.sumCategories": "{n, plural, one{kategorija} other{kategorijas}}",
   "content.planList.sumUsed": "izmantotas",
   "content.planList.noDate": "Bez datuma",
@@ -1939,5 +1938,7 @@
   "content.pool.kind.any": "Visi veidi",
   "content.pool.kind.photo": "Foto",
   "content.pool.kind.video": "Video",
-  "content.pool.tabsAria": "Sadaļas «Foto un video»"
+  "content.pool.tabsAria": "Sadaļas «Foto un video»",
+  "content.planList.sumDecisionLabel": "Gatavi pirkt",
+  "content.planList.openThreads": "Atvērt Threads lentē"
 }

@@ -283,11 +283,14 @@ export function classify(err: unknown, inSubmit: boolean, known: readonly (strin
   if (err instanceof PublishFailure) return { kind: err.kind, code: err.code, message };
   let code: number | undefined, transient = false, status = 0, explicit = false;
   if (err instanceof MetaApiError) { code = err.code; transient = err.transient; status = err.status; explicit = true; }
-  else if (err instanceof ig.IgError) { code = err.code; transient = err.transient; explicit = code !== undefined; }
+  else if (err instanceof ig.IgError) { code = err.code; transient = err.transient; status = err.status; explicit = code !== undefined; }
   else if (err instanceof MetaNetworkError) return inSubmit ? { kind: "unknown", code: "no_answer", message: `Сеть не ответила в момент публикации: ${message}` } : { kind: "retry_safe", code: "network", message };
   else return inSubmit ? { kind: "unknown", code: "unexpected", message } : (isNetworkLike(err) ? { kind: "retry_safe", code: "network", message } : { kind: "fatal", code: "internal", message });
   if (code !== undefined && TOKEN.has(code)) return { kind: "fatal", code: "token_invalid", message: "Токен недействителен или истёк: подключите аккаунт заново.", tokenInvalid: true };
   if (code !== undefined && RATE.has(code)) return { kind: "retry_safe", code: "rate_limited", message };
+  // 14.12: Meta answered HTTP 429 «Too Many Requests» with no error body — the request was refused, so nothing was published:
+  // wait and retry (rate-limit delay), never fail the story of 08:00 for good
+  if (status === 429) return { kind: "retry_safe", code: "rate_limited", message };
   if (code !== undefined && PERMISSION.has(code)) return { kind: "fatal", code: "permission", message: `Нет прав у приложения: ${message}` };
   if (!inSubmit) {
     if (transient || status >= 500) return { kind: "retry_safe", code: "transient", message };

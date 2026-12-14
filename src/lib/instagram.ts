@@ -16,7 +16,7 @@ import { decrypt, encrypt } from "./crypto";
 export type IgConn = { igUserId: string; token: string; mode: "instagram" | "facebook" };
 
 export class IgError extends Error {
-  constructor(message: string, public code?: number, public subcode?: number, public transient = false) {
+  constructor(message: string, public code?: number, public subcode?: number, public transient = false, public status = 0) {
     super(message);
   }
 }
@@ -62,7 +62,7 @@ export async function graph<T = Record<string, unknown>>(
   const data = (await res.json().catch(() => ({}))) as { error?: { message: string; code?: number; error_subcode?: number; is_transient?: boolean } } & T;
   if (!res.ok || data.error) {
     const e = data.error;
-    throw new IgError(e?.message ?? `Instagram API HTTP ${res.status}`, e?.code, e?.error_subcode, Boolean(e?.is_transient) || res.status >= 500 || e?.code === 4 || e?.code === 17);
+    throw new IgError(e?.message ?? `Instagram API HTTP ${res.status}`, e?.code, e?.error_subcode, Boolean(e?.is_transient) || res.status >= 500 || e?.code === 4 || e?.code === 17, res.status);
   }
   return data;
 }
@@ -121,7 +121,7 @@ export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: s
   } catch (e) {
     if (e instanceof IgError) {
       const t = containerErrorText(e.subcode, e.code);
-      if (t) throw new IgError(t, e.code, e.subcode, e.transient);
+      if (t) throw new IgError(t, e.code, e.subcode, e.transient, e.status);
     }
     throw e;
   }

@@ -66,6 +66,8 @@ export function PostEditor(props: {
   const [schedOpen, setSchedOpen] = useState(false);
   const toast = useToast();
   const [delOpen, setDelOpen] = useState(false);
+  // «Не публиковать» takes the post off the schedule: it asks first (incident 14.12: no one-click destructive steps in «Контент»)
+  const [rejectOpen, setRejectOpen] = useState(false);
   const [pubOpen, setPubOpen] = useState(false);
   const [pubUrl, setPubUrl] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -155,7 +157,7 @@ export function PostEditor(props: {
     ...files.map((m, i) => ({ key: `f${m.id}`, label: `${tl("content.editor.download")}: ${m.kind === "video" ? tl("content.editor.video") : tl("content.editor.kadr2")} ${i + 1}`, href: mediaUrl(m, "original") })),
     ...(props.packageReady ? [{ key: "package", label: tl("content.postPage.package"), href: `/api/content/posts/${post.id}/package?download=1` }] : []),
     ...(!published && post.status !== "publishing" ? [{ key: "pub", label: tl("content.editor.uzheOpublikovan"), onClick: () => setPubOpen(true) }] : []),
-    ...(!published && post.status !== "rejected" ? [{ key: "reject", label: tl("content.editor.nePublikovat"), onClick: () => void call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno")) }] : []),
+    ...(!published && post.status !== "rejected" ? [{ key: "reject", label: tl("content.editor.nePublikovat"), onClick: () => setRejectOpen(true), danger: true }] : []),
     ...(!["publishing", "published", "scheduled"].includes(post.status) ? [{ key: "del", label: tl("content.editor.udalitPost"), onClick: () => setDelOpen(true), danger: true }] : []),
   ];
 
@@ -448,6 +450,9 @@ export function PostEditor(props: {
             {msg && !msg.ok && <p role="alert" className="text-sm font-semibold text-bad-text">{msg.text}</p>}
           </div>
         </Dialog>
+        <ConfirmDialog open={rejectOpen} onClose={() => setRejectOpen(false)} danger focusCancel title={tl("content.editor.rejectAskTitle")} description={tl("content.editor.rejectAskText")}
+          confirmLabel={tl("content.editor.nePublikovat")} cancelLabel={tl("content.common.otmena")} busy={busy === "reject"}
+          onConfirm={async () => { await call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno")); setRejectOpen(false); }} />
         <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} title={tl("content.editor.opublikovatSeychas2")} description={tl("content.editor.postUydetVInstagramSrazu")} confirmLabel={tl("content.editor.opublikovat")} busy={!!busy}
           onConfirm={async () => { await approve("now"); setNowOpen(false); }} />
         <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title={tl("content.editor.postOpublikovanVruchnuyu")} description={tl("content.editor.statusIzmenitsyaNaOpublikovan")}

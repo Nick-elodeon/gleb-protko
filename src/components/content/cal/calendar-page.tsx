@@ -298,7 +298,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
     <ActiveFilters t={t} value={chosen} phone={calendar.phone} onChange={applyChoice}/>
 
     {shown.data.partial ? <button type="button" className="cal-banner cal-banner-btn" data-tone="warn" data-testid="calendar-partial" onClick={() => { void calendar.refresh(); }}>{t('cal.part.posts')}</button> : null}
-    {calendar.error && data ? <p className="cal-banner" role="status" data-tone="warn" data-testid="calendar-stale">{t('cal.err.stale')} <button type="button" className="cal-link" onClick={() => { void calendar.refresh(); }}>{t('cal.err.refresh')}</button></p> : null}
+    {calendar.error && data ? <p className="cal-banner cal-banner-float" role="status" data-tone="warn" data-testid="calendar-stale">{t('cal.err.stale')} <button type="button" className="cal-link" onClick={() => { void calendar.refresh(); }}>{t('cal.err.refresh')}</button></p> : null}
 
     {emptyBlock ? <section className="cal-empty" data-testid="calendar-empty">
       <h3>{filtersOn && rawInRange ? t('cal.empty.filtered') : shown.view === 'week' ? t('cal.empty.week') : t('cal.empty.title')}</h3>

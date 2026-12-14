@@ -3,6 +3,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 
 export type ChipView = {
   id: string; network: string; label: string; manual: boolean; status: string; word: string; tone: "ok" | "warn" | "bad" | "info" | "muted";
@@ -22,6 +24,8 @@ export function DeliveryChip({ chip, canWrite, canResolve }: { chip: ChipView; c
   const toast = useToast();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
+  // incident 14.12: cancelling a publication asks first (it is not queued again by itself)
+  const [cancelAsk, setCancelAsk] = useState(false);
   const [url, setUrl] = useState("");
   const [cands, setCands] = useState<{ id: string; permalink: string | null; createdAt: string; text: string }[] | null>(null);
 
@@ -37,17 +41,21 @@ export function DeliveryChip({ chip, canWrite, canResolve }: { chip: ChipView; c
   return (
     <div className="rounded-lg border border-line p-2.5" data-testid="delivery-chip">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-semibold text-ink">{chip.label}</span>
+        <span className="text-small font-semibold text-ink">{chip.label}</span>
         <StatusPill tone={TONE[chip.tone]}>{chip.word}</StatusPill>
-        {chip.permalink && <a href={chip.permalink} target="_blank" rel="noreferrer noopener" className="text-[13px] font-semibold text-primary">Открыть ↗</a>}
+        {chip.permalink && <a href={chip.permalink} target="_blank" rel="noreferrer noopener" className="text-small font-semibold text-primary">Открыть ↗</a>}
       </div>
-      {chip.error && <p className="mt-1 text-[13px] text-muted">{chip.error}</p>}
+      {chip.error && <p className="mt-1 text-small text-muted">{chip.error}</p>}
+      <ConfirmDialog open={cancelAsk} onClose={() => setCancelAsk(false)} danger focusCancel busy={pending}
+        title={t("content.delivery.cancelTitle", { network: chip.label })} description={t("content.delivery.cancelText")}
+        confirmLabel={t("content.delivery.cancelYes")} cancelLabel={t("content.delivery.cancelNo")}
+        onConfirm={() => { run({ action: "cancel" }, "Отменено"); setCancelAsk(false); }} />
       <div className="mt-2 flex flex-wrap gap-2">
         {chip.status === "failed" && canWrite && <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run({ action: "retry" }, "Поставили в очередь")}>Повторить</button>}
-        {["queued", "failed"].includes(chip.status) && canWrite && <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run({ action: "cancel" }, "Отменено")}>Отменить</button>}
+        {["queued", "failed"].includes(chip.status) && canWrite && <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => setCancelAsk(true)}>Отменить</button>}
         {chip.status === "queued" && chip.manual && canWrite && <button className="btn-primary min-h-[44px]" onClick={() => setOpen((v) => !v)}>Опубликовано вручную</button>}
         {chip.status === "unknown" && canResolve && <button className="btn-primary min-h-[44px]" onClick={() => { setOpen((v) => !v); if (!cands) loadCands(); }}>Сверить с аккаунтом</button>}
-        {chip.status === "unknown" && !canResolve && <span className="text-[13px] text-muted">Сверить может владелец.</span>}
+        {chip.status === "unknown" && !canResolve && <span className="text-small text-muted">Сверить может владелец.</span>}
       </div>
       {open && chip.manual && (
         <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); run({ action: "mark_manual", url: url.trim() }, "Отмечено как опубликованное"); }}>
@@ -57,8 +65,9 @@ export function DeliveryChip({ chip, canWrite, canResolve }: { chip: ChipView; c
         </form>
       )}
       {open && chip.status === "unknown" && (
-        <div className="mt-2 space-y-2 text-[14px]">
-          <p className="text-muted">Ответа от сети не было, поэтому мы не знаем, вышла ли публикация. Откройте аккаунт и сверьте: повторно мы ничего не отправим сами.</p>
+        <div className="mt-2 space-y-2 text-body">
+          <p className="text-muted">Сеть не ответила: неизвестно, вышла ли публикация.</p>
+          <p className="text-muted">Откройте аккаунт и сверьте. Сами мы ничего не отправим.</p>
           {cands === null ? <p className="text-muted">Смотрим последние публикации…</p> : cands.length === 0 ? <p className="text-muted">Недавних публикаций не найдено.</p> : (
             <ul className="space-y-1">{cands.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-sunken px-2 py-1.5">
@@ -66,7 +75,7 @@ export function DeliveryChip({ chip, canWrite, canResolve }: { chip: ChipView; c
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run({ action: "resolve", outcome: "published", remoteId: c.id, url: c.permalink ?? "" }, "Отмечено как опубликованное")}>Это она</button>
               </li>))}</ul>
           )}
-          <button className={clsx("btn-ghost min-h-[44px]")} disabled={pending} onClick={() => run({ action: "resolve", outcome: "not_published" }, "Вернули в очередь")}>Не вышла: отправить снова</button>
+          <button className={clsx("btn-ghost min-h-[44px]")} disabled={pending} onClick={() => run({ action: "resolve", outcome: "not_published" }, "Вернули в очередь")}>Не вышла, отправить</button>
         </div>
       )}
     </div>
@@ -74,5 +83,5 @@ export function DeliveryChip({ chip, canWrite, canResolve }: { chip: ChipView; c
 }
 
 export function PackageButton({ postId, className }: { postId: string; className?: string }) {
-  return <a className={clsx("btn-ghost h-auto min-h-[44px] max-w-full whitespace-normal text-center", className)} href={`/api/content/posts/${postId}/package?download=1`} download>Скачать пакет для ручной публикации</a>;
+  return <a className={clsx("btn-ghost h-auto min-h-[44px] max-w-full whitespace-normal text-center", className)} href={`/api/content/posts/${postId}/package?download=1`} download>Скачать пакет публикации</a>;
 }

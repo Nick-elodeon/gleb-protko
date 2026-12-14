@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
 import { InfoTip } from "@/components/ui/info-tip";
 import { useStepUp } from "@/components/security/step-up";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 
 export type ConnView = {
   id: string; business: "polar" | "homestory"; channelLabel: string; username: string | null; state: string; stateLabel: string; status: string;
@@ -26,6 +28,8 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
   const [biz, setBiz] = useState<"polar" | "homestory">("polar");
   const [code, setCode] = useState<{ id: string; action: string; business?: string } | null>(null);
   const [totp, setTotp] = useState("");
+  // incident 14.12: «Отключить» / «Отклонить» of an account ask first (a live account stops publishing)
+  const [revokeAsk, setRevokeAsk] = useState<{ id: string; name: string; live: boolean } | null>(null);
 
   const act = (id: string, body: Record<string, unknown>, msg: string) => start(async () => {
     const r = await fetch(`/api/content/connections/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -48,6 +52,11 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
   return (
     <div className="space-y-6">
       {dialog}
+      <ConfirmDialog open={!!revokeAsk} onClose={() => setRevokeAsk(null)} danger focusCancel busy={pending}
+        title={revokeAsk?.live ? t("content.connections.revokeLiveTitle", { name: revokeAsk.name }) : t("content.connections.revokeFoundTitle", { name: revokeAsk?.name ?? "" })}
+        description={revokeAsk?.live ? t("content.connections.revokeLiveText") : t("content.connections.revokeFoundText")}
+        confirmLabel={revokeAsk?.live ? t("content.connections.revokeLiveYes") : t("content.common.otklonit")} cancelLabel={t("content.common.otmena")}
+        onConfirm={() => { if (revokeAsk) act(revokeAsk.id, { action: "revoke" }, "Отозвано"); setRevokeAsk(null); }} />
       {flash && <p role="status" className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-sm text-ink">{flash}</p>}
       <section className="card space-y-2 p-4" aria-label="Instagram по ключу сервера">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-panel font-semibold text-ink">Instagram (прежний способ)</h2>
@@ -99,7 +108,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
               {c.missingScopes.length > 0 && <span className="text-small text-warn-text">Не хватает разрешений: {c.missingScopes.length}</span>}
               {canConnect && <>
                 <button className="btn-primary min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "bind", business: biz }, "Привязано")}>Привязать к «{BRAND[biz]}»</button>
-                <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "revoke" }, "Отозвано")}>Отклонить</button></>}
+                <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => setRevokeAsk({ id: c.id, name: `${c.channelLabel} · ${c.username ?? ""}`, live: false })}>Отклонить</button></>}
             </div>))}
         </section>
       )}
@@ -116,7 +125,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "check" }, "Проверено")}>Проверить</button>
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "refresh" }, "Обновлено")}>Обновить ключ</button>
-                <button className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "revoke" }, "Отозвано")}>Отключить</button>
+                <button className="btn-danger min-h-[44px]" disabled={pending} onClick={() => setRevokeAsk({ id: c.id, name: `${c.channelLabel} · ${c.username ?? ""}`, live: true })}>Отключить</button>
               </div>)}
           </div>))}
       </section>

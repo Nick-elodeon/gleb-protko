@@ -94,6 +94,8 @@
 /* banners and the empty state */
 .cal-banner { display: block; box-sizing: border-box; margin: 0; padding: var(--sa-space-3) var(--sa-space-4); border: 1px solid var(--sa-border); border-radius: var(--sa-r-md); background: var(--sa-surface-2); color: var(--sa-text); font-size: var(--sa-fs-sm); text-align: left; }
 .cal-banner[data-tone="warn"] { border-color: var(--sa-warn); background: var(--sa-warn-soft); }
+/* incident 14.12: a notice that comes after the page is drawn (a failed refresh) floats at the top (toasts are at the bottom) instead of pushing the grid down */
+.cal-banner-float { position: fixed; left: 50%; top: calc(72px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 45; width: max-content; max-width: min(560px, calc(100vw - 32px)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 .cal-banner-btn { width: 100%; font: inherit; font-size: var(--sa-fs-sm); font-weight: 600; cursor: pointer; }
 .cal-empty { display: grid; justify-items: start; gap: var(--sa-space-3); padding: var(--sa-space-5); border: 1px dashed var(--sa-border-strong); border-radius: var(--sa-r-xl); background: var(--sa-surface-1); }
 .cal-empty h3 { margin: 0; font-size: var(--sa-fs-lg); color: var(--sa-text); }

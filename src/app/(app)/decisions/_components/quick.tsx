@@ -24,6 +24,10 @@ export const sheetMeta = (n: number | null, groups: Groups | null): string | und
   const parts = groups ? waitingBreakdown(groups) : "";
   return parts ? `${n} — ${parts}` : undefined;
 };
+/** Round 7: Threads texts are approved in «Лента Threads» — one line that says how many and leads there. */
+export function ThreadsLine({ n, onGo }: { n: number; onGo?: () => void }) {
+  return <p className="mb-3 px-1 text-sm" data-testid="threads-waiting"><Link href="/content/threads" onClick={onGo} className="link font-medium">{t("decisions.waiting.threads", { n })}</Link></p>;
+}
 /** The row's group: the server sends it (groups.ts); an old payload without it is a decision. */
 const groupOf = (i: Item): FeedGroup => i.group ?? "decisions";
 
@@ -39,8 +43,9 @@ export function DecisionsQuick({ initialN }: { initialN?: number } = {}) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [groups, setGroups] = useState<Groups | null>(null);
   const [hint, setHint] = useState(false);
+  const [threads, setThreads] = useState(0);
 
-  const refresh = useCallback(() => { api<{ n: number; groups?: Groups }>("/api/decisions/count").then((r) => { setN(r.n); if (r.groups) setGroups(r.groups); }).catch(() => undefined); }, []);
+  const refresh = useCallback(() => { api<{ n: number; groups?: Groups; threads?: number }>("/api/decisions/count").then((r) => { setN(r.n); if (r.groups) setGroups(r.groups); setThreads(r.threads ?? 0); }).catch(() => undefined); }, []);
   useEffect(() => { refresh(); }, [refresh, path]);
   useEffect(() => {
     if (typeof window === "undefined" || localStorage.getItem(HINT_KEY)) return;
@@ -65,6 +70,7 @@ export function DecisionsQuick({ initialN }: { initialN?: number } = {}) {
       )}
       <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={sheetMeta(n, groups)} expandHref="/decisions"
         footer={<Link href="/decisions" onClick={() => setOpen(false)} className="btn-primary min-h-[44px] w-full">{t("decisions.quick.otkrytResheniya")}</Link>}>
+        {threads > 0 && <ThreadsLine n={threads} onGo={() => setOpen(false)} />}
         {items === null ? <EmptyState type="loading" bare rows={4} />
           : items.length === 0 ? <EmptyState type="done" bare title={t("decisions.common.vseResheno")} text={t("decisions.quick.novyhResheniyNet")} />
             : (

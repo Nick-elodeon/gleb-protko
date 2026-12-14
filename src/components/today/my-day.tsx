@@ -35,7 +35,7 @@ export function MyDayView({ day, closeHref }: { day: MyDay; closeHref: string | 
         {day.tasks.length === 0 ? <div className="card px-4 py-4 text-sm text-muted">{tl("today.myDay.zadachNetOniPoyavyatsya")}</div> : (
           <ul className="card divide-y divide-line">{day.tasks.map((t) => <li key={t.id}><Link href={`/tasks?task=${t.id}`} className="row-link text-sm"><span className="min-w-0 flex-1 truncate">☐ {t.title}</span>{t.dueAt && <span className={clsx("num text-xs", t.overdue ? "text-bad-text" : "text-muted")}>{tl("today.myDay.do", { dueAt: hm(t.dueAt) })}</span>}</Link></li>)}</ul>)}
       </section>
-      {day.mentions > 0 && <Link href="/decisions?tab=mentions" className="card block px-4 py-3 text-sm font-semibold">{tl("today.myDay.upomyanuliVas", { mentions: day.mentions })}</Link>}
+      {day.mentions > 0 && <Link href="/decisions" className="card block px-4 py-3 text-sm font-semibold">{tl("today.myDay.upomyanuliVas", { mentions: day.mentions })}</Link>}
       {closeHref && <Link href={closeHref} className={clsx("btn-primary min-h-[48px] w-full", !day.canCloseDay && "btn-ghost")}>{tl("today.common.zakrytDen")}{!day.canCloseDay ? tl("today.myDay.posle", { closeDayFrom: day.closeDayFrom }) : ""}</Link>}
     </div>
   );

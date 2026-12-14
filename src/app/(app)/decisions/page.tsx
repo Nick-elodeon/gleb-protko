@@ -9,6 +9,8 @@ import { PageHeader, Tabs } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OutboxCard } from "@/components/tasks/outbox";
 import { NotificationRow, ReviewRow, type RowItem } from "./_components/items";
+import { ThreadsLine } from "./_components/quick";
+import { threadsAwaitingCount } from "@/lib/content/threads-awaiting";
 import { sweepApprovals, getApprovalPolicy, kindSpec, KNOWN_KINDS, openBatches, approvalViews, type ApprovalView } from "@/lib/approvals";
 import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
@@ -47,6 +49,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");
+  // round 7: «Упоминания и назначения» was a second place for the «Назначения» group of «Ждут вас»: one place now (old links land there)
+  if (sp.tab === "mentions") redirect(`/decisions${sp.kind ? `?kind=${encodeURIComponent(sp.kind)}` : ""}`);
   const tab: DecisionTab = (TABS as string[]).includes(sp.tab ?? "") ? (sp.tab as DecisionTab) : "mine";
   const scope = await getScope();
   const flagV2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
@@ -77,6 +81,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
     const [row] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, sp.open));
     if (row && (!row.business || session.businesses.includes(row.business))) extra = (await approvalViews(session, [row]))[0] ?? null;
   }
+  const threadsWaiting = tab === "mine" && !filters.kind ? await threadsAwaitingCount(session.businesses.filter((b) => !filters.business || b === filters.business)).catch(() => 0) : 0;
   const feed = v2 ? await buildTodayFeed(session, { business: filters.business, now, returnTo: "/decisions" }) : null;
   const batches = tab === "mine" ? (await openBatches(session)).map((b) => ({ batchKey: b.batchKey, count: b.count, undoUntil: b.undoUntil.toISOString() })) : [];
   const policy = owner && tab === "mine" ? await getApprovalPolicy() : null;
@@ -120,11 +125,11 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
       <PageHeader title={tl("decisions.waiting.title")} sub={tab === "mine" && !filters.kind ? `${waitingLine(counts.mine, groupCounts(items.map(groupKey)))}. ${tl("decisions.waiting.sub")}` : tl("decisions.decisions.vseChtoZhdetVashego")} />
       <Tabs active={q(tab)} items={[
         { href: q("mine"), label: tl("decisions.common.zhdutMenya"), count: counts.mine },
-        { href: q("mentions"), label: tl("decisions.decisions.upominaniyaINaznacheniya"), count: counts.mentions },
         { href: q("all"), label: tl("decisions.decisions.vse") },
         { href: q("resolved"), label: tl("decisions.decisions.resheno") },
         { href: q("expired"), label: tl("decisions.decisions.isteklo") },
       ]} />
+      {threadsWaiting > 0 && <ThreadsLine n={threadsWaiting} />}
       {filters.kind && (
         <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-full bg-stone-2 px-2.5 py-1 font-medium">{tl("decisions.decisions.tip")}{kindLabel(filters.kind)}</span>

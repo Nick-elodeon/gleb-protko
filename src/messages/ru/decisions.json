@@ -562,5 +562,16 @@
   "decisions.waiting.threads": "Threads: {n, plural, one{# текст ждёт} few{# текста ждут} many{# текстов ждут} other{# текста ждут}} одобрения в «Ленте Threads» →",
   "decisions.planCard.title": "Предложения ИИ: {n} на {from} — {to}",
   "decisions.planCard.split": "{feed} для Instagram/Facebook и {threads} для Threads",
-  "decisions.planCard.feedOnly": "{n} для Instagram/Facebook"
+  "decisions.planCard.feedOnly": "{n} для Instagram/Facebook",
+  "decisions.decisionCard.netPost": "Не публиковать",
+  "decisions.decisionCard.netTip": "Отказаться: ничего не будет сделано. Спросим причину — её можно не указывать.",
+  "decisions.decisionCard.riskWhy.publish": "пост увидят подписчики",
+  "decisions.decisionCard.riskWhy.client": "сообщение получит клиент",
+  "decisions.decisionCard.riskWhy.money": "касается денег",
+  "decisions.decisionCard.riskWhy.ads": "тратит рекламный бюджет",
+  "decisions.decisionCard.riskWhy.manual": "нужен ваш шаг вручную",
+  "decisions.decisionCard.riskWhy.medium": "есть риск — проверьте детали",
+  "decisions.decisionCard.openCalendar": "Открыть в календаре",
+  "decisions.decisionCard.moreEffect": "Как это работает",
+  "decisions.decisionCard.moreWhy": "Откуда это"
 }

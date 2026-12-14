@@ -31,13 +31,15 @@ export function popShift(left: number, right: number, vw: number, margin = 8): n
   return 0;
 }
 
-export type InfoTipProps = { id?: string; text?: string; more?: string; label?: string; className?: string };
+export type InfoTipProps = { id?: string; text?: string; more?: string; label?: string; className?: string;
+  /** Round 9: the label is also written next to the «?» («Как это работает»), so the circle is never a bare sign. */
+  showLabel?: boolean };
 
 /**
  * «?» (SPEC §6.3): кружок 20 px в зоне нажатия 44 px. Desktop: наведение и фокус; телефон: тап. Esc закрывает.
  * Всплывашка всегда в DOM (`aria-describedby`), скрыта атрибутом hidden.
  */
-export function InfoTip({ id, text, more, label = tl("common.infoTip.label"), className }: InfoTipProps) {
+export function InfoTip({ id, text, more, label = tl("common.infoTip.label"), className, showLabel = false }: InfoTipProps) {
   const body = tipText(id, text);
   const uid = useId();
   const [open, setOpen] = useState(false);
@@ -68,8 +70,9 @@ export function InfoTip({ id, text, more, label = tl("common.infoTip.label"), cl
         onClick={() => { setDx(0); if (open && pinned) { setOpen(false); setPinned(false); } else { setOpen(true); setPinned(true); } }}
         onFocus={() => { setDx(0); setOpen(true); }}
         onBlur={() => { if (!pinned) setOpen(false); }}
-        className="-m-3 inline-flex h-11 w-11 items-center justify-center rounded-full">
+        className={showLabel ? "-my-3 ml-1 inline-flex min-h-11 items-center gap-1 rounded-full text-small text-muted hover:text-ink" : "-m-3 inline-flex h-11 w-11 items-center justify-center rounded-full"}>
         <span aria-hidden className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-field-line bg-white text-micro font-semibold text-ink-2">?</span>
+        {showLabel && <span aria-hidden className="underline decoration-dotted underline-offset-2">{label}</span>}
       </button>
       <span ref={pop} id={popId} role="tooltip" hidden={!open} style={style}
         className="absolute left-1/2 top-full z-menu mt-2 w-60 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-line bg-white p-3 text-left text-small font-normal text-ink shadow-pop">

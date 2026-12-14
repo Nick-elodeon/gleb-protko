@@ -122,7 +122,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-3xl">
       {/* round 4: the page is «Ждут вас»; its number and parts are the header «✓ N» and the menu badge (one definition: mineSummary) */}
-      <PageHeader title={tl("decisions.waiting.title")} sub={tab === "mine" && !filters.kind ? `${waitingLine(counts.mine, groupCounts(items.map(groupKey)))}. ${tl("decisions.waiting.sub")}` : tl("decisions.decisions.vseChtoZhdetVashego")} />
+      {/* round 9: the heading names what is shown — «Ждут вас · План контента» on a filtered list */}
+      <PageHeader title={filters.kind ? `${tl("decisions.waiting.title")} · ${kindLabel(filters.kind)}` : tl("decisions.waiting.title")} sub={tab === "mine" && !filters.kind ? `${waitingLine(counts.mine, groupCounts(items.map(groupKey)))}. ${tl("decisions.waiting.sub")}` : tl("decisions.decisions.vseChtoZhdetVashego")} />
       <Tabs active={q(tab)} items={[
         { href: q("mine"), label: tl("decisions.common.zhdutMenya"), count: counts.mine },
         { href: q("all"), label: tl("decisions.decisions.vse") },

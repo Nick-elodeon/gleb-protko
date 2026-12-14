@@ -562,5 +562,16 @@
   "decisions.waiting.threads": "Threads: {n, plural, one{# teksts gaida} other{# teksti gaida}} apstiprinājumu «Threads lentē» →",
   "decisions.planCard.title": "MI ieteikumi: {n} {from} — {to}",
   "decisions.planCard.split": "{feed} Instagram/Facebook un {threads} Threads",
-  "decisions.planCard.feedOnly": "{n} Instagram/Facebook"
+  "decisions.planCard.feedOnly": "{n} Instagram/Facebook",
+  "decisions.decisionCard.netPost": "Nepublicēt",
+  "decisions.decisionCard.netTip": "Atteikties: nekas netiks darīts. Pajautāsim iemeslu — to var nenorādīt.",
+  "decisions.decisionCard.riskWhy.publish": "ierakstu redzēs sekotāji",
+  "decisions.decisionCard.riskWhy.client": "ziņu saņems klients",
+  "decisions.decisionCard.riskWhy.money": "skar naudu",
+  "decisions.decisionCard.riskWhy.ads": "tērē reklāmas budžetu",
+  "decisions.decisionCard.riskWhy.manual": "vajadzīgs jūsu solis manuāli",
+  "decisions.decisionCard.riskWhy.medium": "ir risks — pārbaudiet detaļas",
+  "decisions.decisionCard.openCalendar": "Atvērt kalendārā",
+  "decisions.decisionCard.moreEffect": "Kā tas darbojas",
+  "decisions.decisionCard.moreWhy": "No kurienes tas"
 }

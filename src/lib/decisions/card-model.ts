@@ -63,6 +63,19 @@ const riskOf = (v: ApprovalView, irreversible: boolean): DecisionRisk => {
   return "good";
 };
 
+/** Round 9 (tester: «! Посмотрите внимательно» said no why): the reason of a «warn» card in a few words. */
+export function riskWhyOf(v: Pick<ApprovalView, "risk" | "effect">, manual: boolean): string | undefined {
+  if (manual) return tl("decisions.decisionCard.riskWhy.manual");
+  if (v.effect === "publish") return tl("decisions.decisionCard.riskWhy.publish");
+  if (v.effect === "client_message") return tl("decisions.decisionCard.riskWhy.client");
+  if (v.effect === "money") return tl("decisions.decisionCard.riskWhy.money");
+  if (v.effect === "ads") return tl("decisions.decisionCard.riskWhy.ads");
+  if (v.risk === "medium") return tl("decisions.decisionCard.riskWhy.medium");
+  return undefined;
+}
+
+const RIGA_DAY = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" });
+
 const ADS_MANAGER = "https://adsmanager.facebook.com/";
 /** Ссылка на конкретную кампанию или объявление, которую кладёт П7 («Сделайте сами»). Только https: чужой текст не становится ссылкой. */
 const manualHref = (v: Pick<ApprovalView, "preview">): string | null => {
@@ -138,6 +151,10 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
     ...(firstSentence ? { why: short(firstSentence, 140), ...(why.length > firstSentence.length ? { whyMore: short(why, 240) } : {}) } : {}),
     ...(v.amountCents != null ? { amountCents: v.amountCents } : {}),
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),
+    ...((manual || riskOf(v, !!verbs.irreversible) === "warn") && riskWhyOf(v, manual) ? { riskWhy: riskWhyOf(v, manual) } : {}),
+    // round 9: «Нет» on a post says what it does; a post that stands in the calendar (its time or the nearest free one) links there
+    ...(v.kind === "post.publish" && !manual ? { noLabel: tl("decisions.decisionCard.netPost") } : {}),
+    ...(v.kind === "post.publish" && v.entity?.type === "post" && (own ?? c.slotAt) ? { calendarHref: `/content/plan?cview=week&date=${RIGA_DAY.format(own ?? c.slotAt!)}` } : {}),
     ...(left ? { deadlineLabel: left <= c.now ? tl("decisions.format.srokVyshel") : tl("decisions.cardModel.otvetDo", { left: dayLabel(left, c.now) }) } : {}),
     yesLabel: postWindow ? tl("decisions.postCard.yes") : verbs.yes,
     ...(postWindow ? { yesHref: postWindow } : {}),

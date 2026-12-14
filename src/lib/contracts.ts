@@ -75,6 +75,12 @@ export type DecisionCardModel = {
   effectMore?: string;
   amountCents?: number;
   risk: DecisionRisk;
+  /** Round 9: why a «warn» card asks to look carefully («пост увидят подписчики»). */
+  riskWhy?: string;
+  /** Round 9: what «Нет» does on this card («Не публиковать» for a post). */
+  noLabel?: string;
+  /** Round 9: the post also stands in the calendar of «План»: «Открыть в календаре». */
+  calendarHref?: string;
   /** Готовая строка срока: «ответ до завтра 18:00». */
   deadlineLabel?: string;
   /** Честный глагол на «Да» (describe.ts): «Опубликовать в Instagram завтра 12:00». */

@@ -156,7 +156,8 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
           {/* round 3: «Правило предложило» on a post said nothing to the owner — a post card names no source unless a person or the AI made it */}
           {!(m.kind === "post.publish" && m.source.kind === "rule") && <span className="inline-flex items-center gap-1">{m.source.kind === "ai" && <Icon name="spark" className="h-3.5 w-3.5 text-ai" />}{sourceLabel(m.source)}</span>}
           {m.deadlineLabel && !exec && <span>{m.deadlineLabel}</span>}
-          <StatusBadge className="ml-auto" tone={risk.tone} label={risk.word} />
+          {/* round 9: «Посмотрите внимательно: пост увидят подписчики» — the badge says why */}
+          <StatusBadge className="ml-auto" tone={risk.tone} label={m.risk === "warn" && m.riskWhy ? `${risk.word}: ${m.riskWhy}` : risk.word} />
           {!exec && (
             <span className="relative">
               <button type="button" aria-label={tl("common.common.esche")} aria-haspopup="menu" aria-expanded={mode === "menu"} onClick={() => setMode(mode === "menu" ? "idle" : "menu")} className="btn-quiet -my-1 px-2"><Icon name="more" className="h-4 w-4" /></button>
@@ -192,8 +193,9 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
           </div>
         ) : (
           <>
-            <p className="text-body text-ink"><span className="font-semibold">{tl("decisions.decisionCard.chtoBudet")}</span>{m.effect} {m.undo}{m.effectMore && <InfoTip text={m.effectMore} />}</p>
-            {m.why && <p className="text-body text-ink-2"><span className="font-semibold">{tl("decisions.decisionCard.pochemu")}</span>{m.why}{m.whyMore && <InfoTip text={m.whyMore} />}</p>}
+            {/* round 9: the «?» carries its words («Как это работает», «Откуда это»), not a bare circle */}
+            <p className="text-body text-ink"><span className="font-semibold">{tl("decisions.decisionCard.chtoBudet")}</span>{m.effect} {m.undo}{m.effectMore && <InfoTip text={m.effectMore} label={tl("decisions.decisionCard.moreEffect")} showLabel />}</p>
+            {m.why && <p className="text-body text-ink-2"><span className="font-semibold">{tl("decisions.decisionCard.pochemu")}</span>{m.why}{m.whyMore && <InfoTip text={m.whyMore} label={tl("decisions.decisionCard.moreWhy")} showLabel />}</p>}
           </>
         )}
 
@@ -238,11 +240,14 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             {actions.map((a) => {
               const cls = a.kind === "primary" ? "btn-primary" : a.kind === "ghost" ? "btn-ghost" : "btn-quiet";
-              const label = a.id === "yes" ? (m.yesLabel ?? a.label) : a.label;
+              const label = a.id === "yes" ? (m.yesLabel ?? a.label) : a.id === "no" ? (m.noLabel ?? a.label) : a.label;
+              // round 9: «Нет» says what it does (the hint; the reasons that follow are optional)
+              const tip = a.id === "no" ? tl("decisions.decisionCard.netTip") : undefined;
               return a.href
                 ? <a key={a.label} href={a.href} className={clsx(cls, "min-w-24")}>{label}</a>
-                : <button key={a.id} type="button" className={clsx(cls, "min-w-24")} onClick={() => press(a)}>{label}</button>;
+                : <button key={a.id} type="button" className={clsx(cls, "min-w-24")} title={tip} onClick={() => press(a)} data-action={a.id}>{label}</button>;
             })}
+            {m.calendarHref && !exec && <a href={m.calendarHref} className="btn-quiet" data-testid="decision-open-calendar">{tl("decisions.decisionCard.openCalendar")}</a>}
             {!exec && <button type="button" className="btn-quiet" onClick={() => emit("details")}>{tl("decisions.decisionCard.podrobnee")}</button>}
           </div>
         )}

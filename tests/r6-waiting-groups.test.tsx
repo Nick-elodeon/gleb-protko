@@ -57,7 +57,7 @@ describe("one grouping", () => {
     expect(h).not.toMatch(/aria-pressed="(?:true|false)"[^>]*>Контент</);
     const chip = (l: string, n: number) => new RegExp(`aria-pressed="(?:true|false)"[^>]*>${l}<[^]*?${n}<`).test(h);
     expect(chip("Все", 13)).toBe(true);
-    expect(chip("Задачи", 6)).toBe(true);
+    expect(chip("Ваши задачи", 6)).toBe(true);
   });
   it("«Сегодня»: headings take the «Ждут вас» numbers; rows that are not cards are a link per group", () => {
     const cards = [card("p1", "post.publish"), card("plan", "content.plan")];

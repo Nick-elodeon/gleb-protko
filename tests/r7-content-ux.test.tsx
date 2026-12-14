@@ -167,7 +167,7 @@ describe("6/7 · the post card before approval; «Одобрить и запла
 });
 
 describe("8 · identical rows folded, an assignment of a listed task not repeated", () => {
-  const step = (id: string, title: string, due?: string) => ({ id, kind: "ai_step", title, ...(due ? { dueAt: new Date(due), overdue: new Date(due) < new Date("2026-12-14T10:00:00Z") } : {}) });
+  const step = (id: string, title: string, due?: string): import("@/lib/decisions/fold").Foldable => ({ id, kind: "ai_step", title, ...(due ? { dueAt: new Date(due), overdue: new Date(due) < new Date("2026-12-14T10:00:00Z") } : {}) });
   it("«Разобрать рекламу вручную» ×3 is one row with count 3", async () => {
     const { foldFeed } = await import("@/lib/decisions/fold");
     const out = foldFeed([step("a", "Разобрать рекламу вручную"), step("b", "Разобрать рекламу вручную."), step("c", "разобрать рекламу вручную"), step("d", "Сделать слайды карусели без ИИ")]);
@@ -178,7 +178,7 @@ describe("8 · identical rows folded, an assignment of a listed task not repeate
   });
   it("an assignment with the same words as a task is not listed again under «Назначения» (and adds no count)", async () => {
     const { foldFeed } = await import("@/lib/decisions/fold");
-    const note = { id: "n1", kind: "assignment", title: "Сделать слайды карусели без ИИ", dueAt: new Date("2026-12-03T08:00:00Z"), overdue: true };
+    const note: import("@/lib/decisions/fold").Foldable = { id: "n1", kind: "assignment", title: "Сделать слайды карусели без ИИ", dueAt: new Date("2026-12-03T08:00:00Z"), overdue: true };
     const a = foldFeed([step("s1", "Сделать слайды карусели без ИИ"), step("s2", "Сделать слайды карусели без ИИ"), note]);
     expect(a.map((i) => i.id)).toEqual(["s1"]);
     expect(a[0]!.count).toBe(2);

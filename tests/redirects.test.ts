@@ -19,7 +19,7 @@ describe("редиректы §3.4 фаза A", () => {
     ["/ads/ads", "/ads", ""],
     ["/lab/content-ab", "/lab", "type=content"],
     ["/content", "/content/plan", ""],
-    ["/content/posts", "/content/plan", ""],
+    ["/content/posts", "/content/library", ""],
     ["/content/calendar", "/content/plan", "view=calendar"],
     ["/content/approvals", "/", "f=content"],
     ["/marketing/assistant", "/marketing", ""],

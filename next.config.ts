@@ -11,7 +11,7 @@ export const LEGACY_REDIRECTS = [
   { source: "/ads/ads", destination: "/ads" },
   { source: "/lab/content-ab", destination: "/lab?type=content" },
   { source: "/content", destination: "/content/plan" },
-  { source: "/content/posts", destination: "/content/plan" },
+  { source: "/content/posts", destination: "/content/library" }, // round 4: «Посты» = the library of posts
   { source: "/content/calendar", destination: "/content/plan?view=calendar" },
   { source: "/content/approvals", destination: "/?f=content" },
   { source: "/marketing/assistant", destination: "/marketing" },

@@ -1940,5 +1940,7 @@
   "content.pool.kind.video": "Видео",
   "content.pool.tabsAria": "Разделы «Фото и видео»",
   "content.planList.sumDecisionLabel": "Готовы купить",
-  "content.planList.openThreads": "Открыть в Ленте Threads"
+  "content.planList.openThreads": "Открыть в Ленте Threads",
+  "content.cal.chip.planTip": "Время из плана: пост ещё не запланирован",
+  "content.cal.chip.atTip": "Время публикации"
 }

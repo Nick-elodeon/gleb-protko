@@ -1940,5 +1940,7 @@
   "content.pool.kind.video": "Video",
   "content.pool.tabsAria": "Sadaļas «Foto un video»",
   "content.planList.sumDecisionLabel": "Gatavi pirkt",
-  "content.planList.openThreads": "Atvērt Threads lentē"
+  "content.planList.openThreads": "Atvērt Threads lentē",
+  "content.cal.chip.planTip": "Laiks no plāna: ieraksts vēl nav ieplānots",
+  "content.cal.chip.atTip": "Publicēšanas laiks"
 }

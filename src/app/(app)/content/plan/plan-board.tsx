@@ -14,6 +14,7 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { realiseHref } from "@/lib/content/d/realise-pure";
+import { threadsHref } from "@/lib/content/threads-href";
 import { ThreadsFromIdeaButton } from "@/components/content/ie/threads-from-idea-button";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
@@ -521,7 +522,7 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, onAct, 
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input ref={dateInput} type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
         {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
-        {it.threads && <ThreadsBlock th={it.threads} />}
+        {it.threads && <ThreadsBlock th={it.threads} date={it.date} />}
         {!it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
         {canWrite && !it.threads && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -617,7 +618,7 @@ function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaV
 }
 
 /** A Threads post of a unified plan: the ready text and what to attach. It is edited and approved in the Threads week. */
-function ThreadsBlock({ th }: { th: NonNullable<IdeaView["threads"]> }) {
+function ThreadsBlock({ th, date }: { th: NonNullable<IdeaView["threads"]>; date?: string | null }) {
   return (
     <div className="space-y-1.5 rounded-lg border border-line bg-stone/40 p-3">
       <p className="text-micro font-semibold text-muted">Threads · {enumLabel("kind", th.kind)}{th.topicTag ? ` · тема: ${th.topicTag}` : ""}</p>
@@ -626,6 +627,8 @@ function ThreadsBlock({ th }: { th: NonNullable<IdeaView["threads"]> }) {
       {th.photoBrief && <p className="text-micro text-muted">Какое фото приложить: {th.photoBrief}</p>}
       {th.replyIdea && <p className="text-micro text-muted">Ответ под постом: {th.replyIdea}</p>}
       <p className="text-micro text-muted">Правится и одобряется в «Ленте Threads». Публикации отсюда нет.</p>
+      {/* round 7: the same link as «Список идей» and the calendar panel — the week of this text in «Лента Threads» */}
+      <Link className="btn-ghost mt-1 inline-flex min-h-[40px] px-3" href={threadsHref(date)} data-testid="idea-threads-open">{t("content.planList.openThreads")}</Link>
     </div>
   );
 }

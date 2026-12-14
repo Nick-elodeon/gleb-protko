@@ -41,18 +41,23 @@ export const canPostNow = (entry: Pick<CalendarEntry, 'kind' | 'contentId' | 'st
 export const entryMenuHasItems = (ctx: Pick<ViewCtx, 'canDrag' | 'canMake' | 'canWrite'>, entry: CalendarEntry, canMove: boolean) => (canMove && ctx.canDrag(entry)) || (!!ctx.canWrite?.(entry) && !!copyTarget(entry)) || (ctx.canMake(entry) && canMakeAs(entry, { canCreate: true })) || (!!entry.contentId && entry.kind !== 'idea');
 
 const EDGE = 8, GAP = 4;
-/** Where the floating menu stands: under «⋯» with the right edges together; above it when the window ends below; always inside the window. */
-export function menuPlace(anchor: Pick<DOMRect, 'top' | 'bottom' | 'right'>, menu: { width: number; height: number }, win: { width: number; height: number }, content?: { left: number; right: number }): { top: number; left: number } {
+/**
+ * Where the floating menu stands: under «⋯» with the right edges together; above it when the window ends below; always inside the window.
+ * Round 7: it never covers the row of «⋯» itself (in the side panel it lay over «Сделать пост»): when it fits neither below nor above, it
+ * takes the larger side and gets a `maxHeight` (it scrolls inside) instead of being pushed back over the buttons.
+ */
+export function menuPlace(anchor: Pick<DOMRect, 'top' | 'bottom' | 'right'>, menu: { width: number; height: number }, win: { width: number; height: number }, content?: { left: number; right: number }): { top: number; left: number; maxHeight?: number } {
   // inside the content column when there is one (a menu must not stick out over the side bar), else inside the window
   const min = Math.max(EDGE, content?.left ?? EDGE);
   const max = Math.min(win.width - EDGE, content?.right ?? win.width - EDGE) - menu.width;
   const left = Math.max(min, Math.min(anchor.right - menu.width, Math.max(min, max)));
-  let top = anchor.bottom + GAP;
-  if (top + menu.height > win.height - EDGE) {
-    top = anchor.top - GAP - menu.height;
-    if (top < EDGE) top = Math.max(EDGE, win.height - EDGE - menu.height);
-  }
-  return { top, left };
+  const below = win.height - EDGE - (anchor.bottom + GAP);
+  const above = anchor.top - GAP - EDGE;
+  if (menu.height <= below) return { top: anchor.bottom + GAP, left };
+  if (menu.height <= above) return { top: anchor.top - GAP - menu.height, left };
+  if (below >= above) return { top: anchor.bottom + GAP, left, maxHeight: Math.max(120, below) };
+  const h = Math.max(120, above);
+  return { top: Math.max(EDGE, anchor.top - GAP - h), left, maxHeight: h };
 }
 
 /**
@@ -75,7 +80,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   const menu = useRef<HTMLDivElement>(null);
   const leave = useRef(ctx.previewLeave);
   useEffect(() => { leave.current = ctx.previewLeave; });
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; maxHeight?: number } | null>(null);
   const move = !!onMove && ctx.canDrag(entry);
   const make = ctx.canMake(entry) && canMakeAs(entry, { canCreate: true });
   // every view (week card, day panel, list): copy / delete for an entry the person may change
@@ -118,7 +123,8 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
     // the phone's bottom bar covers the end of the window: a menu that would go under it opens upwards
     const bar = document.querySelector<HTMLElement>('[data-bottom-nav]');
     const barTop = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight;
-    setPlace(menuPlace(anchor, box, { width: window.innerWidth, height: Math.min(window.innerHeight, barTop) }, column ? { left: column.left, right: column.right } : undefined));
+    // the menu's own height (scrollHeight), not the capped box of the last placement
+    setPlace(menuPlace(anchor, { width: box.width, height: menu.current?.scrollHeight ?? box.height }, { width: window.innerWidth, height: Math.min(window.innerHeight, barTop) }, column ? { left: column.left, right: column.right } : undefined));
   }, [close]);
   useLayoutEffect(() => { if (open) reposition(); }, [open, reposition]);
   useEffect(() => {
@@ -154,7 +160,7 @@ export function EntryMenu({ ctx, entry, onMove, showOpen = true, className = 'ca
   return <span ref={root} className="cal-entry-menu" data-cal-menu onKeyDown={onKeyDown}>
     <button type="button" ref={button} className={className} tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={open} aria-label={t('cal.act.menu.aria', { title: entry.title })} title={t('cal.act.menu')}
       onClick={() => { if (open) close(false); else setOpen(true); }} onKeyDown={(event) => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}><Ellipsis aria-hidden="true" size={18}/></button>
-    {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden' }}>
+    {open ? createPortal(<div ref={menu} className="cal-menu" data-float="" data-cal-layer role="menu" aria-label={t('cal.act.menu')} style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? 'visible' : 'hidden', ...(place?.maxHeight ? { maxHeight: place.maxHeight, overflowY: 'auto' as const } : {}) }}>
       {idea ? ideaKeys.filter((key) => key !== 'drop').map((key) => {
         const label = ideaMenuLabel(key, { analysed: !!entry.ie });
         switch (key) {

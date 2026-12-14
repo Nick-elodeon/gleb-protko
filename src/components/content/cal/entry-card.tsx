@@ -9,7 +9,8 @@ import type { CalKey } from '@/lib/content/cal/text';
 import { titleLang } from '@/lib/content/cal/text';
 import type { CalendarAccount, CalendarEntry } from '@/lib/content/cal/types';
 import { brandLabel, brandStyle, coverSrc, coverVideo, entryTime, fullDay, formatKey, statusName } from './calendar-format';
-import { FormatIcon, NetworkGlyph, StatusIcon } from './calendar-chip';
+import { FormatIcon, NetworkGlyph, StatusIcon, planTimeOf } from './calendar-chip';
+import { threadsHref } from '@/lib/content/threads-href';
 import { EntryExtras } from './cal-extras';
 import { failureLine, subLine } from './entry-status-text';
 import { useLayerShield } from './layer-shield';
@@ -89,7 +90,7 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
       <i className="cal-card-dot" aria-hidden="true"/>
       <span>{brandLabel(entry.brand)}</span><span aria-hidden="true">·</span>
       <FormatIcon format={entry.format} size={13}/><span>{t(formatKey(entry.format))}</span><span aria-hidden="true">·</span>
-      <span>{time ? `${fullDay(locale, day)}, ${time}` : fullDay(locale, day)}</span>
+      <span title={time ? t(planTimeOf(entry) ? 'cal.chip.planTip' : 'cal.chip.atTip') : undefined}>{time ? `${fullDay(locale, day)}, ${planTimeOf(entry) && !entry.threads ? t('cal.chip.plan', { time }) : time}` : fullDay(locale, day)}</span>
     </p>
     {entry.series ? <p className="cal-card-series" data-testid="calendar-entry-series"><Repeat aria-hidden="true" size={14}/>{seriesLabel(entry.series)}</p> : null}
     <EntryExtras entry={entry}/>
@@ -111,6 +112,8 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
       </div>
       {main === 'approve' ? <p className="cal-card-hint">{tl("series.panel.approveHint")}</p> : null}
       {link && net ? <a className="cal-btn" href={link} target="_blank" rel="noopener noreferrer">{t('cal.act.openPost', { net })}</a> : null}
+      {/* round 7: a Threads text is made and approved in «Лента Threads» — the panel says where, as «Список идей» does */}
+      {entry.format === 'threads' ? <Link className="cal-btn" href={threadsHref(entry.threads?.week ?? day)} prefetch={false} data-testid="calendar-entry-threads">{tl("content.planList.openThreads")}</Link> : null}
     </div>
   </article>;
 }

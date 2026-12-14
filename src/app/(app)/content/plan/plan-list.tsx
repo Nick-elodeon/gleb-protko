@@ -21,8 +21,9 @@ const TONE: Record<string, StatusTone> = { new: "waiting", planned: "progress", 
 const brandName = (b: string | null) => (b ? BIZ[b] ?? b : "");
 
 /** The «Список» view of the plan: an agenda of ideas with sort, stage / used filters, search, summary, copy and download (the same text as the rows on screen). */
-/** Round 6: «Открыть в Ленте Threads» — the week of the idea's day (the Threads page reads `?w=`). */
-export const threadsHref = (date?: string | null): string => (date ? `/content/threads?w=${date}` : "/content/threads");
+/** Round 6: «Открыть в Ленте Threads» — the week of the idea's day (lib/content/threads-href.ts, shared with the idea window and the calendar). */
+export { threadsHref } from "@/lib/content/threads-href";
+import { threadsHref } from "@/lib/content/threads-href";
 
 export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, postLabel, onOpen, reload }: {
   ideas: IdeaView[]; setIdeas: (f: (l: IdeaView[]) => IdeaView[]) => void; params: PlanListParams; onParams: (p: PlanListParams) => void; canWrite: boolean; today: string;

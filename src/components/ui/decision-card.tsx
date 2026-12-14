@@ -42,6 +42,9 @@ export const EXEC_VIEW: Record<ExecState, { tone: BadgeTone; text: string }> = {
 
 export type ActionView = { id: DecisionActionId; label: string; kind: "primary" | "ghost" | "quiet" | "link"; href?: string };
 
+/** Deleting data (`data.*`, «Удалить старые данные»): cannot be undone, so «Да» is secondary and asks «Вернуть нельзя. Подтвердить?» first. */
+export const irreversibleHousekeeping = (m: Pick<DecisionCardModel, "kind" | "risk">): boolean => m.kind.startsWith("data.");
+
 /** Кнопки по состоянию (§4.3). До «Да» — по типу карточки. Метки ≤24 знаков. */
 export function cardActions(m: DecisionCardModel): ActionView[] {
   const A = (id: DecisionActionId, label: string, kind: ActionView["kind"], href?: string): ActionView => ({ id, label, kind, href });
@@ -50,7 +53,8 @@ export function cardActions(m: DecisionCardModel): ActionView[] {
   if (!s) {
     if (m.type === "manual") return [...primary, A("done", tl("common.common.sdelano"), "ghost"), A("handoff", tl("common.common.peredatIspolnitelyu"), "ghost"), A("not_needed", tl("common.common.neNuzhno"), "quiet")];
     // «Другой формат» — ссылка в студию с теми же фото (`altHref`); без адреса остаётся кнопкой с действием `other_format`
-    return [A("yes", tl("decisions.decisionCard.da"), "primary", m.yesHref), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", tl("decisions.decisionCard.net"), "ghost"), A("comment", tl("decisions.decisionCard.kommentariy"), "ghost")];
+    // round 7: an irreversible housekeeping step (deleting old data) is a light button with a confirmation, never the dark main one
+    return [A("yes", tl("decisions.decisionCard.da"), irreversibleHousekeeping(m) ? "ghost" : "primary", m.yesHref), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", tl("decisions.decisionCard.net"), "ghost"), A("comment", tl("decisions.decisionCard.kommentariy"), "ghost")];
   }
   switch (s) {
     case "undo_window": case "scheduled": return [A("undo", tl("common.common.otmenit"), "ghost")];
@@ -133,7 +137,7 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
   const exec = m.exec ? { ...EXEC_VIEW[m.exec.state], text: m.exec.text ?? EXEC_VIEW[m.exec.state].text } : null;
   const emit = (id: DecisionActionId, p?: DecisionPayload) => { setMode("idle"); onAction?.(id, p); };
   const press = (a: ActionView) => {
-    if (a.id === "yes" && m.risk === "bad") return setMode("confirm");
+    if (a.id === "yes" && (m.risk === "bad" || irreversibleHousekeeping(m))) return setMode("confirm");
     if (a.id === "no") return setMode("no");
     if (a.id === "comment") return setMode("comment");
     emit(a.id);

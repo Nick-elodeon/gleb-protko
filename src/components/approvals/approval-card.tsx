@@ -13,6 +13,7 @@ import { decisionNeeds2fa as kindNeeds2fa } from "@/lib/auth/danger";
 import { Drop, MenuItem } from "./menu";
 import { RISK_BAR, RISK_TEXT, RISK_WORD, eur, fmtWhen, leftLabel, resultLine } from "./format";
 import { t } from "@/i18n";
+import { ConfirmDialog } from "@/components/ui/confirm";
 
 export type CardProps = {
   a: ApprovalView;
@@ -36,6 +37,9 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
   const { busy, run } = useSubmit();
   const { guard, dialog: stepUpDialog } = useStepUp();
   const [rejecting, setRejecting] = useState(false);
+  // round 7: deleting data cannot be undone — a light button and a confirmation that says so, never one dark click
+  const destructive = a.kind.startsWith("data.");
+  const [sureOpen, setSureOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [when, setWhen] = useState<string>(String((a.payload as { when?: string }).when ?? "slot"));
   const NETS = [["instagram", "Instagram"], ["facebook", "Facebook"], ["threads", "Threads"]] as const;
@@ -81,6 +85,9 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
   return (
     <>
     {stepUpDialog}
+    <ConfirmDialog open={sureOpen} onClose={() => setSureOpen(false)} danger focusCancel busy={busy} title={`${a.primary}?`}
+      description={<>{a.summary || a.title} <b>{t("decisions.common.vernutNelzya")}</b></>} confirmLabel={a.primary} cancelLabel={t("common.common.otmena")}
+      onConfirm={() => { setSureOpen(false); approve(); }} />
     <article className={clsx("relative rounded-xl border border-line bg-white py-4 pl-5 pr-4", "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-xl", RISK_BAR[a.risk])} aria-label={a.title}>
       <header className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="chip bg-stone-2 text-ink-2">{a.kindLabel}</span>
@@ -184,7 +191,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
             )}
             {!rejecting && (
               <div className={clsx("mt-4 flex flex-wrap items-center gap-2", big && "flex-col items-stretch")}>
-                {a.canDecide && <button type="button" className={clsx("btn-primary", big ? "min-h-[56px] text-base" : "min-h-[44px]")} disabled={busy || a.stale} onClick={approve}>{anyBad ? t("decisions.approvalCard.vseRavno", { primary: a.primary }) : a.primary}</button>}
+                {a.canDecide && <button type="button" className={clsx(destructive ? "btn-ghost text-bad-text" : "btn-primary", big ? "min-h-[56px] text-base" : "min-h-[44px]")} disabled={busy || a.stale} onClick={destructive ? () => setSureOpen(true) : approve} data-testid={destructive ? "approve-destructive" : undefined}>{anyBad ? t("decisions.approvalCard.vseRavno", { primary: a.primary }) : a.primary}</button>}
                 {a.entity && <Link href={a.entity.href} className={clsx("btn-ghost", big ? "min-h-[56px] text-base" : "min-h-[44px]")}>{t("decisions.approvalCard.otkrytIPravit")}</Link>}
                 <button type="button" className={clsx("btn-quiet", big ? "min-h-[52px]" : "min-h-[44px]")} disabled={busy} onClick={() => setRejecting(true)}>{t("decisions.common.otklonit")}</button>
                 <Drop label={t("decisions.common.otlozhit")} big={big}>{(close) => (

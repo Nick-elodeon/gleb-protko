@@ -105,6 +105,9 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
       return { type: "yesno", yes: c.name ? tl("decisions.verbs.razreshitIiBezVashego", { name: c.name }) : tl("decisions.verbs.razreshitIiBezVashego2"), effect: tl("decisions.verbs.iiNachnetDelatEto"), undo: tl("decisions.verbs.vernutSprashivatMozhnoV") };
     case "month.close":
       return { type: "yesno", yes: c.name ? tl("decisions.verbs.zakryt", { name: c.name }) : tl("decisions.verbs.zakrytMesyac"), effect: tl("decisions.verbs.cifryMesyacaZafiksiruyutsya"), undo: tl("decisions.common.vernutNelzya"), irreversible: true };
+    // round 7: deleting old data is irreversible: never a dark main button, «Да» asks first (the card says «вернуть нельзя» before the press)
+    case "data.retention":
+      return { type: "yesno", yes: KIND_TEXT["data.retention"]!.yes, effect: KIND_TEXT["data.retention"]!.effect, undo: tl("decisions.common.vernutNelzya"), irreversible: true };
     case "data.delete":
       return { type: "yesno", yes: tl("decisions.verbs.udalitDannyeKlientaPo"), effect: tl("decisions.verbs.dannyeKlientaBudutUdaleny"), undo: tl("decisions.common.vernutNelzya"), irreversible: true };
     default:

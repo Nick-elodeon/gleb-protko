@@ -549,8 +549,15 @@
   "decisions.waiting.part.posts": "{n, plural, one{# ieraksts} other{# ieraksti}}",
   "decisions.waiting.part.decisions": "{n, plural, one{# lēmums} other{# lēmumi}}",
   "decisions.waiting.part.tasks": "{n, plural, one{# uzdevums} other{# uzdevumi}}",
-  "decisions.waiting.sub": "Ieraksti gaida apstiprinājumu, lēmumi — jūsu atbildi, uzdevumi — jūsu soli.",
+  "decisions.waiting.sub": "Ieraksti gaida apstiprinājumu, lēmumi — jūsu atbildi, uzdevumi — jūsu soli, piešķirtie — no kolēģiem.",
   "decisions.waiting.cards": "Apstiprināt vai atbildēt",
   "decisions.waiting.restLink": "vēl {n} — sarakstā «Gaida jūs»",
-  "decisions.rank.chip.post": "Ieraksts"
+  "decisions.rank.chip.post": "Ieraksts",
+  "decisions.groups.assignments": "Piešķirtie ({n})",
+  "decisions.groups.chip.posts": "Ieraksti",
+  "decisions.groups.chip.decisions": "Lēmumi",
+  "decisions.groups.chip.tasks": "Uzdevumi",
+  "decisions.groups.chip.assignments": "Piešķirtie",
+  "decisions.waiting.part.assignments": "{n, plural, one{# piešķirtais} other{# piešķirtie}}",
+  "decisions.waiting.groupRest": "vēl {n} — sarakstā «Gaida jūs»"
 }

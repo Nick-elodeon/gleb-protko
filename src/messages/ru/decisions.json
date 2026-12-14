@@ -549,8 +549,15 @@
   "decisions.waiting.part.posts": "{n, plural, one{# пост} few{# поста} many{# постов} other{# поста}}",
   "decisions.waiting.part.decisions": "{n, plural, one{# решение} few{# решения} many{# решений} other{# решения}}",
   "decisions.waiting.part.tasks": "{n, plural, one{# задача} few{# задачи} many{# задач} other{# задачи}}",
-  "decisions.waiting.sub": "Посты ждут одобрения, решения — вашего ответа, задачи — шага от вас.",
+  "decisions.waiting.sub": "Посты ждут одобрения, решения — вашего ответа, задачи — шага от вас, назначения — от коллег.",
   "decisions.waiting.cards": "Одобрить или ответить",
   "decisions.waiting.restLink": "ещё {n} — в списке «Ждут вас»",
-  "decisions.rank.chip.post": "Пост"
+  "decisions.rank.chip.post": "Пост",
+  "decisions.groups.assignments": "Назначения ({n})",
+  "decisions.groups.chip.posts": "Посты",
+  "decisions.groups.chip.decisions": "Решения",
+  "decisions.groups.chip.tasks": "Задачи",
+  "decisions.groups.chip.assignments": "Назначения",
+  "decisions.waiting.part.assignments": "{n, plural, one{# назначение} few{# назначения} many{# назначений} other{# назначения}}",
+  "decisions.waiting.groupRest": "ещё {n} — в списке «Ждут вас»"
 }

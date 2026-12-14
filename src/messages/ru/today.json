@@ -300,5 +300,6 @@
   "today.todayFeed.vEtomRazdeleNichego": "В этом разделе ничего не ждёт.",
   "today.todayFeed.zapomniliPraviloVklyucheno": "Запомнили: правило включено",
   "today.todayFeed.zhdetVas": "Ждут вас",
-  "today.todayFeed.zhdetVas2": "Ждут вас · "
+  "today.todayFeed.zhdetVas2": "Ждут вас · ",
+  "today.ownerToday.iiPredlozhilZaSutki": "ИИ предложил за сутки: {n}"
 }

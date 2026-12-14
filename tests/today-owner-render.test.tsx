@@ -109,11 +109,13 @@ describe("feed on the screen", () => {
     expect(h).toContain("Не нужно");
     expect(h).not.toMatch(/>Да</);
   });
-  it("chips of the feed; the empty sections are not offered", () => {
-    const h = html(props());
+  it("chips of the feed are the groups of «Ждут вас» with its numbers; the empty groups are not offered", () => {
+    const h = html(props({ waiting: { total: 7, groups: { posts: 3, decisions: 1, tasks: 2, assignments: 1 } } }));
     const chip = (l: string) => new RegExp(`aria-pressed="(?:true|false)"[^>]*>${l}<`).test(h);
     expect(chip("Все")).toBe(true);
-    expect(chip("Контент")).toBe(true);
+    expect(chip("Посты")).toBe(true);
+    expect(chip("Назначения")).toBe(true);
+    expect(chip("Контент")).toBe(false);
     expect(chip("Реклама")).toBe(false);
   });
   it("«не готово» line for blocked cards, without the ✗ text", () => {
@@ -204,12 +206,12 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
     expect(h).not.toContain("2 180 € (просрочено");
     expect(h).toContain("просрочено 1 020 €");
   });
-  it("«ИИ за сутки — ждёт вашего шага» equals «Ждёт вас» (ready cards); not ready ones are named apart", () => {
+  it("round 6: «ИИ за сутки» counts what the AI proposed, not a second «ждут» number beside «Ждут вас»", () => {
     const f = feedOf([card("1"), card("2"), card("3")], { blocked: [{ id: "b", title: "x", reason: "нет файлов", href: "/x" }] });
-    const h = html(props({ feed: f, aiDay: { made: 0, waiting: 8, cancelled: 0, expired: 0 } }));
+    const h = html(props({ feed: f, aiDay: { made: 2, waiting: 8, cancelled: 0, expired: 0, proposed: 10 } }));
     expect(h).toContain("Ждут вас · <span class=\"num\">3</span>");
-    expect(norm(h)).toMatch(/3 предложения ждут вашего решения \(ещё 1 готовятся\)/);
-    expect(h).not.toMatch(/8 предложений ждут вашего решения/);
+    expect(norm(h)).toContain("ИИ предложил за сутки: 10");
+    expect(h).not.toMatch(/ждут? вашего решения/);
   });
 });
 

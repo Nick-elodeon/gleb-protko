@@ -3,8 +3,8 @@ import { getSession } from "@/lib/auth";
 import { getScope } from "@/lib/scope";
 import { dm } from "@/lib/time";
 import { decisionsFeed, decisionsTabCounts, groupKey, type DecisionItem, type DecisionTab } from "@/lib/decisions/feed";
-import { groupCounts } from "@/lib/decisions/groups";
-import { waitingLine } from "@/lib/decisions/waiting-text";
+import { FEED_GROUP_ORDER, feedGroupOf, groupCounts, type FeedGroup } from "@/lib/decisions/groups";
+import { groupTitle, waitingLine } from "@/lib/decisions/waiting-text";
 import { PageHeader, Tabs } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OutboxCard } from "@/components/tasks/outbox";
@@ -82,13 +82,37 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   const policy = owner && tab === "mine" ? await getApprovalPolicy() : null;
   const team = policy ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.active, true)) : [];
 
-  const section = (title: string, n: number, body: React.ReactNode, hint?: string) => n > 0 && (
-    <section className="space-y-2">
-      <h2 className="flex items-baseline gap-2 px-1 text-sm font-semibold">{title} <span className="num font-normal text-muted">{n}</span></h2>
-      {hint && <p className="px-1 text-sm text-muted">{hint}</p>}
-      {body}
-    </section>
+  /**
+   * Round 6: the rows that are not approval cards go into the SAME groups as the cards (groups.ts) — one heading per group, the
+   * counts of the header sheet, the chips and the title are the same rows: «Задачи (7)» = the data card + failures + «Отправить
+   * вручную» + steps for you; «Решения» = decisions + «Проверить задачу»; «Назначения» = mentions and assignments.
+   */
+  const outboxNode = outbox.length > 0 && (
+    <div className="space-y-2">
+      <p className="px-1 text-sm text-muted">{tl("decisions.decisions.tekstyGotovySkopiruyteIli")}</p>
+      <ul className="space-y-3">
+        {outbox.map((i) => (
+          <OutboxCard key={i.id} it={{
+            id: i.entity!.id, title: i.title, draft: i.outbox?.draft ?? "", channel: i.outbox?.channel ?? null, contactId: i.outbox?.contactId ?? null,
+            name: i.outbox?.name ?? null, phone: i.outbox?.phone ?? null, email: i.outbox?.email ?? null,
+            dueLabel: i.dueAt ? tl("decisions.decisions.do", { dueAt: dm(i.dueAt, true) }) : null, overdue: !!i.dueAt && i.dueAt < now, highlight: i.entity!.id === hl,
+          }} />
+        ))}
+      </ul>
+    </div>
   );
+  const extrasAll: Partial<Record<FeedGroup, { n: number; node: React.ReactNode }>> = {
+    decisions: { n: reviews.length, node: reviews.length > 0 && <ul className="card divide-y divide-line">{reviews.map((i) => <ReviewRow key={i.id} it={row(i)} />)}</ul> },
+    tasks: { n: failures.length + outbox.length + aiSteps.length, node: (
+      <div className="space-y-3">
+        {failures.length > 0 && <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>}
+        {aiSteps.length > 0 && <ul className="card divide-y divide-line">{aiSteps.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>}
+        {outboxNode}
+      </div>
+    ) },
+    assignments: { n: mentions.length + info.length, node: mentions.length + info.length > 0 && <ul className="card divide-y divide-line">{[...mentions, ...info].map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul> },
+  };
+  const extras = Object.fromEntries(Object.entries(extrasAll).filter(([, v]) => v.n > 0)) as Partial<Record<FeedGroup, { n: number; node: React.ReactNode }>>;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -125,28 +149,20 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <div className="space-y-6">
-          {section(tl("decisions.decisions.sboiAvtomatikiTolkoVam"), failures.length, <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>)}
           {feed
             ? <>
                 {batches.length > 0 && <ApprovalsBoard items={[]} mode="pending" owner={owner} openBatches={batches} />}
-                {feed.cards.length > 0 && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll inList />}
+                {(feed.cards.length > 0 || Object.keys(extras).length > 0) && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll inList extras={extras} />}
               </>
-            : (approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
-          {section(tl("decisions.decisions.otpravitVruchnuyuKanalNe"), outbox.length, (
-            <ul className="space-y-3">
-              {outbox.map((i) => (
-                <OutboxCard key={i.id} it={{
-                  id: i.entity!.id, title: i.title, draft: i.outbox?.draft ?? "", channel: i.outbox?.channel ?? null, contactId: i.outbox?.contactId ?? null,
-                  name: i.outbox?.name ?? null, phone: i.outbox?.phone ?? null, email: i.outbox?.email ?? null,
-                  dueLabel: i.dueAt ? tl("decisions.decisions.do", { dueAt: dm(i.dueAt, true) }) : null, overdue: !!i.dueAt && i.dueAt < now, highlight: i.entity!.id === hl,
-                }} />
-              ))}
-            </ul>
-          ), tl("decisions.decisions.tekstyGotovySkopiruyteIli"))}
-          {section(tl("decisions.decisions.shagDlyaVas"), aiSteps.length, <ul className="card divide-y divide-line">{aiSteps.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
-          {section(tl("decisions.decisions.proveritZadachu"), reviews.length, <ul className="card divide-y divide-line">{reviews.map((i) => <ReviewRow key={i.id} it={row(i)} />)}</ul>)}
-          {section(tl("decisions.decisions.upominaniyaINaznacheniya"), mentions.length, <ul className="card divide-y divide-line">{mentions.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
-          {section(tl("decisions.decisions.dlyaSvedeniya"), info.length, <ul className="card divide-y divide-line">{info.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
+            : <>
+                {(approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
+                {FEED_GROUP_ORDER.filter((g) => extras[g]).map((g) => (
+                  <section key={g} className="space-y-2" data-group={g}>
+                    <h2 className="px-1 text-sm font-semibold">{groupTitle(g, extras[g]!.n + approvals.filter((a) => feedGroupOf({ kind: "approval", approvalKind: a.kind }) === g).length)}</h2>
+                    {extras[g]!.node}
+                  </section>
+                ))}
+              </>}
         </div>
       )}
       {policy && <div className="mt-8"><PolicyForm policy={policy} users={team} /></div>}

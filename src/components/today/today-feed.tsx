@@ -13,19 +13,18 @@ import type { FeedCard } from "@/lib/decisions/today-feed";
 import { opensFullCard, type Chip } from "@/lib/decisions/rank";
 import { t } from "@/i18n";
 import { rejectLabel } from "@/components/ui/decision-card";
-import { groupFeed, type FeedGroup } from "@/lib/decisions/groups";
-import { waitingBreakdown } from "@/lib/decisions/waiting-text";
+import { FEED_GROUP_ORDER, emptyGroups, feedGroupOf, groupChips, groupFeed, type FeedGroup } from "@/lib/decisions/groups";
+import { groupChipLabel, groupTitle, waitingBreakdown } from "@/lib/decisions/waiting-text";
 import Link from "next/link";
 
 export type FeedDTO = { cards: FeedCard[]; counts: Record<Chip | "all", number>; safe: { id: string; title: string }[] };
 
-/** Round 2: the group titles of «Ждёт вас» — «Посты ждут одобрения (N)», «Решения (N)», «Задачи (N)». */
-const groupTitle = (g: FeedGroup, n: number) => (g === "posts" ? t("decisions.groups.posts", { n }) : g === "tasks" ? t("decisions.groups.tasks", { n }) : t("decisions.groups.decisions", { n }));
-
 const SHOW_MS = 5000;
-const CHIPS: { value: Chip | "all"; label: string }[] = [{ value: "all", get label() { return t("common.common.vse"); } }, { value: "money", get label() { return t("common.common.dengi"); } }, { value: "clients", get label() { return t("common.common.klienty"); } }, { value: "content", get label() { return t("common.common.kontent"); } }, { value: "ads", get label() { return t("common.common.reklama"); } }];
 /** Эти решения принимаются в полной карточке (`/?open=`): там подтверждение и все детали. */
 const needsPanel = opensFullCard;
+
+const keyOf = (c: FeedCard) => ({ kind: "approval", approvalKind: c.model.kind });
+const keyOfGroup = (c: FeedCard): FeedGroup => feedGroupOf(keyOf(c));
 
 type ApprovalRes = { ok?: boolean; message?: string; approval?: { exec: { state: ExecState; text: string } | null } | null };
 
@@ -33,28 +32,52 @@ type ApprovalRes = { ok?: boolean; message?: string; approval?: { exec: { state:
  * Лента «Ждёт вас» (03-spec §4.2): чипы-фильтры, карточки решений, «Ещё N ждут», пакет «Одобрить безопасные».
  * На виду 5 карточек (телефон 3). Решённая карточка 5 секунд показывает состояние на месте, затем уходит.
  */
-export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChip, summary, inList = false }: {
-  feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode; initialChip?: Chip;
+export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChip, summary, inList = false, extras }: {
+  feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode; initialChip?: FeedGroup;
   /** Round 4: THE «Ждут вас» number (mineSummary: the header «✓ N», the menu badge, /decisions) with its parts; the cards are its approvals. */
   summary?: { total: number; groups: Record<FeedGroup, number> };
   /** On /decisions the page title already says «Ждут вас: N — …»: the cards get a plain heading without a second number. */
   inList?: boolean;
+  /**
+   * Round 6: on /decisions the rows that are not approval cards (a step for you, failures, «Отправить вручную», «Проверить задачу»,
+   * mentions and assignments) live in the SAME groups as the cards — one heading «Задачи (7)» for the data card and the 5 steps.
+   */
+  extras?: Partial<Record<FeedGroup, { n: number; node: React.ReactNode }>>;
 }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
-  const [chip, setChip] = useState<Chip | "all">(initialChip ?? "all");
+  const [chip, setChip] = useState<FeedGroup | "all">(initialChip ?? "all");
   const [more, setMore] = useState(expandAll);
   const [local, setLocal] = useState<Record<string, { state: ExecState; text: string }>>({});
   const [gone, setGone] = useState<Set<string>>(new Set());
   const [batchOpen, setBatchOpen] = useState(false);
 
-  const list = useMemo(() => feed.cards.filter((c) => !gone.has(c.approvalId) && (chip === "all" || c.chip === chip)), [feed.cards, gone, chip]);
+  const live = useMemo(() => feed.cards.filter((c) => !gone.has(c.approvalId)), [feed.cards, gone]);
+  const cardGroups = useMemo(() => { const g = emptyGroups(); for (const x of groupFeed(live, keyOf)) g[x.group] = x.items.length; return g; }, [live]);
+  /**
+   * Round 6: ONE grouping (groups.ts) — the chips, the headings and the parts count the same rows. On /decisions: the cards + the
+   * other rows of a group; on «Сегодня»: the «Ждут вас» summary (the cards are its approvals, the rest is a link per group).
+   */
+  const groupN = useMemo(() => {
+    const g = emptyGroups();
+    const decided = emptyGroups();
+    for (const c of feed.cards) if (gone.has(c.approvalId)) decided[keyOfGroup(c)] += 1;
+    for (const k of FEED_GROUP_ORDER) g[k] = inList || !summary ? cardGroups[k] + (extras?.[k]?.n ?? 0) : Math.max(cardGroups[k], (summary.groups[k] ?? 0) - decided[k]);
+    return g;
+  }, [cardGroups, extras, inList, summary, feed.cards, gone]);
+  const list = useMemo(() => live.filter((c) => chip === "all" || keyOfGroup(c) === chip), [live, chip]);
   // grouped (groups.ts): the cards keep their rank inside a group; «first 5 / 3 visible» counts across the groups in their order
   const grouped = useMemo(() => {
     let start = 0;
-    return groupFeed(list, (c) => ({ kind: "approval", approvalKind: c.model.kind })).map((g) => { const out = { ...g, start }; start += g.items.length; return out; });
-  }, [list]);
+    const byGroup = new Map(groupFeed(list, keyOf).map((g) => [g.group, g.items] as const));
+    return FEED_GROUP_ORDER.filter((g) => (chip === "all" || chip === g) && groupN[g] > 0).map((group) => {
+      const items = byGroup.get(group) ?? [];
+      const out = { group, items, start, rest: inList ? 0 : Math.max(0, groupN[group] - items.length) };
+      start += items.length; return out;
+    });
+  }, [list, chip, groupN, inList]);
+  const chips = groupChips(groupN).map((c) => ({ value: c.value, label: groupChipLabel(c.value), count: c.n }));
   const hiddenDesktop = more ? 0 : Math.max(0, list.length - 5);
   const hiddenPhone = more ? 0 : Math.max(0, list.length - 3);
   const waiting = feed.cards.length - gone.size;
@@ -138,7 +161,6 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
             {summary && summary.total > 0 && (
               <p className="text-small text-muted" data-testid="waiting-parts">
                 {waitingBreakdown(summary.groups)}
-                {summary.total > feed.cards.length && <> · <Link className="link" href="/decisions">{t("decisions.waiting.restLink", { n: summary.total - feed.cards.length })}</Link></>}
               </p>
             )}
           </div>
@@ -150,21 +172,23 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
           </span>
         )}
       </div>
-      <FilterChips label={t("today.todayFeed.chtoPokazat")} value={chip} onChange={(v) => setChip(v as Chip | "all")} options={CHIPS.map((c) => ({ ...c, count: c.value === "all" ? feed.counts.all : feed.counts[c.value] })).filter((o) => o.value === "all" || (o.count ?? 0) > 0 || chip === o.value)} />
+      {chips.length > 2 && <FilterChips label={t("today.todayFeed.chtoPokazat")} value={chip} onChange={(v) => setChip(v as FeedGroup | "all")} options={chips} />}
 
-      {list.length === 0 ? (empty ?? <p className="text-body text-muted">{t("today.todayFeed.vEtomRazdeleNichego")}</p>) : (
-        // round 2 (13.12): posts to approve, other decisions and technical tasks («Сухой прогон» of data retention) are separate groups
+      {grouped.length === 0 ? (empty ?? <p className="text-body text-muted">{t("today.todayFeed.vEtomRazdeleNichego")}</p>) : (
+        // round 2/6: posts to approve, decisions, tasks for a person and assignments are separate groups — the same ones everywhere (groups.ts)
         <div className="space-y-4">
-          {grouped.map(({ group, items, start }) => (
-            <section key={group} data-group={group} aria-label={groupTitle(group, items.length)} className={start >= 5 && !more ? "hidden" : start >= 3 && !more ? "max-sm:hidden" : undefined}>
-              {grouped.length > 1 || group !== "decisions" ? <h3 className="mb-2 text-small font-semibold text-muted">{groupTitle(group, items.length)}</h3> : null}
-              <ul className="space-y-3">
+          {grouped.map(({ group, items, start, rest }) => (
+            <section key={group} data-group={group} aria-label={groupTitle(group, groupN[group])} className={items.length > 0 && start >= 5 && !more ? "hidden" : items.length > 0 && start >= 3 && !more ? "max-sm:hidden" : undefined}>
+              <h3 className="mb-2 text-small font-semibold text-muted" data-testid={`group-${group}`}>{groupTitle(group, groupN[group])}</h3>
+              {items.length > 0 && <ul className="space-y-3">
                 {items.map((c, k) => { const i = start + k; return (
                   <li key={c.approvalId} className={i >= 5 && !more ? "hidden" : i >= 3 && !more ? "max-sm:hidden" : undefined}>
                     <FeedCardView model={local[c.approvalId] ? { ...c.model, exec: local[c.approvalId] } : c.model} onAction={(a, p) => act(c.model, a, p)} onRule={answerRule} busy={busy} />
                   </li>
                 ); })}
-              </ul>
+              </ul>}
+              {inList && extras?.[group]?.node && <div className={items.length > 0 ? "mt-3" : undefined}>{extras[group]!.node}</div>}
+              {rest > 0 && <p className="mt-2 text-small text-ink-2"><Link className="link min-h-11" href="/decisions">{t("decisions.waiting.groupRest", { n: rest })}</Link></p>}
             </section>
           ))}
         </div>

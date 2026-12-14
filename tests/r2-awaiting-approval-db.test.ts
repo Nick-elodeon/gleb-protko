@@ -117,7 +117,7 @@ describe("«Ждёт одобрения»: one number everywhere", () => {
     const { mineSummary, decisionsTabCounts } = await import("@/lib/decisions/feed");
     const { groupFeed } = await import("@/lib/decisions/groups");
     const all = await mineSummary(s, {});
-    expect(all.groups).toEqual({ posts: 3, decisions: 0, tasks: 2 });
+    expect(all.groups).toEqual({ posts: 3, decisions: 0, tasks: 2, assignments: 0 });
     expect(all.total).toBe(all.items.length);
     expect((await decisionsTabCounts(s, {})).mine).toBe(all.items.length);
     const grouped = groupFeed(all.items, (i) => ({ kind: i.kind, approvalKind: i.approval?.kind ?? null }));

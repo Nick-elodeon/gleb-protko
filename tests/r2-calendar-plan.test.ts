@@ -88,9 +88,9 @@ describe('«Ждут меня» groups', () => {
     expect(feedGroupOf({ kind: 'ai_step' })).toBe('tasks');
     expect(feedGroupOf({ kind: 'failure' })).toBe('tasks');
     expect(feedGroupOf({ kind: 'approval', approvalKind: 'quote.send' })).toBe('decisions');
-    expect(feedGroupOf({ kind: 'mention' })).toBe('decisions');
+    expect(feedGroupOf({ kind: 'mention' })).toBe('assignments');
     const items = [{ kind: 'ai_step' }, { kind: 'approval', approvalKind: 'post.publish' }, { kind: 'approval', approvalKind: 'quote.send' }, { kind: 'approval', approvalKind: 'post.publish' }];
-    expect(groupCounts(items)).toEqual({ posts: 2, decisions: 1, tasks: 1 });
+    expect(groupCounts(items)).toEqual({ posts: 2, decisions: 1, tasks: 1, assignments: 0 });
     expect(groupFeed(items, (i) => i).map((g) => [g.group, g.items.length])).toEqual([['posts', 2], ['decisions', 1], ['tasks', 1]]);
   });
 });

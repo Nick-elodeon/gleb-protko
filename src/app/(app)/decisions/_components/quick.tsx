@@ -8,22 +8,26 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui";
 import { t } from "@/i18n";
 import { FEED_GROUP_ORDER, type FeedGroup } from "@/lib/decisions/groups";
+import { groupTitle } from "@/lib/decisions/waiting-text";
 
 type Item = { id: string; kind: string; title: string; body?: string; href: string; at: string; group?: FeedGroup };
 type Groups = Record<FeedGroup, number>;
-const GROUP_TITLE: Record<FeedGroup, (n: number) => string> = { posts: (n) => t("decisions.groups.posts", { n }), decisions: (n) => t("decisions.groups.decisions", { n }), tasks: (n) => t("decisions.groups.tasks", { n }) };
+const GROUP_TITLE: Record<FeedGroup, (n: number) => string> = { posts: (n) => groupTitle("posts", n), decisions: (n) => groupTitle("decisions", n), tasks: (n) => groupTitle("tasks", n), assignments: (n) => groupTitle("assignments", n) };
 const KIND: Record<string, string> = { get outbox() { return t("decisions.common.otpravitVruchnuyu"); }, get review() { return t("decisions.quick.proverit"); }, get mention() { return t("decisions.quick.upominanie"); }, get assignment() { return t("decisions.quick.naznachenie"); }, get info() { return t("decisions.quick.kSvedeniyu"); } };
 const HINT_KEY = "gp.tgHintDismissed";
 /** Round 3: the tag says what the row is — «Пост» to approve, «Задача» for technical work, else the kind («Решение» only for a real decision). */
 const tagOf = (i: Pick<Item, "kind" | "group">): string => i.group === "posts" ? t("decisions.quick.tagPost") : i.group === "tasks" ? t("decisions.quick.tagTask") : KIND[i.kind] ?? t("decisions.quick.reshenie2");
+/** The row's group: the server sends it (groups.ts); an old payload without it is a decision. */
+const groupOf = (i: Item): FeedGroup => i.group ?? "decisions";
 
 /**
  * Шапка: «✓ N» — быстрый просмотр «Ждут меня» в Sheet (SPEC §1.2). Плюс одноразовая подсказка «Привяжите Telegram»
  * для непривязанных (D-56), если бот подключён.
  */
-export function DecisionsQuick() {
+export function DecisionsQuick({ initialN }: { initialN?: number } = {}) {
   const path = usePathname();
-  const [n, setN] = useState<number | null>(null);
+  // round 6: the number comes from the server layout (navCounts → mineSummary): no empty «…» in the first paint
+  const [n, setN] = useState<number | null>(initialN ?? null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [groups, setGroups] = useState<Groups | null>(null);
@@ -57,11 +61,11 @@ export function DecisionsQuick() {
         {items === null ? <EmptyState type="loading" bare rows={4} />
           : items.length === 0 ? <EmptyState type="done" bare title={t("decisions.common.vseResheno")} text={t("decisions.quick.novyhResheniyNet")} />
             : (
-              <div className="space-y-4">{FEED_GROUP_ORDER.filter((g) => items.some((i) => (i.group ?? "decisions") === g)).map((g) => (
-              <section key={g} aria-label={GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => (i.group ?? "decisions") === g).length)} data-group={g}>
-              <h3 className="px-1 pb-1 text-small font-semibold text-muted">{GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => (i.group ?? "decisions") === g).length)}</h3>
+              <div className="space-y-4">{FEED_GROUP_ORDER.filter((g) => items.some((i) => groupOf(i) === g)).map((g) => (
+              <section key={g} aria-label={GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => groupOf(i) === g).length)} data-group={g}>
+              <h3 className="px-1 pb-1 text-small font-semibold text-muted">{GROUP_TITLE[g](groups?.[g] ?? items.filter((i) => groupOf(i) === g).length)}</h3>
               <ul className="divide-y divide-line">
-                {items.filter((i) => (i.group ?? "decisions") === g).map((i) => (
+                {items.filter((i) => groupOf(i) === g).map((i) => (
                   <li key={i.id}>
                     <Link href={i.kind === "outbox" ? `/decisions?kind=outbox&task=${i.id.split(":")[1]}` : i.kind === "review" ? "/decisions" : i.href} onClick={() => setOpen(false)} className="flex min-h-[52px] items-start gap-3 px-1 py-2.5 hover:bg-stone">
                       <span className="mt-0.5 shrink-0 rounded-full bg-stone-2 px-2 py-0.5 text-micro font-semibold text-muted">{tagOf(i)}</span>

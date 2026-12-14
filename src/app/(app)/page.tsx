@@ -27,6 +27,10 @@ import type { Business } from "@/lib/db/schema";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { buildTodayFeed } from "@/lib/decisions/today-feed";
 import { mineSummary } from "@/lib/decisions/feed";
+import { FEED_GROUP_ORDER, type FeedGroup } from "@/lib/decisions/groups";
+
+/** `?f=posts|decisions|tasks|assignments` opens that group of «Ждут вас»; the old `?f=content` = posts. */
+const feedGroupParam = (f?: string): FeedGroup | undefined => (f === "content" ? "posts" : (FEED_GROUP_ORDER as readonly string[]).includes(f ?? "") ? (f as FeedGroup) : undefined);
 import { holdsAuthority } from "@/lib/approvals/policy";
 import { sweepApprovals } from "@/lib/approvals/service";
 import { ownerLine } from "@/lib/numbers";
@@ -136,12 +140,13 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
-        {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} waiting={waiting} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
-          agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
+          agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={feedGroupParam(sp.f)}
         />
+        {/* round 6: «Ждут вас» first — «Что создаём?» comes after what waits for the owner */}
+        {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         {home && <HomeBoard key={home.board.scope} {...home.board} />}
       </div>
     );

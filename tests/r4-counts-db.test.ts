@@ -41,7 +41,7 @@ describe("«Ждут вас»: one number everywhere", () => {
     expect(sum.total).toBe(sum.items.length);
     expect(nav.decisions).toBe(sum.total);
     expect(tab.mine).toBe(sum.total);
-    expect(sum.groups.posts + sum.groups.decisions + sum.groups.tasks).toBe(sum.total);
+    expect(sum.groups.posts + sum.groups.decisions + sum.groups.tasks + sum.groups.assignments).toBe(sum.total);
     // plain rows: no internal task number, no old technical title
     expect(sum.items.map((i) => i.title).join(" | ")).not.toMatch(/T-\d+|Собрать слайды/u);
     const { waitingLine } = await import("@/lib/decisions/waiting-text");

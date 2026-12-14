@@ -407,7 +407,7 @@ export type TopBarV2 = { allowed: NavItemId[]; user: string; ai: AiStatusModel |
 /** Нижняя панель просит открыть «Создать» (слот «+»). */
 export const OPEN_CREATE_EVENT = "gp:open-create";
 
-export function TopBar({ scope, v2, gate }: { scope: Scope; v2?: TopBarV2; /** flags/rights for gated «Создать» entries (video) */ gate?: CreateGate }) {
+export function TopBar({ scope, v2, gate, waitingN }: { scope: Scope; v2?: TopBarV2; /** flags/rights for gated «Создать» entries (video) */ gate?: CreateGate; /** Round 6: «Ждут вас» counted on the server — the number is there in the first paint */ waitingN?: number }) {
   const { pick } = useScopePicker();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -441,7 +441,7 @@ export function TopBar({ scope, v2, gate }: { scope: Scope; v2?: TopBarV2; /** f
         <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label={tl("nav.nav.nayti")}><Icon name="search" /></button>
         {v2?.ai && <AiStatus model={v2.ai} />}
         {v2?.showStop && <StopAllButton />}
-        <DecisionsQuick />
+        <DecisionsQuick initialN={waitingN} />
         <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={v2 ? v2.plusInBar : fab} v2={!!v2} gate={gate} />
         {v2 && <Link href="/settings/profile" className="hidden rounded-full focus-visible:ring-2 focus-visible:ring-ink md:block" aria-label={tl("nav.nav.profil", { user: v2.user })}><Avatar name={v2.user || "?"} size={32} /></Link>}
       </div>

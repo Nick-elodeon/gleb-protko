@@ -6,7 +6,8 @@ import { db, schema } from "@/lib/db";
 import { getRule } from "@/lib/engine";
 import { t } from "@/i18n";
 
-export type AiDay = { made: number; waiting: number; cancelled: number; expired: number };
+/** `proposed`: everything the AI proposed in 24 h, whatever became of it (round 6: «ИИ предложил за сутки: N»). */
+export type AiDay = { made: number; waiting: number; cancelled: number; expired: number; proposed?: number };
 export type Checked = { lastAt: Date | null; rules: { key: string; title: string; n: number }[] };
 
 const A = schema.approvals;
@@ -16,7 +17,7 @@ export async function aiDay(now = new Date()): Promise<AiDay> {
   const rows = await db().select({ status: A.status, n: sql<number>`count(*)::int` }).from(A)
     .where(and(isNull(A.requestedBy), sql`coalesce(${A.decidedAt}, ${A.createdAt}) >= ${since.toISOString()}::timestamptz`)).groupBy(A.status);
   const by = (st: string) => rows.find((r) => r.status === st)?.n ?? 0;
-  return { made: by("approved"), waiting: by("pending"), cancelled: by("cancelled"), expired: by("expired") };
+  return { made: by("approved"), waiting: by("pending"), cancelled: by("cancelled"), expired: by("expired"), proposed: rows.reduce((n, r) => n + r.n, 0) };
 }
 
 /** Что система проверила за сутки: журнал процессов. Пусто — значит, не проверяла: экран не должен утверждать обратное. */

@@ -64,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <a href="#main" className={SKIP}>К содержимому</a>
         <SidebarV2 scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} role={bar} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar scope={scope} gate={gate} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
+          <TopBar scope={scope} gate={gate} waitingN={c.decisions} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
           <StopStrip />
           <IntegrationBanner issues={issues} />
           <main id="main" tabIndex={-1} className={MAIN}><Suspense fallback={null}><SectionTabsV2 scope={scope} features={session.features} /></Suspense>{children}</main>

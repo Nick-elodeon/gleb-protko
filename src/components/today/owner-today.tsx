@@ -10,13 +10,16 @@ import type { AiDay, Checked } from "@/lib/today/ai-day";
 import type { SetupRow } from "@/lib/today/setup";
 import { setupDone } from "@/lib/today/setup";
 import { plural } from "@/lib/activity/format";
+import type { FeedGroup } from "@/lib/decisions/groups";
 
-/** «ИИ за сутки» словами: у каждого числа своё существительное. */
-function aiDayText(d: AiDay, waiting: number, blocked: number): string {
-  const parts = [
-    t("today.ownerToday.vypolnenoDeystvie", { made: d.made }),
-    t("today.ownerToday.predlozhenieZhdetVashegoResheniya", { waiting, blocked: blocked > 0 ? t("today.ownerToday.escheGotovyatsya", { blocked }) : "" }),
-  ];
+/**
+ * «ИИ за сутки» словами: у каждого числа своё существительное. Round 6: here no «N ждут вашего решения» — that number is
+ * «Ждут вас» (groups.ts) and a second, different «ждут» beside it confused the client; this line counts what the AI DID:
+ * «ИИ предложил за сутки: 5 · выполнено 3 действия · …».
+ */
+export function aiDayText(d: AiDay): string {
+  const proposed = d.proposed ?? d.made + d.waiting + d.cancelled + d.expired;
+  const parts = [t("today.ownerToday.iiPredlozhilZaSutki", { n: proposed }), t("today.ownerToday.vypolnenoDeystvie", { made: d.made })];
   if (d.cancelled > 0) parts.push(t("today.ownerToday.otmeneno", { cancelled: d.cancelled }));
   if (d.expired > 0) parts.push(t("today.ownerToday.predlozhenieIstekloBezOtveta", { expired: d.expired }));
   return parts.join(" · ");
@@ -43,11 +46,11 @@ export type OwnerTodayProps = {
   checked: Checked;
   ai: AiNow;
   /** `?f=content` и т.п.: какой фильтр ленты открыт сразу. */
-  initialChip?: "money" | "clients" | "content" | "ads";
+  initialChip?: FeedGroup;
   /** Время проверки для пустой ленты: «07:30». */
   now: Date;
   /** Round 4: «Ждут вас» — the one number of the header, the menu and /decisions, with its parts. */
-  waiting?: { total: number; groups: { posts: number; decisions: number; tasks: number } };
+  waiting?: { total: number; groups: Record<FeedGroup, number> };
 };
 
 /** Пустая лента (03-spec §4.5): честно, с причиной. «Правила ничего не нашли» запрещено. */
@@ -93,7 +96,7 @@ export function OwnerToday(p: OwnerTodayProps) {
       </section>
       <section aria-label={t("today.ownerToday.iiZaSutki")} className="hidden sm:block">
         <h2 className="h2">{t("today.ownerToday.iiZaSutki")}</h2>
-        <p className="text-body text-ink-2">{aiDayText(p.aiDay, feed.cards.length, feed.blocked.length)} <Link href="/autopilot" className="link">{t("common.common.zhurnal")}</Link></p>
+        <p className="text-body text-ink-2">{aiDayText(p.aiDay)} <Link href="/autopilot" className="link">{t("common.common.zhurnal")}</Link></p>
       </section>
     </>
   );

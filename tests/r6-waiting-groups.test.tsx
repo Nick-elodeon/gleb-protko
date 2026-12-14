@@ -69,3 +69,20 @@ describe("one grouping", () => {
     expect(h).toContain("ещё 2 — в списке «Ждут вас»");
   });
 });
+
+describe("«Сегодня» order and the header number in the first paint", () => {
+  it("the header «✓ N» has its number from the server (no «…»)", async () => {
+    const { DecisionsQuick } = await import("@/app/(app)/decisions/_components/quick");
+    const h = renderToStaticMarkup(<DecisionsQuick initialN={14} />);
+    expect(h).toMatch(/<span class="num[^"]*">14<\/span>/);
+    expect(h).not.toContain(">…<");
+    const layout = (await import("node:fs")).readFileSync("src/app/(app)/layout.tsx", "utf8");
+    expect(layout).toMatch(/waitingN=\{c\.decisions\}/);
+  });
+  it("«Ждут вас» comes before «Что создаём?»", async () => {
+    const src = (await import("node:fs")).readFileSync("src/app/(app)/page.tsx", "utf8");
+    const v2 = src.slice(src.indexOf("if (v2) {"), src.indexOf("const today = await ownerToday(biz, now, session);"));
+    expect(v2.indexOf("<OwnerToday")).toBeGreaterThan(0);
+    expect(v2.indexOf("<HomeComposer")).toBeGreaterThan(v2.indexOf("<OwnerToday"));
+  });
+});

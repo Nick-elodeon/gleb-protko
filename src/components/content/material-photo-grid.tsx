@@ -1,6 +1,6 @@
 "use client";
 /**
- * The ONE grid of material photos, split by day (newest first): used by the plan «Реализовать» screen (multi-pick, numbered) and by the
+ * The ONE grid of material photos, split by day (newest first; the day is the capture date, else the upload date — the same as «Фото и видео»): used by the plan «Реализовать» screen (multi-pick, numbered) and by the
  * carousel slide photo picker (single pick). Lazy thumbnails; the caller decides what «picked» means and what badge a photo gets.
  */
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -37,7 +37,7 @@ export function MaterialPhotoGrid({ photos, picked, onPick, badge, mark, gridCla
     return Date.now() - scrolledAt.current > 250;
   };
   return (
-    <DateSections items={photos} at={(p) => p.createdAt} keyOf={(p) => p.assetId} showMonths={showMonths} gridClass={gridClass}
+    <DateSections items={photos} at={(p) => p.at ?? p.createdAt} keyOf={(p) => p.assetId} showMonths={showMonths} gridClass={gridClass}
       render={(p) => {
         const on = picked(p), b = badge?.(p), m = mark?.(p);
         return (

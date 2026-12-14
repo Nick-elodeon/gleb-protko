@@ -26,7 +26,7 @@ import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
 import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
 import { ClipHint, ClipToggle, heardLanguage, heardNoSpeech, understoodText, useListening } from "../../../video/clip-roles";
 
-export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; description: string | null };
+export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; at?: string; capturedAt?: string | null; description: string | null };
 export type RealiseVideo = VideoMaterial;
 type Props = {
   idea: IdeaView; initialState: RealiseState; canWrite: boolean; aiReady: boolean;
@@ -301,7 +301,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 <h2 className="h2">{t("content.realise.photos")}</h2>
                 {photoPick.length > 0 && <button type="button" className="btn-quiet" onClick={() => setPhotoPick([])}>{t("content.realise.clearPhotos")}</button>}
               </div>
-              <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")}</p>
+              <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")} {t("content.realise.photosByDate")}</p>
               {/* the pick in its order, above the (long) grid by days: a preselected photo is seen at once, not somewhere down the list */}
               <PickedStrip photos={photos} picked={photoPick} onChange={setPhotoPick} />
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}

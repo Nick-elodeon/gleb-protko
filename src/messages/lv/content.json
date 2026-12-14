@@ -1899,7 +1899,7 @@
   "content.planBoard.rejectAsk": "Noraidīt plānu…",
   "content.planBoard.rejectConfirmTitle": "Noraidīt plānu {from} — {to}?",
   "content.planBoard.rejectConfirmText": "Noņemsim nedēļas idejas: {n, plural, zero{#} one{#} other{#}}. Atgriezt var ar pogu «Atgriezt plānu».",
-  "content.planBoard.rejectedBanner": "Plāns {from} — {to} noraidīts",
+  "content.planBoard.rejectedBanner": "Iepriekšējais plāns {from} — {to} noraidīts",
   "content.planBoard.rejectedIdeas": "{n, plural, zero{# idejas} one{# ideja} other{# idejas}} sadaļā «Noņemtās idejas»",
   "content.planBoard.restorePlan": "Atgriezt plānu",
   "content.planBoard.planRestored": "Plāns atgriezts un gaida apstiprinājumu",
@@ -1924,5 +1924,6 @@
   "content.wp4.threads.summary": "Ierakstu: {n}",
   "content.wp4.threads.summarySplit": "Ierakstu: {n} ({plan} no plāna + {own} savi)",
   "content.wp4.threads.summaryApproved": "apstiprināti {n}",
-  "content.wp4.threads.summaryProblems": "piezīmes: {n}"
+  "content.wp4.threads.summaryProblems": "piezīmes: {n}",
+  "content.planBoard.rejectedNewer": "Šai nedēļai jau ir jauns plāns."
 }

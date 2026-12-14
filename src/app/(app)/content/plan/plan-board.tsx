@@ -34,7 +34,7 @@ import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
 import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
 import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
-import { PlanBannerPlaceholder, PlanRejectedBanner, PlanWaitingCard, planRejectText } from "./plan-waiting";
+import { PlanBannerPlaceholder, PlanRejectedBanner, rejectedOnWeek, PlanWaitingCard, planRejectText } from "./plan-waiting";
 import type { RejectedPlan } from "@/lib/content/d/plan";
 
 /** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
@@ -320,8 +320,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           </ul>
         </PlanWaitingCard>
       )}
-      {!waiting && !building && rejected && (
-        <PlanRejectedBanner from={labelYmd(rejected.from)} to={labelYmd(rejected.to)} n={rejected.ideas} canRestore={canWrite} busy={busy === "restore"} onRestore={() => void restoreRun(rejected.runId)} />
+      {/* round 6: a light plate of its own, only on the rejected plan's week; with a newer plan of that week — no «Вернуть план» */}
+      {!waiting && !building && rejected && rejectedOnWeek(rejected, monday, addDaysYmd(monday, 6)) && (
+        <PlanRejectedBanner from={labelYmd(rejected.from)} to={labelYmd(rejected.to)} n={rejected.ideas} newer={!!rejected.newer} canRestore={canWrite} busy={busy === "restore"} onRestore={() => void restoreRun(rejected.runId)} />
       )}
       {(() => {
         if (!askReject || !run) return null;
@@ -424,12 +425,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {dropped.length > 0 && (
         <details className="card p-3">
           <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.ubrannyeIdei", { length: dropped.length })}</summary>
-          {rejected && canWrite && (
-            <p className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-stone-2/60 px-2 py-1.5 text-sm" data-testid="plan-dropped-rejected">
-              <span className="min-w-0 text-muted">{t("content.planBoard.rejectedBanner", { from: labelYmd(rejected.from), to: labelYmd(rejected.to) })}</span>
-              <button type="button" className="btn-quiet" disabled={busy === "restore"} onClick={() => void restoreRun(rejected.runId)}>{t("content.planBoard.restorePlan")}</button>
-            </p>
-          )}
           <ul className="mt-2 space-y-1">
             {dropped.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate text-muted">{d.title}</span>

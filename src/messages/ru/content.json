@@ -1899,7 +1899,7 @@
   "content.planBoard.rejectAsk": "Отклонить план…",
   "content.planBoard.rejectConfirmTitle": "Отклонить план на {from} — {to}?",
   "content.planBoard.rejectConfirmText": "Уберём {n, plural, one{# идею} few{# идеи} many{# идей} other{# идеи}} недели. Вернуть можно кнопкой «Вернуть план».",
-  "content.planBoard.rejectedBanner": "План на {from} — {to} отклонён",
+  "content.planBoard.rejectedBanner": "Прежний план на {from} — {to} отклонён",
   "content.planBoard.rejectedIdeas": "{n, plural, one{# идея} few{# идеи} many{# идей} other{# идеи}} в «Убранных идеях»",
   "content.planBoard.restorePlan": "Вернуть план",
   "content.planBoard.planRestored": "План вернулся и ждёт одобрения",
@@ -1924,5 +1924,6 @@
   "content.wp4.threads.summary": "Постов: {n}",
   "content.wp4.threads.summarySplit": "Постов: {n} ({plan} из плана + {own} {own, plural, one{свой} other{своих}})",
   "content.wp4.threads.summaryApproved": "одобрено {n}",
-  "content.wp4.threads.summaryProblems": "замечаний: {n}"
+  "content.wp4.threads.summaryProblems": "замечаний: {n}",
+  "content.planBoard.rejectedNewer": "На эту неделю уже есть новый план."
 }

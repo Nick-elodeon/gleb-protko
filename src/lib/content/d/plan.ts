@@ -380,11 +380,13 @@ export function runWeekOf(run: { params: unknown }): { from: string; to: string 
   return { from, to: addDaysYmd(from, Math.max(1, p.days ?? 7) - 1) };
 }
 
-export type RejectedPlan = { runId: string; businesses: Business[]; from: string; to: string; ideas: number };
+/** `newer`: a newer plan of that week exists — the old one is not offered back (the server refuses it too), the plate says why. */
+export type RejectedPlan = { runId: string; businesses: Business[]; from: string; to: string; ideas: number; newer?: boolean };
 
 /**
- * The latest plan the person rejected that can still be brought back (its week has not ended, no newer plan of that week, some of its
- * ideas are still among «Убранные»): the plan screen shows «План на … отклонён · Вернуть план».
+ * The latest plan the person rejected whose week has not ended and some of whose ideas are still among «Убранные»: the plan screen
+ * shows «Прежний план на … отклонён · Вернуть план» on that week. Round 6: when a newer plan of that week exists the plate stays but
+ * says «На эту неделю уже есть новый план» (`newer: true`) instead of offering «Вернуть план».
  */
 export async function latestRejectedRun(s: Session, now = new Date()): Promise<RejectedPlan | null> {
   const today = ymd(now);
@@ -393,10 +395,11 @@ export async function latestRejectedRun(s: Session, now = new Date()): Promise<R
   for (const r of rows) {
     if (r.error === SUPERSEDED || !(r.businesses as Business[]).every((b) => s.businesses.includes(b))) continue;
     const week = runWeekOf(r);
-    if (week.to < today || (await newerPlanOf(r))) continue;
+    if (week.to < today) continue;
+    const newer = !!(await newerPlanOf(r));
     const ap = await latestPlanApproval(r.id);
     const ids = await restorableIdeaIds(r, ap?.status === "rejected" ? ap.decidedAt : null);
-    if (ids.length) return { runId: r.id, businesses: r.businesses as Business[], ...week, ideas: ids.length };
+    if (ids.length) return { runId: r.id, businesses: r.businesses as Business[], ...week, ideas: ids.length, ...(newer ? { newer: true } : {}) };
   }
   return null;
 }

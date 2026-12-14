@@ -157,7 +157,8 @@ describe("«Вернуть план» after a rejected plan (DB)", () => {
     // a new plan of the same week was built after the rejection: the old one does not come back over it
     await D().insert(S().planRuns).values({ businesses: ["homestory"], status: "done", params: { from: today(), days: 7 } } as never);
     await expect(plan.restoreRejectedPlan(s, runId)).rejects.toMatchObject({ httpStatus: 409 });
-    expect(await plan.latestRejectedRun(s)).toBeNull();
+    // round 6: the plate stays on that week but offers no «Вернуть план» — «На эту неделю уже есть новый план»
+    expect(await plan.latestRejectedRun(s)).toMatchObject({ runId, newer: true });
     // nothing changed
     expect((await D().select().from(S().planRuns).where(eq(S().planRuns.id, runId)))[0]!.status).toBe("rejected");
   });

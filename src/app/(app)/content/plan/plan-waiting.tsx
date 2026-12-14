@@ -45,12 +45,25 @@ export function PlanWaitingCard({ title, children, note, canApprove, approvePrim
   );
 }
 
-/** «План на 14 дек — 20 дек отклонён · Вернуть план»: the persistent way back after the toast is gone. */
-export function PlanRejectedBanner({ from, to, n, canRestore, busy, onRestore }: { from: string; to: string; n: number; canRestore: boolean; busy: boolean; onRestore: () => void }) {
+/**
+ * «Прежний план на 14 дек — 20 дек отклонён · Вернуть план»: the persistent way back after the toast is gone. Round 6: a light plate of
+ * its own (not inside the collapsed «Убранные идеи»), shown only on its own week (`rejectedOnWeek`); with a newer plan of that week it
+ * says «На эту неделю уже есть новый план» and offers no «Вернуть план» (the server refuses it).
+ */
+export function PlanRejectedBanner({ from, to, n, canRestore, busy, onRestore, newer = false }: { from: string; to: string; n: number; canRestore: boolean; busy: boolean; onRestore: () => void; newer?: boolean }) {
   return (
-    <div className="card flex flex-wrap items-center gap-3 p-3 text-sm" role="status" data-testid="plan-rejected">
-      <span className="min-w-0 flex-1">{t("content.planBoard.rejectedBanner", { from, to })}<span className="block text-micro text-muted">{t("content.planBoard.rejectedIdeas", { n })}</span></span>
-      {canRestore && <button type="button" className="btn-ghost px-3" disabled={busy} onClick={onRestore} data-testid="plan-restore">{busy ? "…" : t("content.planBoard.restorePlan")}</button>}
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-stone-2/60 px-3 py-2 text-sm" role="status" data-testid="plan-rejected">
+      <span className="min-w-0 flex-1">
+        <span className="text-ink-2">{t("content.planBoard.rejectedBanner", { from: nbsp(from), to: nbsp(to) })}</span>
+        <span className="block text-micro text-muted">{newer ? t("content.planBoard.rejectedNewer") : t("content.planBoard.rejectedIdeas", { n })}</span>
+      </span>
+      {canRestore && !newer && <button type="button" className="btn-ghost px-3" disabled={busy} onClick={onRestore} data-testid="plan-restore">{busy ? "…" : t("content.planBoard.restorePlan")}</button>}
     </div>
   );
 }
+
+/** Round 6: a date never breaks inside («пн 14 дек» stays on one line). */
+export const nbsp = (s: string): string => s.replace(/ /g, "\u00a0");
+
+/** Round 6: the rejected plan's plate is shown on the week it was for (the screen shows one week at a time). */
+export const rejectedOnWeek = (r: { from: string; to: string } | null | undefined, monday: string, sunday: string): boolean => !!r && r.from <= sunday && r.to >= monday;

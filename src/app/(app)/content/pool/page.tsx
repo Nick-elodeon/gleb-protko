@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 type SP = { sort?: string; month?: string; biz?: string; tab?: string; kind?: string; people?: string; rights?: string; q?: string; business?: string; unused?: string; collection?: string };
 // round 6: the tab is «Всё · 66»; the kind chips say «Все типы · Фото · Видео» — no second «Всё» next to it
-const TABS = [["inbox", "content.pool.tab.all"], ["archive", "content.pool.tab.archive"], ["bot", "content.pool.tab.bot"]] as const;
+const TABS = [["inbox", () => t("content.pool.tab.all")], ["archive", () => t("content.pool.tab.archive")], ["bot", () => t("content.pool.tab.bot")]] as const;
 
 export default async function PoolPage({ searchParams }: { searchParams: Promise<SP> }) {
   await initLocale();
@@ -64,7 +64,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
-            {t(label)}{k === "inbox" ? ` · ${allCount}` : ""}
+            {label()}{k === "inbox" ? ` · ${allCount}` : ""}
           </Link>
         ))}
       </nav>
@@ -83,8 +83,8 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
             <button type="submit" className="btn-ghost shrink-0">{t("content.pool.searchGo")}</button>
           </form>
           <div className="flex gap-1.5" role="group" aria-label={t("content.pool.kindGroup")}>
-            {([[null, "content.pool.kind.any"], ["photo", "content.pool.kind.photo"], ["video", "content.pool.kind.video"]] as const).map(([k, label]) => (
-              <Link key={label} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{t(label)}</Link>
+            {([[null, t("content.pool.kind.any")], ["photo", t("content.pool.kind.photo")], ["video", t("content.pool.kind.video")]] as const).map(([k, label]) => (
+              <Link key={k ?? "all"} href={withParam("kind", k)} className={chip((f.kind ?? null) === k)} aria-current={(f.kind ?? null) === k ? "true" : undefined} data-testid={`pool-kind-${k ?? "all"}`}>{label}</Link>
             ))}
           </div>
         </div>

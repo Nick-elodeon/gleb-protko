@@ -112,7 +112,7 @@ describe("composer regions and controls (SA workspace-readiness + ai-composer)",
     expect((html.match(/<option value="(4:5|1:1|9:16)"/gu) ?? []).length).toBe(3);
     expect(html).not.toMatch(/<option value="(1:1|9:16)" disabled/u);
     expect(html).toContain("Ctrl/⌘ + Enter — продолжить");
-    expect(html).toContain("Открыть студию");
+    expect(html).toContain("Дальше"); // round 4: «Открыть студию» was a word of the team, not of the client
     expect(html).toContain("3 причины выбрать Polar");
     expect(html).toContain("Идеи из трендов");
     expect(html).toContain("Добавьте к запросу (по желанию)");

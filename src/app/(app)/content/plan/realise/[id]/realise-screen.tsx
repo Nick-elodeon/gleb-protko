@@ -87,7 +87,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   // ---- restore what was on this screen (reload / «назад»): the pick, the text, the format, the language
   useEffect(() => {
     try {
-      const d = readRealiseDraft(sessionStorage.getItem(realiseDraftKey(idea.id)));
+      // round 4: the pick lives in localStorage (it survives a closed tab, a crash, the next day); an older session copy is still read
+      const d = readRealiseDraft(localStorage.getItem(realiseDraftKey(idea.id)) ?? sessionStorage.getItem(realiseDraftKey(idea.id)));
       if (d) {
         setFormat(d.format); setLanguageRaw(d.language); setRequestRaw(d.edited ? d.request : requests[d.language]); setEdited(d.edited);
         setPicked(d.videos.filter((id) => usable.has(id))); setMineRoles(d.roles ?? {}); setPhotoPick(d.photos.filter((id) => photos.some((p) => p.assetId === id)));
@@ -104,7 +105,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   useEffect(() => {
     if (!restored) return;
     const d: RealiseDraft = { format, request, language, photos: photoPick, videos: picked, main: null, edited, speech, ...(speechMine ? { speechMine: true } : {}), roles: mineRoles };
-    try { sessionStorage.setItem(realiseDraftKey(idea.id), JSON.stringify(d)); } catch { /* storage off */ }
+    try { localStorage.setItem(realiseDraftKey(idea.id), JSON.stringify(d)); } catch { /* storage off */ }
   }, [restored, idea.id, format, request, language, photoPick, picked, mineRoles, edited, speech, speechMine]);
 
   const setLanguage = (l: RealiseLang) => { setLanguageRaw(l); if (!edited) setRequestRaw(requests[l]); };
@@ -142,7 +143,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
       setState(r.state);
       if (r.state.status === "ready" && startedHere.current && r.state.openHref) {
         startedHere.current = false;
-        try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ }
+        try { localStorage.removeItem(realiseDraftKey(idea.id)); sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ }
         router.push(r.state.openHref);
       }
     } catch { /* a short restart: the next tick asks again */ }
@@ -173,7 +174,7 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
         try { window.history.replaceState(window.history.state, "", `/content/plan/realise/${r.idea.id}?format=${format}`); } catch { /* only the address */ }
       }
       setState(r.state);
-      if (r.state.status === "ready" && r.state.openHref) { startedHere.current = false; try { sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ } router.push(r.state.openHref); }
+      if (r.state.status === "ready" && r.state.openHref) { startedHere.current = false; try { localStorage.removeItem(realiseDraftKey(idea.id)); sessionStorage.removeItem(realiseDraftKey(idea.id)); } catch { /* storage off */ } router.push(r.state.openHref); }
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
@@ -305,10 +306,9 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
               <PickedStrip photos={photos} picked={photoPick} onChange={setPhotoPick} />
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
               {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
-                <div className="max-h-[60vh] overflow-y-auto pr-1">
-                  <MaterialPhotoGrid photos={photos} picked={(p) => photoPick.includes(p.assetId)} onPick={(p) => togglePhoto(p.assetId)}
-                    badge={(p) => { const i = photoPick.indexOf(p.assetId); return i >= 0 ? i + 1 : null; }} />
-                </div>
+                // round 4: no scroll box inside the page (a wheel over it picked photos by accident): the grid grows with the page
+                <MaterialPhotoGrid photos={photos} picked={(p) => photoPick.includes(p.assetId)} onPick={(p) => togglePhoto(p.assetId)}
+                  badge={(p) => { const i = photoPick.indexOf(p.assetId); return i >= 0 ? i + 1 : null; }} />
               )}
             </section>
           )}

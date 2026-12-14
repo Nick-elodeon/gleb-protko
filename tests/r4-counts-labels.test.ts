@@ -29,8 +29,9 @@ describe("one count of ideas", () => {
     expect(calendar).toBe(13);
     expect(list).toBe(calendar);
     expect(banner).toEqual({ total: 13, feed: 8, threads: 5 });
-    expect(t("content.planBoard.runIdeasSplit", { bizname: "HomeStory", n: banner.total, feed: banner.feed, threads: banner.threads, modeword: "ИИ" }))
-      .toBe("HomeStory: 13 идей — 8 для Instagram/Facebook и 5 для Threads · ИИ");
+    // round 8: the counts of the proposals block header
+    expect(t("content.proposals.countSplit", { n: banner.total, feed: banner.feed, threads: banner.threads }))
+      .toBe("13 предложений — 8 для Instagram/Facebook и 5 для Threads");
   });
   it("«Лента Threads»: the header and «Постов: N» speak of the same posts", () => {
     expect(t("content.wp4.threads.weekLine", { slots: 11, n: 7 })).toBe("По ритму недели — 11 постов, сейчас готово 7. Ничего не уходит в Threads без вашего решения.");

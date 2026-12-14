@@ -117,7 +117,7 @@ describe("one idea «⋯» for the plan window and the calendar", () => {
     expect(ideaMenuLabel("drop", { analysed: false })).toBe("Убрать из плана");
     expect(ideaMenuLabel("analyse", { analysed: true })).toBe("Разобрать заново");
     const { readFileSync } = await import("node:fs");
-    const board = readFileSync("src/app/(app)/content/plan/plan-board.tsx", "utf8");
+    const board = readFileSync("src/app/(app)/content/plan/idea-dialog.tsx", "utf8");
     const menu = readFileSync("src/components/content/cal/entry-menu.tsx", "utf8");
     expect(board).toMatch(/ideaMenuKeys\(/); expect(menu).toMatch(/ideaMenuKeys\(/);
     expect(board).toMatch(/bottom-\[calc\(100%\+6px\)\]/);

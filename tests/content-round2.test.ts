@@ -7,7 +7,8 @@ import { describe, it, expect } from "vitest";
 import { isCaptionDirty, primaryKind } from "@/app/(app)/content/posts/[id]/caption-dirty";
 import { initialPlan, nearestStart, withRule, planCheck, confirmLabel, momentLabel, channelsNote, planSpec, UNTIL_DEFAULT_DAYS } from "@/components/content/series/when-picker";
 import { addDaysYmd, isoWeekday, wallToInstant } from "@/lib/content/series/rule";
-import { planPrimary, calendarPrimary, entryPrimary } from "@/lib/content/ui/primary";
+import { calendarPrimary, entryPrimary } from "@/lib/content/ui/primary";
+import { proposalsPrimary } from "@/lib/content/plan-proposals-view";
 import { plainIdeaRequest } from "@/lib/content/d/realise-pure";
 import { namedPostTitle } from "@/lib/content/post-title";
 import { canPostNow } from "@/components/content/cal/entry-menu";
@@ -83,17 +84,14 @@ describe("2. «Когда выпустить?» defaults", () => {
 });
 
 describe("3. one dark main button per screen state", () => {
-  const s = { runKnown: true, waiting: false, building: false, weekHasIdeas: false, canApprove: true };
-  it("plan: a waiting plan → only «Одобрить план»; an empty week → only «Предложить идеи на неделю»", () => {
-    expect(planPrimary({ ...s, waiting: true })).toBe("approve");
-    expect(planPrimary({ ...s, waiting: true, canApprove: false })).toBeNull();
-    expect(planPrimary(s)).toBe("propose");
-    expect(planPrimary({ ...s, weekHasIdeas: true })).toBeNull();
-    expect(planPrimary({ ...s, building: true })).toBeNull();
-    expect(planPrimary({ ...s, runKnown: false })).toBeNull(); // no dark flash before the open run is known
-    // round 4: a plan of ANOTHER week waiting leaves the empty week its own «Предложить идеи на неделю»
-    expect(planPrimary({ ...s, waiting: true, waitingElsewhere: true })).toBe("propose");
-    expect(planPrimary({ ...s, waiting: true, waitingElsewhere: true, weekHasIdeas: true })).toBeNull();
+  // round 8: the plan's main button is the proposals block's — «Взять все» with proposals on screen, «Предложить идеи на неделю» without
+  const s = { shown: 0, canDecide: true, canWrite: true, building: false, past: false };
+  it("plan: proposals on screen → only «Взять все»; none → only «Предложить идеи на неделю»", () => {
+    expect(proposalsPrimary({ ...s, shown: 3 })).toBe("takeAll");
+    expect(proposalsPrimary({ ...s, shown: 3, canDecide: false })).toBeNull();
+    expect(proposalsPrimary(s)).toBe("propose");
+    expect(proposalsPrimary({ ...s, building: true })).toBeNull();
+    expect(proposalsPrimary({ ...s, canWrite: false })).toBeNull();
   });
   it("calendar: the empty week's main button is «Предложить идеи на неделю»", () => {
     expect(calendarPrimary({ empty: true, canWrite: true, filtered: false })).toBe("propose");

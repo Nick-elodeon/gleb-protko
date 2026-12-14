@@ -250,7 +250,7 @@ export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrit
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn-ghost px-3" disabled={!ideas.length} onClick={() => void copy()}>{t("content.planList.copy")}</button>
                 <button type="button" className="btn-ghost px-3" disabled={!ideas.length} onClick={download}>{t("content.planList.download")}</button>
-                <Link href="/content/plan?view=ideas" className="btn-primary px-3">{t("content.planStudio.openPlan")}</Link>
+                <Link href={`/content/plan?run=${run.run.id}`} className="btn-primary px-3">{t("content.planStudio.openPlan")}</Link>
               </div>
             </div>
           )}

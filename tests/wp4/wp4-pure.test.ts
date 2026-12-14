@@ -1,7 +1,7 @@
 /** WP-4 (audit 09.12): calendar buttons, one view row, language defaults, Threads run mark, Library «Видео», human errors, «+ Создать». */
 import { describe, expect, it } from "vitest";
 import { entryHref, mainHref, makeAsHref } from "@/lib/content/cal/links";
-import { planViewHref, planViewOf, rememberedPlanView, weekOffsetOf } from "@/lib/content/wp4/plan-view";
+import { legacyPlanHref } from "@/lib/content/wp4/plan-view";
 import { brandFirstLang, defaultLangFor, ideaLang } from "@/lib/content/wp4/plan-lang";
 import { answerLost, genPhase, runSaved, weekSig } from "@/lib/content/wp4/threads-state";
 import { reelGroupOf, reelGroups, settledText } from "@/app/(app)/content/library/library-types";
@@ -29,25 +29,18 @@ describe("P1-7: the calendar's main button does what it says", () => {
   });
 });
 
-describe("P1-14: one row of views, the last one remembered", () => {
-  it("addresses", () => {
-    expect(planViewOf({ view: "calendar" })).toBe("calendar");
-    expect(planViewOf({ pl: "list" })).toBe("list");
-    expect(planViewOf({ view: "ideas" })).toBe("ideas");
-    expect(planViewOf({ idea: "x" })).toBe("ideas");
-    expect(planViewOf({})).toBeNull();
-    for (const v of ["ideas", "calendar", "list"] as const) expect(planViewOf(Object.fromEntries(new URLSearchParams(planViewHref(v).split("?")[1])))).toBe(v);
-  });
-  it("cookie → view, junk → calendar (as «Контент» always opened)", () => {
-    expect(rememberedPlanView("list")).toBe("list");
-    expect(rememberedPlanView("evil")).toBe("calendar");
-    expect(rememberedPlanView(undefined)).toBe("calendar");
-  });
-  it("the board week in the address", () => {
-    expect(weekOffsetOf("2026-12-14", "2026-12-07")).toBe(1);
-    expect(weekOffsetOf("2026-11-30", "2026-12-07")).toBe(-1);
-    expect(weekOffsetOf("bad", "2026-12-07")).toBe(0);
-    expect(weekOffsetOf(null, "2026-12-07")).toBe(0);
+describe("P1-14 → round 8: ONE plan view; the old addresses land on the calendar", () => {
+  it("the removed views redirect to the calendar; the calendar's own address does not", () => {
+    expect(legacyPlanHref({ view: "ideas" })).toBe("/content/plan");
+    expect(legacyPlanHref({ pl: "list", pq: "sauna", pst: "ready" })).toBe("/content/plan");
+    expect(legacyPlanHref({ view: "ideas", wk: "2026-12-21", g: "net" })).toBe("/content/plan?date=2026-12-21");
+    expect(legacyPlanHref({ view: "ideas", idea: "abc" })).toBe("/content/plan?idea=abc");
+    expect(legacyPlanHref({ run: "r1" }, { runFrom: "2026-12-14" })).toBe("/content/plan?date=2026-12-14#plan-proposals");
+    expect(legacyPlanHref({ idea: "abc" }, { ideaDate: "2026-12-16" })).toBe("/content/plan?idea=abc&date=2026-12-16");
+    expect(legacyPlanHref({ idea: "abc", date: "2026-12-16" }, { ideaDate: "2026-12-16" })).toBeNull();
+    expect(legacyPlanHref({ view: "calendar", cview: "month" })).toBeNull();
+    expect(legacyPlanHref({})).toBeNull();
+    expect(legacyPlanHref({ wk: "<script>" })).toBe("/content/plan");
   });
   it("the calendar zoom has no second «Список»", () => {
     expect(VIEWS.map((v) => v.id)).toEqual(["day", "week", "month"]);
@@ -138,10 +131,11 @@ describe("P1-17 / P2-9: «+ Создать» has the video, the section tab is �
     expect(createAllowed(v, "all")).toBe(false);
     expect(createAllowed(CREATE_ACTIONS_V2[0], "all")).toBe(true); // ungated entries unchanged
   });
-  it("«Назад» from the plan's idea views says «План»", () => {
+  it("«Назад» from the plan (one view, round 8) says «План»; the bare calendar page says «Календарь»", () => {
     expect(returnLabel("/content/plan?view=ideas")).toBe("План");
-    expect(returnLabel("/content/plan?pl=list&pq=x")).toBe("План");
-    expect(returnLabel("/content/plan?view=calendar")).toBe("Календарь");
+    expect(returnLabel("/content/plan?cview=week&date=2026-12-14")).toBe("План");
+    expect(returnLabel("/content/plan?view=calendar")).toBe("План");
+    expect(returnLabel("/content/calendar")).toBe("Календарь");
   });
   it("the tab says «Монтаж», not a second «Видео»", () => {
     expect(CONTENT_TABS.find((t) => t.href === "/content/video")!.label).toBe("Монтаж");

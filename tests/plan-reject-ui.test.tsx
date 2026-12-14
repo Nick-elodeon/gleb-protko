@@ -1,6 +1,6 @@
 /**
- * Incident 14.12 (UI): the plan banner is in the first paint (server data, or a placeholder of fixed height), «Отклонить» only opens a
- * confirmation (focus on «Отмена»), it sits away from «Одобрить план», and the rejected plan offers «Вернуть план».
+ * Incident 14.12 (UI): «Отклонить» only opens a confirmation (focus on «Отмена»), it sits away from the main button, and the rejected
+ * plan offers «Вернуть план». Round 8: the waiting plan is the block «Предложения ИИ» under the calendar (server data in the first paint).
  */
 import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
@@ -9,9 +9,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {}, replace: () => {} }), usePathname: () => "/content/plan", useSearchParams: () => new URLSearchParams("pl=list") }));
 
 import { withLocale } from "@/i18n/server";
-import { PlanWaitingCard, PlanRejectedBanner, planRejectText } from "@/app/(app)/content/plan/plan-waiting";
-import { PlanBoard, type Run } from "@/app/(app)/content/plan/plan-board";
+import { PlanRejectedBanner, planRejectText } from "@/app/(app)/content/plan/plan-waiting";
+import { ProposalsBlock, type ProposalsData } from "@/app/(app)/content/plan/proposals-block";
 import { ConfirmDialog } from "@/components/ui/confirm";
+import type { IdeaView } from "@/lib/content/d/ideas";
 
 type El = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 /** Every element of a tree (host and component elements; component bodies are not run). */
@@ -25,30 +26,26 @@ function walk(node: ReactNode, out: El[] = [], parents: El[] = [], par = new Map
 }
 const byTestId = (els: El[], id: string) => els.find((e) => e.props["data-testid"] === id);
 
-const run = (status = "done", approval: string | null = "pending"): Run => ({
-  run: { id: "11111111-1111-4111-8111-111111111111", status, businesses: ["homestory"], params: { from: "2026-12-14", days: 7, weeks: 1, trial: false, remainingWeeks: 0 }, result: { perBusiness: { homestory: { mode: "ai", ideaIds: [] } } }, error: null },
-  ideas: [], approvalId: "22222222-2222-4222-8222-222222222222", approvalStatus: approval,
+const RUN = "11111111-1111-4111-8111-111111111111";
+const idea = (n: number, date = "2026-12-15"): IdeaView => ({ id: `0000000${n}-1111-4111-8111-111111111111`, title: `Идея ${n}`, format: "carousel", pillar: "education", rubric: null, status: "new", business: "homestory", date, time: "10:00", hook: "Первая фраза", cta: "", postId: null, planRunId: RUN, source: "plan", labItemId: null, reason: null } as IdeaView);
+const data = (p: Partial<ProposalsData> = {}): ProposalsData => ({ runs: [{ runId: RUN, businesses: ["homestory"], from: "2026-12-14", days: 7, trial: false, remainingWeeks: 0, approvalId: "22222222-2222-4222-8222-222222222222", approvalStatus: "pending", perBusiness: [{ business: "homestory", mode: "ai" }] }], ideas: [idea(1), idea(2)], open: null, rejected: null, ...p });
+const calls: string[] = [];
+const props = (d: ProposalsData) => ({
+  data: d, period: { from: "2026-12-14", to: "2026-12-20", brand: "all" }, brands: ["homestory"], today: "2026-12-14", canWrite: true, canDecide: true, busy: null,
+  onOpen: () => calls.push("open"), onTake: () => calls.push("take"), onDrop: () => calls.push("drop"), onTakeAll: () => calls.push("all"), onAskReject: () => calls.push("ask"), onRestore: () => calls.push("restore"), onShowWeek: () => calls.push("show"),
 });
-const board = (p: Partial<Parameters<typeof PlanBoard>[0]>) => withLocale("ru", () => renderToStaticMarkup(
-  <PlanBoard initialIdeas={[]} businesses={["homestory"]} scope="homestory" today="2026-12-14" aiReady canWrite canApprove {...p} />,
-));
+const block = (d: ProposalsData) => withLocale("ru", () => renderToStaticMarkup(<ProposalsBlock {...props(d)} />));
 
-describe("plan banner in the first paint", () => {
-  it("a waiting plan read with the page is in the server HTML (no late banner)", () => {
-    const html = board({ initialRun: run(), initialReadiness: {} });
-    expect(html).toContain('data-testid="plan-waiting"');
-    expect(html).toContain("План ждёт одобрения");
+describe("the waiting plan is in the first paint (the block under the calendar)", () => {
+  it("proposals read with the page are in the server HTML", () => {
+    const html = block(data());
+    expect(html).toContain('data-testid="plan-proposals"');
+    expect(html).toContain("Предложения ИИ на неделю");
+    expect(html).toContain("2 предложения");
     expect(html).toContain('data-testid="plan-reject"');
-    expect(html).not.toContain("plan-banner-placeholder");
   });
-  it("an unknown run keeps the banner's place (fixed-height placeholder); no run — nothing", () => {
-    expect(board({ initialRun: undefined })).toContain('data-testid="plan-banner-placeholder"');
-    const none = board({ initialRun: null });
-    expect(none).not.toContain("plan-banner-placeholder");
-    expect(none).not.toContain('data-testid="plan-waiting"');
-  });
-  it("a rejected plan shows «План на … отклонён · Вернуть план» with the page", () => {
-    const html = board({ initialRun: null, initialRejected: { runId: "r1", businesses: ["homestory"], from: "2026-12-14", to: "2026-12-20", ideas: 13 } });
+  it("a rejected plan shows «План на … отклонён · Вернуть план» in the block", () => {
+    const html = block(data({ ideas: [], runs: [], rejected: { runId: "r1", businesses: ["homestory"], from: "2026-12-14", to: "2026-12-20", ideas: 13 } }));
     expect(html).toContain('data-testid="plan-rejected"');
     expect(html).toContain("отклонён");
     expect(html).toContain("Вернуть план");
@@ -56,22 +53,21 @@ describe("plan banner in the first paint", () => {
   });
 });
 
-describe("«Отклонить» asks first", () => {
-  const calls: string[] = [];
-  const card = PlanWaitingCard({ title: "План ждёт одобрения", canApprove: true, approvePrimary: true, busy: false, decisionsHref: "/decisions", note: "после", onApprove: () => calls.push("approve"), onAskReject: () => calls.push("ask") });
-  const els = walk(card);
+describe("«Отклонить все…» asks first", () => {
+  const els = walk(withLocale("ru", () => ProposalsBlock(props(data()))));
   it("the reject button only opens the confirmation, it never decides", () => {
     const btn = byTestId(els, "plan-reject")!;
     expect(btn).toBeDefined();
+    calls.length = 0;
     (btn.props.onClick as () => void)();
     expect(calls).toEqual(["ask"]);
   });
-  it("it is quiet and in another row than «Одобрить план»", () => {
-    const reject = byTestId(els, "plan-reject")!, approve = byTestId(els, "plan-approve")!;
+  it("it is quiet and in another row than «Взять все»", () => {
+    const reject = byTestId(els, "plan-reject")!, all = byTestId(els, "plan-take-all")!;
     expect(String(reject.props.className)).toContain("btn-quiet");
-    expect(String(approve.props.className)).toContain("btn-primary");
+    expect(String(all.props.className)).toContain("btn-primary");
     const rowOf = (target: El) => els.find((e) => Array.isArray(e.props.children) ? (e.props.children as unknown[]).includes(target) : e.props.children === target);
-    expect(rowOf(reject)).not.toBe(rowOf(approve));
+    expect(rowOf(reject)).not.toBe(rowOf(all));
   });
   it("the confirmation text names the week and the number of ideas", () => {
     const x = withLocale("ru", () => planRejectText({ from: "14 дек", to: "20 дек", n: 13 }));

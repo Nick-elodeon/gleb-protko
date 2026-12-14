@@ -1,43 +1,32 @@
 /**
- * P1-14: «План» has ONE row of views — «Идеи» (the week board), «Календарь» (with its own День/Неделя/Месяц zoom) and «Список» (the idea list).
- * The last view is remembered in a cookie, so «Контент» and the «План» tab open where the person left (a server redirect can read a cookie, not localStorage).
+ * Round 8 (owner 14.12): «План» has ONE view — the calendar (only what is accepted) with «Предложения ИИ на неделю» under it.
+ * The views «Идеи недели» (`?view=ideas`, `wk=`, `g=`) and «Список идей» (`?pl=list&pq=…`) are gone; their addresses — and `?run=<id>`
+ * of a plan card — still work: they redirect to the calendar on the week they named. `?idea=<id>` keeps opening the idea's window.
+ * Pure.
  */
-export const PLAN_VIEWS = ["ideas", "calendar", "list"] as const;
-export type PlanView = (typeof PLAN_VIEWS)[number];
-export const PLAN_VIEW_COOKIE = "gp_content_view";
-export const DEFAULT_PLAN_VIEW: PlanView = "calendar";
-
-export const isPlanView = (v: unknown): v is PlanView => typeof v === "string" && (PLAN_VIEWS as readonly string[]).includes(v);
-
-/** The address of a view. «Список» keeps the list's own `pl=list` marker (its filters live next to it). */
-export function planViewHref(view: PlanView): string {
-  return view === "calendar" ? "/content/plan?view=calendar" : view === "list" ? "/content/plan?pl=list" : "/content/plan?view=ideas";
-}
-
-type Sp = { view?: string | string[]; pl?: string | string[]; idea?: string | string[]; run?: string | string[]; wk?: string | string[]; g?: string | string[] };
+type Sp = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Which view an address shows. Null = the address names none (a bare `/content/plan`): the remembered one opens. */
-export function planViewOf(sp: Sp): PlanView | null {
+/** The calendar's own parameters (cal/url.ts) and the idea window's: kept on the way. */
+const KEEP = ["cview", "date", "brand", "net", "status", "type", "idea", "more", "make"] as const;
+/** The parameters of the removed views. */
+const LEGACY = ["view", "pl", "pq", "ps", "pst", "pu", "wk", "g", "run"] as const;
+
+/**
+ * Where an address of the removed views goes now, or null when it needs no redirect. `runFrom` — the first day of the plan run of
+ * `?run=`; `ideaDate` — the day of the idea of `?idea=` when the address names no date (the window opens over the idea's week).
+ */
+export function legacyPlanHref(sp: Sp, o: { runFrom?: string | null; ideaDate?: string | null } = {}): string | null {
   const view = one(sp.view);
-  if (view === "calendar") return "calendar";
-  if (one(sp.pl) === "list") return "list";
-  // `?idea=` / `?run=` (links from the calendar, the studio, trends) and the board's own week/grouping open the board
-  if (view === "ideas" || view === "plan" || one(sp.idea) || one(sp.run) || one(sp.wk) || one(sp.g)) return "ideas";
-  return null;
-}
-
-/** The remembered view from the cookie value; anything unknown → the default (calendar, as «Контент» always opened). */
-export const rememberedPlanView = (cookie: string | undefined | null): PlanView => (isPlanView(cookie) ? cookie : DEFAULT_PLAN_VIEW);
-
-/** The cookie string the browser writes when a view is shown (a year, the whole panel). */
-export const planViewCookie = (view: PlanView) => `${PLAN_VIEW_COOKIE}=${view}; path=/; max-age=31536000; samesite=lax`;
-
-/** The board week in the address: `wk=<monday>`; the offset in weeks from this week's Monday. Bad values → this week. */
-export function weekOffsetOf(wk: string | null | undefined, thisMonday: string): number {
-  if (!wk || !/^\d{4}-\d{2}-\d{2}$/.test(wk)) return 0;
-  const a = Date.parse(`${wk}T12:00:00Z`), b = Date.parse(`${thisMonday}T12:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-  const n = Math.round((a - b) / (7 * 86400000));
-  return Math.abs(n) > 520 ? 0 : n;
+  const legacy = (view !== undefined && view !== "calendar") || LEGACY.some((k) => k !== "view" && one(sp[k]) !== undefined);
+  const dateFor = !one(sp.date) ? (one(sp.wk) && YMD.test(one(sp.wk)!) ? one(sp.wk)! : o.runFrom && YMD.test(o.runFrom) ? o.runFrom : o.ideaDate && YMD.test(o.ideaDate) ? o.ideaDate : null) : null;
+  if (!legacy && !dateFor) return null;
+  const q = new URLSearchParams();
+  for (const k of KEEP) { const v = one(sp[k]); if (v !== undefined && v !== "") q.set(k, v); }
+  if (dateFor) q.set("date", dateFor);
+  // the proposals block is under the calendar: a plan card («Предложения ИИ: N на …») lands on it
+  const hash = one(sp.run) ? "#plan-proposals" : "";
+  const qs = q.toString();
+  return `/content/plan${qs ? `?${qs}` : ""}${hash}`;
 }

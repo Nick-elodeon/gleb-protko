@@ -1,70 +1,62 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
-import { getIdea, ideaView, ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
-import { aiReady } from "@/lib/ai";
-import { getBrand } from "@/lib/posts";
-import { getScope } from "@/lib/scope";
+import { getIdea, ideaView, ideaViewsWithPosts } from "@/lib/content/d/ideas";
+import { getScope, scopeBiz } from "@/lib/scope";
 import { ymd } from "@/lib/time";
-import { PLAN_VIEW_COOKIE, planViewHref, planViewOf, rememberedPlanView } from "@/lib/content/wp4/plan-view";
-import { brandFirstLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
-import { PlanBoard, type Run, type Readiness } from "./plan-board";
-import { latestOpenRun, latestRejectedRun, planReadinessOf } from "@/lib/content/d/plan";
-import { PlanViewTabs } from "./view-tabs";
+import { legacyPlanHref } from "@/lib/content/wp4/plan-view";
+import { latestOpenRun, latestRejectedRun, planReadinessOf, getRun, runWeekOf } from "@/lib/content/d/plan";
+import { listProposals, sideIdeas } from "@/lib/content/d/plan-proposals";
 import { CalendarView } from "../calendar/calendar-view";
+import { PlanScreen } from "./plan-screen";
+import type { ProposalsData, Readiness } from "./proposals-block";
 
 export const dynamic = "force-dynamic";
 
+const BRAND_NAME = { polar: "Polar", homestory: "HomeStory" } as const;
+
 /**
- * «План»: one row of views (P1-14) — «Идеи» (the week board), «Календарь» (`?view=calendar`, its own День/Неделя/Месяц), «Список» (`?pl=list`).
- * A bare `/content/plan` opens the view the person used last (cookie). Without the plan flag only the calendar exists.
+ * «План» (round 8, owner 14.12): ONE view — the calendar with only what is accepted, and «Предложения ИИ на неделю» under it.
+ * The old views are gone; their addresses still work: `?view=ideas`, `?pl=list`, `?wk=`, `?g=`, `?run=` open the calendar (on that
+ * week when the address names one), `?idea=<id>` opens the idea's window over the calendar on the idea's week.
  */
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string; wk?: string; g?: string; pl?: string; idea?: string; run?: string; build?: string; goal?: string; biz?: string; lang?: string }> }) {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
+  const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : sp[k]) as string | undefined;
   const s = await requireSession("viewer");
   // the old home hand-off `/content/plan?build=1&goal&biz&lang` now lives in the studio (it validates and prefills; nothing starts by itself)
-  if (sp.build === "1") {
+  if (one("build") === "1") {
     const q = new URLSearchParams({ build: "1" });
-    for (const k of ["biz", "lang", "goal"] as const) if (typeof sp[k] === "string") q.set(k, sp[k]!.slice(0, 400));
+    for (const k of ["biz", "lang", "goal"] as const) if (typeof one(k) === "string") q.set(k, one(k)!.slice(0, 400));
     redirect(`/content/plan/studio?${q}`);
   }
   const planOn = (await loadFeatureFlags())["content.plan"] === true;
   if (!planOn) return <CalendarView />;
-  const named = planViewOf(sp);
-  if (!named) redirect(planViewHref(rememberedPlanView((await cookies()).get(PLAN_VIEW_COOKIE)?.value)));
-  if (named === "calendar") {
-    return (
-      <div className="space-y-4">
-        <PlanViewTabs current="calendar" />
-        <CalendarView />
-      </div>
-    );
-  }
-  // P1-15: every business's own language (a RU brand writes RU); the board and the idea window start from it, never from a fixed LV
-  const brandLang = Object.fromEntries(await Promise.all(s.businesses.map(async (b) => [b, brandFirstLang((await getBrand(b).catch(() => null))?.defaultLanguages)] as const))) as Record<string, PlanLang>;
-  const listed = await listIdeas(s, { limit: 400 });
-  // round 2: `?idea=<id>` (calendar, studio) always opens that idea, even when it is not among the first 400 of the list
-  const wanted = sp.idea && !listed.some((i) => i.id === sp.idea) ? await getIdea(s, sp.idea).catch(() => null) : null;
-  const ideas = await ideaViewsWithPosts(wanted ? [...listed, wanted] : listed);
-  // incident 14.12: the waiting plan, the rejected plan and the brand readiness come WITH the page (their banners are in the first paint,
-  // nothing jumps under the cursor). A failure leaves them unknown: the board keeps their place and reads them itself.
-  const canWrite = s.businesses.some((b) => can(s, "content.write", { business: b }));
+
+  // the addresses of the removed views («Идеи недели», «Список идей», a plan run, an idea on another week) land on the one calendar view
+  const runId = one("run");
+  const runFrom = runId && /^[0-9a-f-]{36}$/i.test(runId) ? await getRun(s, runId).then((r) => runWeekOf(r).from).catch(() => null) : null;
+  const ideaId = one("idea");
+  const ideaDate = ideaId && !one("date") && /^[0-9a-f-]{36}$/i.test(ideaId) ? await getIdea(s, ideaId).then((i) => ideaView(i).date).catch(() => null) : null;
+  const legacy = legacyPlanHref(sp, { runFrom, ideaDate });
+  if (legacy) redirect(legacy);
+
+  const biz = scopeBiz(await getScope());
+  const canWrite = biz.some((b) => can(s, "content.write", { business: b }));
   const json = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-  const [openRun, rejected, readiness] = await Promise.all([
-    latestOpenRun(s).then((v) => (v ? json({ ...v, ideas: v.ideas.map(ideaView) }) as unknown as Run : null)).catch(() => undefined),
+  // incident 14.12: what the block says comes WITH the page (its first paint is final, nothing jumps under the cursor)
+  const [proposals, open, rejected, side, readiness] = await Promise.all([
+    listProposals(s).then(async (p) => ({ runs: p.runs, ideas: await ideaViewsWithPosts(p.ideas) })).catch(() => ({ runs: [], ideas: [] })),
+    latestOpenRun(s).then((v) => (v ? json({ ...v, ideas: [] }) : null)).catch(() => null),
     latestRejectedRun(s).catch(() => null),
-    canWrite ? Promise.all(s.businesses.map(async (b) => [b, await planReadinessOf(b)] as const)).then((l) => json(Object.fromEntries(l)) as Record<string, Readiness>).catch(() => undefined) : Promise.resolve(undefined),
+    sideIdeas(s).then(async (x) => ({ undated: await ideaViewsWithPosts(x.undated), dropped: x.dropped.map(ideaView) })).catch(() => ({ undated: [], dropped: [] })),
+    canWrite ? Promise.all(s.businesses.map(async (b) => [b, await planReadinessOf(b)] as const)).then((l) => json(Object.fromEntries(l)) as Readiness).catch(() => undefined) : Promise.resolve(undefined),
   ]);
+  const initial = json({ ...proposals, open, rejected }) as unknown as ProposalsData;
   return (
-    <div className="space-y-4">
-      <PlanViewTabs current={named} />
-      <PlanBoard
-        initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
-        brandLang={brandLang} canWrite={canWrite} canApprove={s.role === "owner" || s.flags.approve}
-        initialRun={openRun} initialRejected={rejected} initialReadiness={readiness}
-      />
-    </div>
+    <PlanScreen brands={biz.map((slug) => ({ slug, name: BRAND_NAME[slug] }))} canCreate={canWrite} canWrite={canWrite}
+      canApprove={s.role === "owner" || s.flags.approve} today={ymd(new Date())}
+      initial={initial} initialSide={json(side)} readiness={readiness} />
   );
 }

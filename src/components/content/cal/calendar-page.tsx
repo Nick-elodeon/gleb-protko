@@ -1,6 +1,6 @@
 'use client';
 import '@/app/cal.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
@@ -85,7 +85,16 @@ function SkeletonFrame({ view }: { view: CalendarView }) {
  * The calendar page: the views (month, week, list), the day panel, quick add, the move by drag, keyboard or sheet, and every state.
  * The data, the address and the moves come from the D2 hooks; this file only draws them and wires the actions.
  */
-export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; canCreate?: boolean }) {
+/** Round 8: the period on screen, for the block under the calendar («Предложения ИИ на неделю …»). Day keys, both ends included. */
+export type CalendarPeriod = { from: string; to: string; view: CalendarView; brand: string; reload: () => void; goTo: (day: string) => void };
+
+export function CalendarPage({ brands, canCreate, below, plan = false }: {
+  brands: readonly Brand[]; canCreate?: boolean;
+  /** Round 8: drawn under the calendar with the period on screen (the plan page puts «Предложения ИИ» there). */
+  below?: (period: CalendarPeriod) => ReactNode;
+  /** Round 8: the plan page — «Предложить идеи на неделю» lives in the proposals block, the undated ideas are listed on the page. */
+  plan?: boolean;
+}) {
   const { locale } = useEntryLanguage();
   const router = useRouter();
   const brandSlugs = useMemo(() => brands.map((brand) => brand.slug), [brands]);
@@ -253,7 +262,9 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
   const nothing = shown.entries.length === 0;
   const pastPeriod = periodDays.length > 0 && periodDays[periodDays.length - 1]! < today;
   // the day view says by itself that its day is empty (with the hours still in view); only «filters hide everything» is the page's block
-  const emptyBlock = nothing && !loading && (shown.view !== 'day' || (filtersOn && rawInRange > 0));
+  // round 8: on the plan page an empty (not past, not filtered) period has no block of its own: «Предложения ИИ» right under the grid
+  // says it and carries the one main button («Предложить идеи на неделю») — the screen never says «пусто» twice
+  const emptyBlock = nothing && !loading && (shown.view !== 'day' || (filtersOn && rawInRange > 0)) && (!plan || (filtersOn && rawInRange > 0) || pastPeriod);
   // a phone has room for the short form of the date only (390 px, one line)
   const title = shown.view === 'day' ? (calendar.phone ? shortDay(locale, shown.anchor) : fullDay(locale, shown.anchor))
     : shown.view === 'week' ? (calendar.phone ? weekRange(locale, shown.days[0], shown.days[6]) : t('cal.weekOf', { date: longDay(locale, shown.days[0]) })) : monthTitle(locale, shown.anchor);
@@ -308,7 +319,8 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
         : pastPeriod ? <div className="cal-empty-actions"><button type="button" className="cal-btn" onClick={goToday} data-testid="calendar-to-today">{t('cal.empty.toToday')}</button></div>
         : <><p>{t('cal.empty.body')}</p>
           {writable.size > 0 ? <div className="cal-empty-actions">
-            <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false} data-testid="calendar-propose">{t('cal.empty.primary.noPlan')}</Link>
+            {/* round 8: on the plan page «Предложить идеи на неделю» is the block under the calendar (one primary, not two) */}
+            {plan ? null : <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false} data-testid="calendar-propose">{t('cal.empty.primary.noPlan')}</Link>}
             <button type="button" className="cal-btn" onClick={(event) => openQuick(addDayDefault, event.currentTarget)}>{t('cal.empty.secondary')}</button>
           </div> : null}</>}
     </section> : null}
@@ -324,7 +336,13 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
     }}>{body}</div>
     <p className="cal-sr" role="status" aria-live="polite">{liveCopy}</p>
 
-    {shown.data.undatedCount > 0 ? <p className="cal-undated"><Link className="cal-link" href="/content/plan?view=ideas" prefetch={false}>{t('cal.tip.undated')}: {shown.data.undatedCount}</Link></p> : null}
+    {/* round 8: the plan has one view — the undated ideas are listed under the proposals on the same page */}
+    {shown.data.undatedCount > 0 ? <p className="cal-undated"><a className="cal-link" href={plan ? '#plan-undated' : '/content/plan#plan-undated'}>{t('cal.tip.undated')}: {shown.data.undatedCount}</a></p> : null}
+    {below ? below({
+      from: shown.view === 'month' ? periodDays[0] ?? shown.anchor : mondayOfDay(shown.anchor),
+      to: shown.view === 'month' ? periodDays[periodDays.length - 1] ?? shown.anchor : addDays(mondayOfDay(shown.anchor), 6),
+      view: shown.view, brand: query.brand, reload: () => { void calendar.reload(); }, goTo: (day) => calendar.setQuery({ date: day }),
+    }) : null}
     <p id="cal-shortcuts" className="cal-sr">{t('cal.a11y.shortcuts')}</p>
     <p className="cal-sr" role="status" aria-live="polite">{mover.live}</p>
     <p className="cal-sr" role="status">{!loading ? t('cal.a11y.loaded', { n: shown.entries.length }) : ''}</p>

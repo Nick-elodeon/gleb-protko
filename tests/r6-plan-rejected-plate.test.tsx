@@ -27,9 +27,9 @@ describe("rejected plan plate", () => {
     expect(h).toContain("На эту неделю уже есть новый план.");
     expect(h).not.toContain("plan-restore");
   });
-  it("the board: the plate is gated by its week and is not inside «Убранные идеи»", () => {
-    const src = readFileSync("src/app/(app)/content/plan/plan-board.tsx", "utf8");
-    expect(src).toMatch(/rejectedOnWeek\(rejected, monday, addDaysYmd\(monday, 6\)\)/);
+  it("the proposals block (round 8): the plate is gated by its week and is not inside «Убранные идеи»", () => {
+    const src = readFileSync("src/app/(app)/content/plan/proposals-block.tsx", "utf8");
+    expect(src).toMatch(/rejectedOnWeek\(data\.rejected, period\.from, period\.to\)/);
     expect(src).not.toContain("plan-dropped-rejected");
     expect(src).toMatch(/newer=\{!!rejected\.newer\}/);
   });

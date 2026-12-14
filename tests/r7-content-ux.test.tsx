@@ -224,15 +224,17 @@ describe("9 · «Удалить старые данные» is never a dark one-
 
 describe("10 · a past week proposes nothing", () => {
   it("no main «Предложить идеи на неделю» on a week that is over (plan and calendar)", async () => {
-    const { planPrimary, calendarPrimary } = await import("@/lib/content/ui/primary");
-    const base = { runKnown: true, waiting: false, building: false, weekHasIdeas: false, canApprove: true };
-    expect(planPrimary(base)).toBe("propose");
-    expect(planPrimary({ ...base, pastWeek: true })).toBeNull();
+    const { calendarPrimary } = await import("@/lib/content/ui/primary");
+    const { proposalsPrimary } = await import("@/lib/content/plan-proposals-view");
+    const base = { shown: 0, canDecide: true, canWrite: true, building: false, past: false };
+    expect(proposalsPrimary(base)).toBe("propose");
+    expect(proposalsPrimary({ ...base, past: true })).toBeNull();
     expect(calendarPrimary({ empty: true, canWrite: true, filtered: false })).toBe("propose");
     expect(calendarPrimary({ empty: true, canWrite: true, filtered: false, past: true })).toBeNull();
-    expect(t("content.planBoard.weekPast")).toBe("Неделя прошла");
-    expect(t("content.planBoard.toThisWeek")).toBe("К текущей неделе");
-    expect(src("src/app/(app)/content/plan/plan-board.tsx")).toMatch(/const pastWeek = addDaysYmd\(monday, 6\) < today;/);
+    // round 8: the calendar says it; the proposals block of a past period with nothing waiting is not drawn at all
+    expect(t("content.cal.empty.past")).toBe("Неделя прошла");
+    // round 8: the proposals block says the days are over and proposes nothing for them
+    expect(src("src/app/(app)/content/plan/proposals-block.tsx")).toMatch(/const past = period\.to < today;/);
   });
 });
 
@@ -281,7 +283,7 @@ describe("17 · «Открыть в Ленте Threads» in the plan's Threads w
   it("one link everywhere", async () => {
     const { threadsHref } = await import("@/lib/content/threads-href");
     expect(threadsHref("2026-12-14")).toBe("/content/threads?w=2026-12-14");
-    expect(src("src/app/(app)/content/plan/plan-board.tsx")).toMatch(/href=\{threadsHref\(date\)\}/);
+    expect(src("src/app/(app)/content/plan/idea-dialog.tsx")).toMatch(/href=\{threadsHref\(date\)\}/);
     expect(src("src/components/content/cal/entry-card.tsx")).toMatch(/threadsHref\(entry\.threads\?\.week \?\? day\)/);
   });
   it("14 · the «⋯» menu never covers its own row", async () => {

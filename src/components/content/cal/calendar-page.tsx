@@ -295,7 +295,7 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
         matchCount={(draft) => countMatching(shown.data.entries, { ...scope, brand: draft.brand ?? query.brand, net: draft.net, type: draft.type, status: draft.status }, inPeriod)} onChange={applyChoice} onReset={resetChoice}/>}
       canAdd={writable.size > 0} onAdd={(trigger) => openQuick(addDayDefault, trigger)} readOnly={readOnly}
       legend={<LegendFilter t={t} counts={legend} selected={query.status} phone={calendar.phone} total={inView} showReset={choiceOn}
-        onToggle={(status) => calendar.setQuery({ status: toggleIn(query.status, status, STATUSES) })} onReset={resetChoice}/>}/>
+        onToggle={(status) => calendar.setQuery({ status: toggleIn(query.status, status, STATUSES) })} onSet={(status) => calendar.setQuery({ status })} onReset={resetChoice}/>}/>
     <ActiveFilters t={t} value={chosen} phone={calendar.phone} onChange={applyChoice}/>
 
     {shown.data.partial ? <button type="button" className="cal-banner cal-banner-btn" data-tone="warn" data-testid="calendar-partial" onClick={() => { void calendar.refresh(); }}>{t('cal.part.posts')}</button> : null}

@@ -17,7 +17,7 @@ import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen } from "@/components/content/post-when";
-import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
+import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, storyMargins, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
 import { elementName } from "@/lib/content/editor/element-name";
 import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel, slideBadgeLabel } from "@/components/content/carousel/labels";

@@ -366,6 +366,14 @@ async function main() {
   });
   await b.schedule(Q.cryptoRewrap, "40 3 * * *", null, { tz });
 
+  // HomeStory blinds: supplier catalogs + price watch (read-only at the suppliers; one summary to the owner per night).
+  await b.work(Q.suppliersNightly, { localConcurrency: 1 }, async () => {
+    const { runNightly } = await import("@/lib/suppliers/watch");
+    const r = await runNightly();
+    console.log("[suppliers]", JSON.stringify({ syncs: r.syncs, checked: r.checked, changes: r.changes.length, failed: r.failed, loginFailed: r.loginFailed }));
+  });
+  await b.schedule(Q.suppliersNightly, "20 3 * * *", null, { tz, retryLimit: 0, expireInSeconds: 60 * 60 });
+
   // M1-2: Meta read-only sync. One queue, a keyed schedule per job kind (hours are cabinet time inside the job; cron is Riga time).
   await b.work<{ job: string; accountId?: string }>(Q.adsSyncMeta, { localConcurrency: 1 }, async (jobs: Job<{ job: string; accountId?: string }>[]) => {
     const { runMetaSync, SYNC_JOBS } = await import("@/lib/ads/sync");

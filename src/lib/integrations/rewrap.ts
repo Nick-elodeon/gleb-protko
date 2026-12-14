@@ -74,5 +74,7 @@ export async function rewrapAll(): Promise<RewrapReport> {
 
   const n = await rewrapCredentials();
   if (n) updated.integration_credentials = n;
+  const sa = await (await import("@/lib/suppliers/accounts")).rewrapSupplierAccounts();
+  if (sa) updated.supplier_accounts = sa;
   return { current: cur, updated, unreadable };
 }

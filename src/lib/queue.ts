@@ -97,6 +97,8 @@ export const Q = {
   gscSync: "gsc-sync",
   // Stage 2 «Повторять»: daily 04:35 Riga — every live series makes its posts of the next 60 days (each approved through approvePost when the series is)
   seriesExtend: "series-extend",
+  // HomeStory blinds: daily 03:20 Riga — supplier catalogs (ZALUZI.LV, Dextera) + the price watch; one summary to the owner (src/lib/suppliers/watch.ts)
+  suppliersNightly: "suppliers-nightly",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

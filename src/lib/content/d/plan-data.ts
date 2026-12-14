@@ -54,7 +54,7 @@ export type PlanWindowFacts = {
 };
 
 /** Everything the plan for [from, from+days) of one business is built from. Reads only C0/C1 data. */
-export async function planWindow(business: Business, from: string, days: number): Promise<PlanWindowFacts> {
+export async function planWindow(business: Business, from: string, days: number, o: { /** round 9: the plan builder drops the slots whose time has passed (today's earlier hours) */ now?: Date } = {}): Promise<PlanWindowFacts> {
   const brand = await getBrand(business);
   const rubrics = await loadRubrics(business);
   // the brand's slots + whatever the week needs to reach the business's format mix (stories / carousels / Reels; plan-mix.ts)
@@ -68,7 +68,7 @@ export async function planWindow(business: Business, from: string, days: number)
   const planned = await db().select({ at: schema.contentIdeas.plannedAt }).from(schema.contentIdeas)
     .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"]), ne(schema.contentIdeas.source, "threads")));
   const occupied = new Set([...posts, ...planned].map((r) => `${ymd(r.at!)}|${hhmm(r.at!)}`));
-  const free = all.filter((s) => !occupied.has(`${s.date}|${s.time}`));
+  const free = all.filter((s) => !occupied.has(`${s.date}|${s.time}`) && (!o.now || parseRigaLocal(`${s.date}T${s.time}`).getTime() > o.now.getTime()));
   // Жёсткие правила Глеба (`content.slot`: «не в субботу», тихие часы) убирают слоты ДО плана, а не после: ни ИИ, ни ротация их не видят.
   const cons = await constraintsFor(business, "content.slot").catch(() => []);
   const skippedByRules: PlanWindowFacts["skippedByRules"] = [];

@@ -49,3 +49,29 @@ export const runsOf = (ideas: readonly ProposalLike[]): string[] => [...new Set(
 
 /** «Предложить идеи на неделю» proposes for the week on screen; a week that began already — from today on (the studio's default). */
 export const proposeHref = (from: string, today: string): string => (mondayOf(from) > today ? `/content/plan/studio?from=${mondayOf(from)}` : "/content/plan/studio");
+
+/** Round 9: a time that is already held in the calendar (a post or an accepted idea), in the business's wall clock (Riga). */
+export type HeldSlot = { business: string; date: string; time: string; threads: boolean };
+/** Round 9: why a proposal row is flagged — its time has passed, a post already stands there, or another proposal has the same time. */
+export type ProposalFlag = "past" | "busy" | "twice";
+
+/**
+ * Round 9 (tester 5/10): a proposal on a time that is already taken reads as a duplicate, one on a past hour cannot go out.
+ * `past`: the day is before today, or today at a time not later than now. `busy`: the same business, day, time and channel (Threads vs
+ * feed) as a post or an accepted idea of the calendar. `twice`: an earlier proposal of the same business has the same day, time and channel.
+ */
+export function proposalFlags<T extends ProposalLike & { time?: string | null }>(shown: readonly T[], held: readonly HeldSlot[], now: { today: string; time: string }): Map<string, ProposalFlag> {
+  const out = new Map<string, ProposalFlag>();
+  const key = (business: string | null, date: string | null, time: string | null | undefined, threads: boolean) => `${business}|${date}|${time}|${threads ? "t" : "f"}`;
+  const taken = new Set(held.map((h) => key(h.business, h.date, h.time, h.threads)));
+  const seen = new Set<string>();
+  for (const it of shown) {
+    if (!it.date) continue;
+    const k = key(it.business, it.date, it.time ?? null, !!it.threads);
+    if (it.date < now.today || (it.date === now.today && !!it.time && it.time <= now.time)) out.set(it.id, "past");
+    else if (it.time && taken.has(k)) out.set(it.id, "busy");
+    else if (it.time && seen.has(k)) out.set(it.id, "twice");
+    if (it.time) seen.add(k);
+  }
+  return out;
+}

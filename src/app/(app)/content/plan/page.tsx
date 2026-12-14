@@ -57,6 +57,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   return (
     <PlanScreen brands={biz.map((slug) => ({ slug, name: BRAND_NAME[slug] }))} canCreate={canWrite} canWrite={canWrite}
       canApprove={s.role === "owner" || s.flags.approve} today={ymd(new Date())}
+      nowTime={new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())}
       initial={initial} initialSide={json(side)} readiness={readiness} />
   );
 }

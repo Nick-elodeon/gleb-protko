@@ -15,7 +15,7 @@ import { EntryExtras } from './cal-extras';
 import { failureLine, subLine } from './entry-status-text';
 import { useLayerShield } from './layer-shield';
 import { t as tl } from '@/i18n';
-import { seriesLabel } from '@/components/content/series/series-text';
+import { seriesShort } from '@/components/content/series/series-text';
 import { Repeat } from './cal-icons';
 import type { ViewCtx } from './view-context';
 import { EntryMenu } from './entry-menu';
@@ -92,7 +92,9 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
       <FormatIcon format={entry.format} size={13}/><span>{t(formatKey(entry.format))}</span><span aria-hidden="true">·</span>
       <span title={time ? t(planTimeOf(entry) ? 'cal.chip.planTip' : 'cal.chip.atTip') : undefined}>{time ? `${fullDay(locale, day)}, ${planTimeOf(entry) && !entry.threads ? t('cal.chip.plan', { time }) : time}` : fullDay(locale, day)}</span>
     </p>
-    {entry.series ? <p className="cal-card-series" data-testid="calendar-entry-series"><Repeat aria-hidden="true" size={14}/>{seriesLabel(entry.series)}</p> : null}
+    {/* round 9: «Повторяется: каждый день 08:00. Каждый повтор — отдельный пост.» and the way to the series (it is managed on its post) */}
+    {entry.series ? <p className="cal-card-series" data-testid="calendar-entry-series"><Repeat aria-hidden="true" size={14}/>
+      <span>{tl('content.cal.card.series', { text: seriesShort(entry.series) })}{entry.contentId && canWrite ? <> <Link className="cal-link" href={ctx.hrefFor(entry)} prefetch={false} data-testid="calendar-entry-series-edit">{tl('content.cal.card.seriesEdit')}</Link></> : null}</span></p> : null}
     <EntryExtras entry={entry}/>
     {entry.accounts?.length ? <Accounts ctx={ctx} accounts={entry.accounts}/> : null}
     {!canWrite ? <p className="cal-card-viewer">{t('cal.card.viewer')}</p> : null}
@@ -111,6 +113,8 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
         <EntryMenu ctx={ctx} entry={entry} onMove={movable ? onMove : null} showOpen={false} className="cal-icon-btn cal-card-more" planHref={plan}/>
       </div>
       {main === 'approve' ? <p className="cal-card-hint">{tl("series.panel.approveHint")}</p> : null}
+      {/* round 9: an accepted idea without a post — the next step in words (a viewer sees it too: what has to happen for it to go out) */}
+      {entry.kind === 'idea' && entry.format !== 'threads' ? <p className="cal-card-hint" data-testid="calendar-entry-idea-hint">{tl("content.cal.card.ideaHint")}</p> : null}
       {link && net ? <a className="cal-btn" href={link} target="_blank" rel="noopener noreferrer">{t('cal.act.openPost', { net })}</a> : null}
       {/* round 7: a Threads text is made and approved in «Лента Threads» — the panel says where, as «Список идей» does */}
       {entry.format === 'threads' ? <Link className="cal-btn" href={threadsHref(entry.threads?.week ?? day)} prefetch={false} data-testid="calendar-entry-threads">{tl("content.planList.openThreads")}</Link> : null}

@@ -1,12 +1,14 @@
 'use client';
 import Link from 'next/link';
+import { createContext, useContext } from 'react';
 import type { PointerEventHandler, KeyboardEventHandler, MouseEventHandler, DragEventHandler, FocusEventHandler } from 'react';
 import { ArrowUpRight, AtSign, Check, CircleCheck, Circle, Clapperboard, Clock, FileText, Image as ImageIcon, Images, Lock, LoaderCircle, Pencil, RectangleVertical, Repeat, TriangleAlert } from './cal-icons';
 import { seriesLabel } from '@/components/content/series/series-text';
 import { calText, titleLang, type CalKey, type CalVars } from '@/lib/content/cal/text';
 import type { CalendarEntry, CalendarFormat, CalendarNetwork } from '@/lib/content/cal/types';
 import type { EntryLanguage } from '@/lib/content/cal/text';
-import { brandStyle, coverSrc, dotStatuses, entryTime, fullDay, kindKey, statusLabel } from './calendar-format';
+import { brandLabel, brandStyle, coverSrc, dotStatuses, entryTime, fullDay, kindKey, statusLabel } from './calendar-format';
+import { t as tl } from '@/i18n';
 import { useEntryProgress } from './use-generation-progress';
 
 export type Translate = (key: CalKey, vars?: CalVars) => string;
@@ -64,11 +66,22 @@ export function StatusDots({ entries, className }: { entries: readonly CalendarE
 /** A network that is switched off for this entry: the chip shows a lock and the preview says what to connect. */
 export const lockedNetwork = (entry: Pick<CalendarEntry, 'accounts'>): boolean => !!entry.accounts?.some((account) => account.state === 'failed' && /CONNECTION|REVOKED/.test(account.reason ?? ''));
 
-/** Stage 2: a post of a series carries ↻; its words («Серия: пн, ср 08:00») are the tooltip and part of the screen-reader name. */
+/**
+ * Stage 2: a post of a series carries ↻; its words («Серия: пн, ср 08:00») are the tooltip and part of the screen-reader name.
+ * Round 9 (tester: a daily story filled every day and read as a duplicate): the mark says it in a word — «↻ повтор».
+ */
 export function SeriesMark({ entry }: { entry: Pick<CalendarEntry, 'series'> }) {
   if (!entry.series) return null;
   const label = seriesLabel(entry.series);
-  return <span className="cal-series" title={label} data-testid="cal-series-mark"><Repeat aria-hidden="true" size={12} strokeWidth={2.2}/><span className="cal-sr">{label}</span></span>;
+  return <span className="cal-series" title={label} data-testid="cal-series-mark"><Repeat aria-hidden="true" size={12} strokeWidth={2.2}/><span className="cal-series-word" aria-hidden="true">{tl('content.cal.chip.series')}</span><span className="cal-sr">{label}</span></span>;
+}
+
+/** Round 9: the calendar shows both businesses («Все»): each card names its own. */
+export const BrandMarks = createContext(false);
+export function BrandMark({ brand }: { brand: string }) {
+  const on = useContext(BrandMarks);
+  if (!on) return null;
+  return <span className="cal-brand-mark" data-brand={brand} data-testid="cal-brand-mark">{brandLabel(brand)}</span>;
 }
 
 /** How far a carousel in the making is: a thin brand-coloured bar like the generation window's and the number (never a green bar). The label of the chip says the same in words. */
@@ -100,7 +113,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
     : t('cal.a11y.chip', { kind: t(kindKey(entry.kind)), title: entry.title, state, date });
   return <Link
     href={href} prefetch={false} draggable={false} tabIndex={tabIndex} aria-label={entry.series ? `${label}. ${seriesLabel(entry.series)}` : label} title={entry.series ? seriesLabel(entry.series) : undefined} aria-description={movable ? t('cal.kb.drag.aria', { title: entry.title }) : undefined} aria-keyshortcuts={movable ? 'Space' : undefined}
-    className="cal-chip" data-variant={variant} data-status={entry.status} data-sub={entry.sub} data-making={percent !== undefined ? '' : undefined} data-cal-entry={entry.key} data-movable={movable ? '' : undefined}
+    className="cal-chip" data-variant={variant} data-status={entry.status} data-sub={entry.sub} data-series={entry.series ? '' : undefined} data-making={percent !== undefined ? '' : undefined} data-cal-entry={entry.key} data-movable={movable ? '' : undefined}
     data-dragging={dragging ? '' : undefined} data-grabbed={grabbed ? '' : undefined} style={brandStyle(entry.brand)}
     onPointerEnter={onEnter ? (event) => { if (event.pointerType === 'mouse') onEnter(entry, event.currentTarget); } : undefined} onPointerLeave={onLeave}
     {...handlers}>
@@ -108,6 +121,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
       <span className="cal-chip-meta">
         <FormatIcon format={entry.format} size={12}/>
         {time ? <span className="cal-chip-time" title={timeTip}>{time}</span> : null}
+        <BrandMark brand={entry.brand}/>
         <span className="cal-chip-spacer"/>
         <SeriesMark entry={entry}/>
         {entry.networks.length ? <span className="cal-nets" aria-hidden="true">{entry.networks.map((network) => <NetworkGlyph key={network} network={network}/>)}</span> : null}
@@ -125,6 +139,7 @@ export function CalendarChip({ entry, href, variant, locale, zone, day, tabIndex
       <span className="cal-chip-main">
         {/* stage 2: every card says its format, the cover too (owner: «каждая карточка — название и формат») */}
         {time || cover ? <span className="cal-chip-time" title={timeTip}>{cover ? <FormatIcon format={entry.format} size={12}/> : null}{time ? <> {time}</> : null}</span> : null}
+        <BrandMark brand={entry.brand}/>
         <span className="cal-chip-title" lang={titleLang(entry.title)}>{entry.title}</span>
         {percent !== undefined ? <MakingBar percent={percent}/> : null}
       </span>

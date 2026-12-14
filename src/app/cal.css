@@ -636,3 +636,19 @@
 /* round 2: the card's one main button and its «⋯» on one row */
 .cal-card-menu-row .cal-card-main { flex: 1 1 auto; width: auto; }
 .cal-card-menu-row .cal-card-more { flex: none; border-color: var(--sa-border-strong); }
+
+/* Round 9: «↻ повтор» says it in a word; a series card is lighter so a daily repeat does not read as seven different posts */
+.cal-series { gap: 2px; font-size: var(--sa-fs-xs); }
+.cal-series-word { white-space: nowrap; }
+.cal-chip[data-series] { background: var(--sa-surface-2); }
+.cal-chip[data-series] .cal-chip-title { font-weight: 400; color: var(--sa-text-2); }
+/* Round 9: with «Все» businesses every card names its business (the stripe colour alone is not enough) */
+.cal-brand-mark { flex: none; font-size: var(--sa-fs-xs); line-height: 1; font-weight: 600; color: var(--sa-text-2); white-space: nowrap; }
+.cal-brand-mark::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: var(--sa-r-pill); background: var(--brand-dot, var(--sa-border-strong)); vertical-align: 1px; }
+/* Round 9: the calendar's keys behind a small «?» instead of a line of service text */
+.cal-keys { position: relative; display: flex; justify-content: flex-end; margin: var(--sa-space-1) 0 0; }
+.cal-keys > summary { list-style: none; cursor: pointer; font-weight: 600; color: var(--sa-text-2); }
+.cal-keys > summary::-webkit-details-marker { display: none; }
+.cal-keys-text { margin: var(--sa-space-1) 0 0; font-size: var(--sa-fs-sm); color: var(--sa-text-2); }
+.cal-keys:not([open]) .cal-keys-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.cal-times { color: var(--sa-text-2); }

@@ -16,6 +16,7 @@ import { STATUSES } from '@/lib/content/cal/status';
 import type { CalendarEntry, CalendarOccasion, CalendarResponse, CalendarSlot } from '@/lib/content/cal/types';
 import { dayKeyInZone, zoneCityName } from '@/lib/content/cal/zone';
 import { CalendarHeader } from './calendar-header';
+import { BrandMarks } from './calendar-chip';
 import { useEntryMover } from './calendar-dnd';
 import { fullDay, fullDayOn, groupByDay, longDay, monthOf, monthTitle, shortDay, verdictKey, weekRange } from './calendar-format';
 import { ChipPreview, useChipPreview } from './chip-preview';
@@ -32,6 +33,7 @@ import { QuickAdd } from './quick-add';
 import { ReadyToast } from './ready-toast';
 import { periodCounts } from './summary-line';
 import { freeSlotsOf } from '@/lib/content/cal/free-slots';
+import type { HeldSlot } from '@/lib/content/plan-proposals-view';
 import { withReturnTo } from '@/lib/ui/return-to';
 /** The posting slots of a brand are wall-clock times of the business (Riga), whatever zone the calendar shows. */
 const BUSINESS_ZONE = 'Europe/Riga';
@@ -86,7 +88,18 @@ function SkeletonFrame({ view }: { view: CalendarView }) {
  * The data, the address and the moves come from the D2 hooks; this file only draws them and wires the actions.
  */
 /** Round 8: the period on screen, for the block under the calendar («Предложения ИИ на неделю …»). Day keys, both ends included. */
-export type CalendarPeriod = { from: string; to: string; view: CalendarView; brand: string; reload: () => void; goTo: (day: string) => void };
+export type CalendarPeriod = { from: string; to: string; view: CalendarView; brand: string; reload: () => void; goTo: (day: string) => void;
+  /** Round 9: the times the calendar already holds (posts and accepted ideas, the business's wall clock): a proposal on one is flagged. */
+  held: HeldSlot[] };
+
+const RIGA_CLOCK = new Intl.DateTimeFormat('sv-SE', { timeZone: BUSINESS_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Round 9: every entry that is not a failure holds its day and time in the business's zone. */
+export function heldSlotsOf(entries: readonly CalendarEntry[]): HeldSlot[] {
+  return entries.filter((entry) => entry.status !== 'failed').map((entry) => {
+    const [date, time] = RIGA_CLOCK.format(new Date(entry.at)).split(' ');
+    return { business: entry.brand, date: date!, time: (time ?? '').slice(0, 5), threads: entry.format === 'threads' };
+  });
+}
 
 export function CalendarPage({ brands, canCreate, below, plan = false }: {
   brands: readonly Brand[]; canCreate?: boolean;
@@ -296,7 +309,8 @@ export function CalendarPage({ brands, canCreate, below, plan = false }: {
       onPickDay={(day) => { setFocusState(day); calendar.setQuery({ date: day }); }} onShiftWeek={(weeks) => calendar.setQuery({ date: addDays(calendar.anchor, 7 * weeks) })}
       onMoveEntry={readOnly ? null : moveEntry} onMoveAt={(entry, day, minutes) => { void moveAt(entry, day, minutes); }}/>;
 
-  return <ProgressContext.Provider value={making.percent}><section className="cal-page" data-testid="calendar-page" data-view={shown.view} data-readonly={readOnly ? '' : undefined} aria-busy={loading ? true : undefined}>
+  // round 9: with «Все» businesses on screen every card names its business (a small «Polar» / «HomeStory» mark)
+  return <BrandMarks.Provider value={query.brand === 'all' && brands.length > 1}><ProgressContext.Provider value={making.percent}><section className="cal-page" data-testid="calendar-page" data-view={shown.view} data-readonly={readOnly ? '' : undefined} aria-busy={loading ? true : undefined}>
     <CalendarHeader t={t} title={title} view={shown.view} zoneNote={zoneNote} phone={calendar.phone}
       prevLabel={t(shown.view === 'month' ? 'cal.prev.month' : shown.view === 'day' ? 'cal.prev.day' : 'cal.prev.week')} nextLabel={t(shown.view === 'month' ? 'cal.next.month' : shown.view === 'day' ? 'cal.next.day' : 'cal.next.week')}
       onPrev={() => step(-1)} onNext={() => step(1)} onToday={goToday} onView={(next) => calendar.setQuery({ view: next })}
@@ -336,16 +350,21 @@ export function CalendarPage({ brands, canCreate, below, plan = false }: {
     }}>{body}</div>
     <p className="cal-sr" role="status" aria-live="polite">{liveCopy}</p>
 
-    {/* round 8: the plan has one view — the undated ideas are listed under the proposals on the same page */}
-    {shown.data.undatedCount > 0 ? <p className="cal-undated"><a className="cal-link" href={plan ? '#plan-undated' : '/content/plan#plan-undated'}>{t('cal.tip.undated')}: {shown.data.undatedCount}</a></p> : null}
+    {/* round 9: the undated ideas are counted in ONE place — the list «Идеи без даты (N)» under the proposals of the plan page; the plan
+        page itself has no line here, another calendar links to that list without repeating the number */}
+    {!plan && shown.data.undatedCount > 0 ? <p className="cal-undated"><a className="cal-link" href="/content/plan#plan-undated">{t('cal.tip.undated')}</a></p> : null}
     {below ? below({
       from: shown.view === 'month' ? periodDays[0] ?? shown.anchor : mondayOfDay(shown.anchor),
       to: shown.view === 'month' ? periodDays[periodDays.length - 1] ?? shown.anchor : addDays(mondayOfDay(shown.anchor), 6),
       view: shown.view, brand: query.brand, reload: () => { void calendar.reload(); }, goTo: (day) => calendar.setQuery({ date: day }),
+      held: heldSlotsOf(shown.data.entries),
     }) : null}
-    <p id="cal-shortcuts" className="cal-sr">{t('cal.a11y.shortcuts')}</p>
+    {/* round 9: the keys are behind a small «?» (not a line of service text); the grid still points at them for a screen reader */}
+    <details className="cal-keys" data-testid="calendar-keys">
+      <summary className="cal-icon-btn cal-keys-btn" aria-label={t('cal.keys.button')} title={t('cal.keys.button')}><span aria-hidden="true">?</span></summary>
+      <p id="cal-shortcuts" className="cal-keys-text">{t('cal.a11y.shortcuts')}</p>
+    </details>
     <p className="cal-sr" role="status" aria-live="polite">{mover.live}</p>
-    <p className="cal-sr" role="status">{!loading ? t('cal.a11y.loaded', { n: shown.entries.length }) : ''}</p>
 
     {entryPanel && (() => {
       const entry = (shown.data.entries.find((item) => item.key === entryPanel.key));
@@ -367,5 +386,5 @@ export function CalendarPage({ brands, canCreate, below, plan = false }: {
       onConfirm={() => { const picked = confirm; setConfirm(null); if (!picked) return; if (picked.minutes !== undefined) void moveAt(picked.entry, picked.day, picked.minutes, true); else void moveTo(picked.entry, picked.day, true); }}/>
     <MoveToast t={t} locale={locale} notice={moves.notice ?? saved} undo={moves.undo} onUndo={() => { void moves.runUndo(); }} onClear={() => { moves.clearNotice(); setSaved(null); }} onHold={moves.holdUndo}/>
     <ReadyToast t={t} notice={calendar.ready} href={calendar.ready ? hrefFor(calendar.ready.entry) : ''} onClear={calendar.clearReady}/>
-  </section></ProgressContext.Provider>;
+  </section></ProgressContext.Provider></BrandMarks.Provider>;
 }

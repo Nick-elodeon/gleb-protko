@@ -70,7 +70,7 @@ describe("the block «Предложения ИИ на неделю»", () => {
     expect(h).toContain("13 предложений — 8 для Instagram/Facebook и 5 для Threads");
     expect(h.match(/data-primary=""/g)?.length).toBe(1);
     expect(h).toMatch(/class="btn-primary[^"]*"[^>]*data-testid="plan-take-all"|data-testid="plan-take-all"/);
-    expect(h).toContain("Взять все");
+    expect(h).toContain("Поставить все в календарь");
     expect(h.match(/data-testid="plan-proposal"/g)?.length).toBe(13);
     expect(h.match(/>Взять в план</g)?.length).toBe(13);
     expect(h.match(/>Убрать</g)?.length).toBe(13);
@@ -80,7 +80,7 @@ describe("the block «Предложения ИИ на неделю»", () => {
     expect(h).toContain("Первая фраза идеи");
     expect(h).toContain("Отклонить все…");
     expect(h).not.toContain("Предложить идеи на неделю");
-    expect(h).toContain("Этих идей ещё нет в календаре");
+    expect(h).toContain("1. Взять в план → 2. Сделать пост → 3. Одобрить — только тогда выйдет"); // round 9: the 3 steps replace the note
   });
   it("an empty week: «Предложить идеи на неделю» is the one primary; other weeks with proposals are offered", () => {
     const h = html(data([view(1, { date: "2026-12-22" })]));
@@ -89,7 +89,7 @@ describe("the block «Предложения ИИ на неделю»", () => {
     expect(h).toContain("На эти дни предложений ИИ нет.");
     expect(h).toMatch(/Есть предложения на пн 21 дек — вс 27 дек: 1/);
     expect(h).toContain(">Показать<");
-    expect(h).not.toContain("Взять все");
+    expect(h).not.toContain("Поставить все");
   });
   it("a past week proposes nothing; a person who may not decide gets no take / drop buttons", () => {
     expect(html(data([]), { today: "2026-12-28" })).toBe(""); // nothing waiting on days that passed: no block (the calendar says «Неделя прошла»)

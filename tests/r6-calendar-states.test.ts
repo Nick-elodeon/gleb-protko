@@ -14,11 +14,12 @@ describe("calendar states in the glossary words", () => {
     expect(t("content.cal.day.group.failed")).toBe("Ошибка");
     expect(t("content.cal.tip.publishedAt", { time: "12:00" })).toBe("Вышел в 12:00");
   });
-  it("the same stems as the period summary («Запланировано · Вышло · Ошибка»)", () => {
-    expect(t("series.count.failed")).toBe(t("content.cal.state.failed"));
-    expect(t("series.count.published").slice(0, 3)).toBe(t("content.cal.state.published").slice(0, 3));
-    expect(t("series.count.scheduled").slice(0, 11)).toBe(t("content.cal.state.scheduled").slice(0, 11));
-    expect(withLocale("lv", () => t("content.cal.state.failed"))).toBe(withLocale("lv", () => t("series.count.failed")));
+  it("round 9: the period's counts are the legend only — the summary's own counters («Запланировано · Вышло · Ошибка») are gone", () => {
+    for (const lang of ["ru", "lv"]) {
+      const m = JSON.parse(readFileSync(`src/messages/${lang}/series.json`, "utf8")) as Record<string, string>;
+      for (const k of ["series.count.failed", "series.count.published", "series.count.scheduled", "series.count.ideas"]) expect(m[k]).toBeUndefined();
+    }
+    expect(withLocale("lv", () => t("content.cal.state.failed"))).toBeTruthy();
   });
   it("no feminine status word is left in the calendar texts", () => {
     const ru = JSON.parse(readFileSync("src/messages/ru/content.json", "utf8")) as Record<string, string>;

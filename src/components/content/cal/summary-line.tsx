@@ -39,20 +39,16 @@ export function periodCounts(entries: readonly CalendarEntry[], periodDays: read
 }
 
 /**
- * Round 3: «Ждут одобрения N» counts the period, exactly as the legend chip; posts of other dates that wait too are «(всего M)».
- * Stage 2 (owner 13.12): the period in words, no unlabeled icons — «Идеи 3 · Ждут одобрения 2 · Запланировано 5 · Вышло 4 · Ошибка 0».
- * Every part is always there (a zero says «nothing waits» as clearly as a number).
+ * Round 9 (tester: «Идеи 3 · Ждут одобрения 6…» and the legend under it said the same twice): the legend chips are THE counts of the
+ * period (icon + word + number, also the status filter). This line only says what the legend cannot: the time zone, what «план 18:00»
+ * vs «18:00» means, and — when other dates wait too — «Ждут одобрения: всего N» as a link to those posts.
  */
-export function SummaryLine({ counts, zone }: { counts: PeriodCounts; t?: Translate; /** the time zone note stands on the same line: «… · Время по Риге» */ zone?: string }) {
-  const parts: [string, number, string][] = [
-    ['ideas', counts.ideas, tl("series.count.ideas")], ['review', counts.review, tl("series.count.review")], ['scheduled', counts.scheduled, tl("series.count.scheduled")],
-    ['published', counts.published, tl("series.count.published")], ['failed', counts.failed, tl("series.count.failed")],
-  ];
-  return <p className="cal-summary" data-testid="calendar-summary" aria-label={tl("series.count.aria")}>
-    {parts.map(([key, n, word], index) => <Fragment key={key}>{index ? ' · ' : null}<span data-count={key} data-zero={n ? undefined : ''}>{word} <strong>{n}</strong>
-      {/* round 3: the period's number is the legend chip's number; the to-do of other dates is named as such, never mixed in */}
-      {/* round 7: «(всего 3)» is a link to those posts — a number a person can click, never one without cards behind it */}
-      {key === 'review' && counts.reviewAll !== undefined && counts.reviewAll > n ? <span className="cal-summary-all" data-count="reviewAll"> (<a className="cal-link" href={REVIEW_ALL_HREF} data-testid="calendar-review-all">{tl("series.count.reviewAll", { n: counts.reviewAll })}</a>)</span> : null}</span></Fragment>)}
-    {zone ? <span className="cal-zone"> · {zone}</span> : null}
+export function SummaryLine({ counts, zone }: { counts: PeriodCounts; t?: Translate; /** the time zone note: «Время по Риге» */ zone?: string }) {
+  const more = counts.reviewAll !== undefined && counts.reviewAll > counts.review;
+  return <p className="cal-summary" data-testid="calendar-summary">
+    {zone ? <span className="cal-zone">{zone}</span> : null}
+    <span className="cal-times" data-testid="calendar-times">{zone ? ' · ' : null}{tl("content.cal.legend.times")}</span>
+    {/* round 7: «всего 3» is a link to those posts — a number a person can click, never one without cards behind it */}
+    {more ? <span className="cal-summary-all" data-count="reviewAll"> · <a className="cal-link" href={REVIEW_ALL_HREF} data-testid="calendar-review-all">{tl("series.count.review")}: {tl("series.count.reviewAll", { n: counts.reviewAll! })}</a></span> : null}
   </p>;
 }

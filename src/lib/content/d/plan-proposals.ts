@@ -140,18 +140,52 @@ async function closeIfSettled(s: Session, runId: string): Promise<Closed> {
   return closed ? "rejected" : null;
 }
 
+const RIGA = "Europe/Riga";
+const rigaParts = (d: Date) => {
+  const [date, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: RIGA, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).split(" ");
+  return { date: date!, time: (time ?? "").slice(0, 5) };
+};
+
+/**
+ * Round 9: a proposal whose time has passed is never put in the plan on that time. A feed idea goes to the business's nearest free posting
+ * slot (`nextSlot`: the brand's slots, held posts and the owner's rules); a Threads text keeps its hour on the nearest day still ahead.
+ */
+export async function laterTimeFor(idea: Pick<Idea, "plannedAt" | "format" | "business" | "source">, now = new Date()): Promise<Date | null> {
+  if (!idea.plannedAt || idea.plannedAt.getTime() > now.getTime()) return null;
+  if (idea.source !== "threads" && idea.business) {
+    const { nextSlot } = await import("@/lib/posts");
+    const at = await nextSlot(idea.format, now, idea.business as Business).catch(() => null);
+    if (at && at.getTime() > now.getTime()) return at;
+  }
+  let at = new Date(idea.plannedAt);
+  while (at.getTime() <= now.getTime()) at = new Date(at.getTime() + 86_400_000);
+  return at;
+}
+
 /** «Взять в план» of one or several proposals (one run or several): each becomes a planned idea; finished runs close their card. */
-export async function acceptProposals(s: Session, ids: string[]): Promise<{ accepted: number; closed: Record<string, Closed> }> {
+export async function acceptProposals(s: Session, ids: string[], now = new Date()): Promise<{ accepted: number; closed: Record<string, Closed>; moved: { id: string; date: string; time: string }[] }> {
   const items = await Promise.all([...new Set(ids)].map((id) => proposalOf(s, id)));
   const runs = new Map(items.map((x) => [x.run.id, x.run]));
   for (const run of runs.values()) await assertMayDecidePlan(s, run);
   let accepted = 0;
+  const moved: { id: string; date: string; time: string }[] = [];
   for (const { idea } of items) {
-    if (await withTx((tx) => markIdeaAccepted(tx, idea.id, s.userId, "plan.accept_one"))) accepted++;
+    const later = await laterTimeFor(idea, now);
+    const ok = await withTx(async (tx) => {
+      if (!(await markIdeaAccepted(tx, idea.id, s.userId, "plan.accept_one"))) return false;
+      if (later) {
+        await tx.update(I).set({ plannedAt: later, updatedAt: new Date() }).where(eq(I.id, idea.id));
+        await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: userActor(s.userId), changes: { plannedAt: [idea.plannedAt?.toISOString() ?? null, later.toISOString()], via: [null, "plan.accept_past"] } });
+      }
+      return true;
+    });
+    if (!ok) continue;
+    accepted++;
+    if (later) moved.push({ id: idea.id, ...rigaParts(later) });
   }
   const closed: Record<string, Closed> = {};
   for (const runId of runs.keys()) closed[runId] = await closeIfSettled(s, runId);
-  return { accepted, closed };
+  return { accepted, closed, moved };
 }
 
 /**

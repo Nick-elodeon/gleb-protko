@@ -45,7 +45,7 @@ export async function windowFor(runId: string, business: Business, from: string,
   const withLang = (x: PlanWindowFacts): PlanWindowFacts => (isPlanLanguage(pr?.language) ? { ...x, brand: { ...x.brand, language: pr!.language! } } : x);
   const saved = pr?.windows?.[business];
   if (saved && saved.from === from && saved.days === days) return withLang(saved);
-  const w = await planWindow(business, from, days);
+  const w = await planWindow(business, from, days, { now: new Date() });
   if (run) await db().update(schema.planRuns).set({ params: { ...run.params, windows: { ...((run.params as { windows?: object }).windows ?? {}), [business]: w } } }).where(eq(schema.planRuns.id, runId));
   return withLang(w);
 }

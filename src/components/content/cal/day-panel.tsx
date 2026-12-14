@@ -51,7 +51,7 @@ export function DayPanel({ ctx, day, entries, trigger, onClose, onAdd, onMoveEnt
   const groups = STATUS_ORDER.map((status) => [status, entries.filter((entry) => entry.status === status)] as [StatusKey, CalendarEntry[]]).filter(([, list]) => list.length);
   return createPortal(<aside ref={panelRef} className="cal-panel" role="dialog" aria-label={t('cal.a11y.dayPanel', { date: fullDayOn(locale, day) })} data-testid="calendar-day-panel" data-cal-layer>
     <header className="cal-panel-head">
-      <div><h2 className="cal-panel-title">{date}</h2><p className="cal-panel-sub">{t('cal.day.summary', { n: entries.length })}</p></div>
+      <div><h2 className="cal-panel-title">{date}</h2></div>
       <button type="button" ref={closeRef} className="cal-icon-btn" aria-label={t('cal.day.close.aria')} title={t('cal.day.close')} onClick={onClose}><X aria-hidden="true" size={18}/></button>
     </header>
     <div className="cal-panel-body">

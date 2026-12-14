@@ -21,9 +21,12 @@ import { planRejectText } from "./plan-waiting";
 type Brand = { slug: string; name: string };
 type Side = { undated: IdeaView[]; dropped: IdeaView[] };
 type Closed = null | "approved" | "rejected";
+type Accepted = { accepted: number; closed: Record<string, Closed>; moved?: { id: string; date: string; time: string }[] };
 
-export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, initial, initialSide, readiness }: {
+export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, nowTime, initial, initialSide, readiness }: {
   brands: Brand[]; canCreate: boolean; canWrite: boolean; canApprove: boolean; today: string;
+  /** Round 9: the business's clock when the page was made («14:05», Riga): today's proposals at an earlier hour say «время прошло». */
+  nowTime?: string;
   initial: ProposalsData; initialSide: Side; readiness?: Readiness;
 }) {
   const toast = useToast();
@@ -94,17 +97,20 @@ export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, ini
   };
 
   async function take(it: IdeaView) {
-    const r = await post<{ accepted: number; closed: Record<string, Closed> }>("take", { action: "acceptIdeas", ids: [it.id] });
+    const r = await post<Accepted>("take", { action: "acceptIdeas", ids: [it.id] });
     if (!r) return;
-    toast.ok(t("content.proposals.taken", { when: `${it.date ? labelYmd(it.date) : ""}${it.time ? `, ${it.time}` : ""}` }));
+    // round 9: a proposal whose time had passed was put on the nearest free time by the server — the toast names the new time
+    const moved = r.moved?.find((m) => m.id === it.id);
+    toast.ok(moved ? t("content.proposals.takenMoved", { when: `${labelYmd(moved.date)}, ${moved.time}` }) : t("content.proposals.taken", { when: `${it.date ? labelYmd(it.date) : ""}${it.time ? `, ${it.time}` : ""}` }));
     closedNote(r.closed);
     if (edit?.id === it.id) closeIdea();
     await reload();
   }
   async function takeAll(list: IdeaView[]) {
-    const r = await post<{ accepted: number; closed: Record<string, Closed> }>("takeAll", { action: "acceptIdeas", ids: list.map((x) => x.id) });
+    const r = await post<Accepted>("takeAll", { action: "acceptIdeas", ids: list.map((x) => x.id) });
     if (!r) return;
     toast.ok(t("content.proposals.takenAll", { n: r.accepted }));
+    for (const m of r.moved ?? []) toast.ok(t("content.proposals.takenMoved", { when: `${labelYmd(m.date)}, ${m.time}` }));
     closedNote(r.closed);
     await reload();
   }
@@ -154,11 +160,12 @@ export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, ini
     goTo.current = p.goTo;
     return (
       <div className="space-y-4" data-testid="plan-below">
-        <ProposalsBlock data={data} period={{ from: p.from, to: p.to, brand: p.brand, month: p.view === "month" }} brands={slugs} today={today}
+        <ProposalsBlock data={data} period={{ from: p.from, to: p.to, brand: p.brand, month: p.view === "month" }} brands={slugs} today={today} nowTime={nowTime} held={p.held}
           canWrite={canWrite} canDecide={canDecide} busy={busy} readiness={readiness}
           onOpen={setEdit} onTake={(it) => void take(it)} onDrop={(it) => void drop(it)} onTakeAll={(l) => void takeAll(l)}
           onAskReject={setAskReject} onRestore={(id) => void restoreRun(id)} onShowWeek={(monday) => p.goTo(monday)} />
         <SideLists side={side} canWrite={canWrite} busy={busy} onOpen={setEdit}
+          rejected={data.rejected && !data.rejected.newer ? data.rejected : null} onRestoreRun={(id) => void restoreRun(id)}
           onRestore={async (it) => { const r = await post("restoreIdea", { action: "restore", id: it.id }); if (r) { toast.ok(t("content.planBoard.ideyaVernulas")); await reload(); } }} />
       </div>
     );
@@ -185,8 +192,15 @@ export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, ini
   );
 }
 
-/** «Идеи без даты» and «Убранные идеи»: closed, short, under the proposals (the calendar's «Без даты: N» leads here). */
-function SideLists({ side, canWrite, busy, onOpen, onRestore }: { side: Side; canWrite: boolean; busy: string | null; onOpen: (it: IdeaView) => void; onRestore: (it: IdeaView) => void }) {
+/**
+ * «Идеи без даты» and «Убранные идеи»: closed, short, under the proposals. Round 9: the count is said here only (the calendar no longer
+ * repeats «Без даты: N»); a rejected plan is brought back from «Убранные идеи» («Вернуть весь прежний план»), not from a plate next to
+ * the new proposals of the same week.
+ */
+function SideLists({ side, canWrite, busy, onOpen, onRestore, rejected, onRestoreRun }: {
+  side: Side; canWrite: boolean; busy: string | null; onOpen: (it: IdeaView) => void; onRestore: (it: IdeaView) => void;
+  rejected?: { runId: string; from: string; to: string } | null; onRestoreRun?: (runId: string) => void;
+}) {
   return (
     <>
       {side.undated.length > 0 && (
@@ -203,9 +217,14 @@ function SideLists({ side, canWrite, busy, onOpen, onRestore }: { side: Side; ca
           </ul>
         </details>
       )}
-      {side.dropped.length > 0 && (
+      {(side.dropped.length > 0 || (rejected && canWrite)) && (
         <details className="card p-3" data-testid="plan-dropped">
           <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.ubrannyeIdei", { length: side.dropped.length })}</summary>
+          {rejected && canWrite && onRestoreRun && (
+            <button type="button" className="btn-ghost mt-2 px-3" disabled={!!busy} onClick={() => onRestoreRun(rejected.runId)} data-testid="plan-restore-whole">
+              {t("content.planBoard.restoreWholePlan", { from: labelYmd(rejected.from), to: labelYmd(rejected.to) })}
+            </button>
+          )}
           <ul className="mt-2 space-y-1">
             {side.dropped.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate text-muted">{d.title}</span>

@@ -85,10 +85,10 @@ describe('«Ждут одобрения»: one obvious number on the calendar', 
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { SummaryLine } = await import('@/components/content/cal/summary-line');
     const empty = { ideas: 0, materials: 0, posts: 0, gaps: 7, review: 0, scheduled: 0, published: 0, failed: 0, reviewAll: 3 };
+    // round 9: the period's numbers are the legend chips only; this line names the posts of other dates that wait too
     const html = renderToStaticMarkup(createElement(SummaryLine, { counts: empty }));
-    expect(html.replace(/<[^>]+>/g, '')).toContain('Ждут одобрения 0 (всего 3)');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Ждут одобрения: всего 3');
     const same = renderToStaticMarkup(createElement(SummaryLine, { counts: { ...empty, review: 3 } }));
-    expect(same.replace(/<[^>]+>/g, '')).toContain('Ждут одобрения 3');
     expect(same).not.toContain('всего');
     const { readFileSync } = await import('node:fs');
     expect(readFileSync('src/components/content/cal/calendar-page.tsx', 'utf8')).not.toContain('cal-empty-ghost');

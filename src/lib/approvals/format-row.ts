@@ -11,7 +11,7 @@ export function postFormatIdOf(value: string): PostFormatId | null {
   if (/^(reels?|видео|ролик)/u.test(v)) return "reel";
   if (/^(carousel|карусел)/u.test(v)) return "carousel";
   if (/^(story|stories|сторис|стори)/u.test(v)) return "story";
-  if (/^(post|пост|фото|photo|для ленты)/u.test(v)) return "post";
+  if (/^(post|пост|фото|photo)/u.test(v)) return "post";
   return null;
 }
 export const postFormatWord = (id: PostFormatId): string => WORD[id];

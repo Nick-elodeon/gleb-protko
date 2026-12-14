@@ -9,6 +9,7 @@ import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { useToast } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { restorePatch } from "@/lib/pool/bulk-undo";
 import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 import { importNoteOf } from "@/lib/pool/import-note";
@@ -57,6 +58,8 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
 
   /** «Титры» on a video card: one click → a captions-only project from this pool video (brand language), the editor builds them. */
   const [capBusy, setCapBusy] = useState<string | null>(null);
+  // round 7: the brand of a photo changes only after a yes (one click moved it to the other brand's posts), and the toast can undo it
+  const [brandAsk, setBrandAsk] = useState<{ id: string; was: "polar" | "homestory" | null; to: "polar" | "homestory" | null; label: string } | null>(null);
   async function captions(c: PoolCard) {
     if (!c.assetId || !c.business || capBusy) return;
     setCapBusy(c.id); setErr(null);
@@ -166,7 +169,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                     const on = (open.business ?? null) === b;
                     return (
                       <button key={b ?? "none"} type="button" role="radio" aria-checked={on} data-testid={b ? `pool-brand-${b}` : "pool-no-brand"}
-                        onClick={() => { if (on || busy) return; const was = open.business ?? null; void patch(open.id, { business: b }).then((ok) => ok && toast.undo(t("content.poolGrid.brandSet", { biz: label }), () => void patch(open.id, { business: was }))); }}
+                        onClick={() => { if (on || busy) return; setBrandAsk({ id: open.id, was: open.business ?? null, to: b, label }); }}
                         className={clsx("min-h-[36px] flex-1 rounded-full px-3 text-sm font-medium transition-colors", on ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}>{label}</button>
                     );
                   })}
@@ -200,6 +203,13 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
           )}
         </div>
       )}
+      <ConfirmDialog open={!!brandAsk} onClose={() => setBrandAsk(null)} busy={busy} title={t("content.poolGrid.brandAskTitle", { biz: brandAsk?.label ?? "" })}
+        description={t("content.poolGrid.brandAskText")} confirmLabel={t("content.poolGrid.brandAskOk")} cancelLabel={t("content.common.otmena")}
+        onConfirm={async () => {
+          const ask = brandAsk; if (!ask) return;
+          setBrandAsk(null);
+          if (await patch(ask.id, { business: ask.to })) toast.undo(t("content.poolGrid.brandSet", { biz: ask.label }), () => void patch(ask.id, { business: ask.was }));
+        }} />
     </div>
   );
 }

@@ -150,7 +150,7 @@ describe("ru-экраны не изменились после выноса ст
 
   it("в lv те же экраны рисуются целиком: есть латышский текст там, где перевод есть, ключи наружу не торчат, пустых мест нет", () => {
     const lv = withLocale("lv", dump);
-    expect(lv).toContain("Apstiprināt drošos (2)");
+    expect(lv).toContain("Apstiprināt visu bez riska (2)");
     expect(lv).toContain("Gaida jūs");
     expect(lv).toContain("Šodien");
     expect(lv).not.toMatch(/(?<![\w/.-])(today|decisions|common|nav|shell|autopilot)\.[a-zA-Z]+\.[a-zA-Z0-9]{3,}(?![\w-])/);

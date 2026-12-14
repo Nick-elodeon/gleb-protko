@@ -651,7 +651,7 @@ function IdeaMore({ label, items }: { label: string; items: IdeaMoreItem[] }) {
   const cls = (it: IdeaMoreItem) => clsx("flex min-h-[44px] w-full items-center whitespace-nowrap rounded-xl px-3 text-left text-sm disabled:opacity-40", it.danger ? "text-ink hover:bg-bad/5 hover:text-bad-text focus-visible:text-bad-text" : "hover:bg-stone-2");
   const item = (it: IdeaMoreItem) => (
     <div key={it.key} className="contents">
-      {it.group && <p className="px-3 pb-1 pt-2 text-micro font-semibold uppercase tracking-wide text-muted" aria-hidden>{it.group}</p>}
+      {it.group && <p className="px-3 pb-1 pt-2 text-micro font-semibold text-muted" aria-hidden>{it.group}</p>}
       {it.href
         ? <Link role="menuitem" href={it.href} prefetch={false} onClick={() => setOpen(false)} data-testid={`idea-more-${it.key}`} className={cls(it)}>{it.label}</Link>
         : <button type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick?.(); }} data-testid={`idea-more-${it.key}`} data-danger={it.danger ? "" : undefined} className={cls(it)}>{it.label}</button>}

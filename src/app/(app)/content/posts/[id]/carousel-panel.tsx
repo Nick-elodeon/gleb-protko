@@ -464,7 +464,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                 className={clsx("relative block w-full rounded-xl border-2 p-0.5", i === index ? "border-primary" : "border-transparent")}>
                 {urls[i] ? <img src={urls[i]!} alt="" loading={i > 1 ? "lazy" : "eager"} className="block w-full rounded-lg bg-stone-2 object-cover" style={{ aspectRatio: aspect }} /> : <span className="block w-full rounded-lg bg-stone-2" style={{ aspectRatio: aspect }} />}
                 <span className="absolute bottom-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-micro font-bold text-white">{i + 1}</span>
-                {(s.claimsToReview?.length ?? 0) > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-warn" title={t("content.cw.flag")} />}
+                {(s.claimsToReview?.length ?? 0) > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-warn" title={t("content.cw.flag")} role="img" aria-label={t("content.cw.flag")} data-testid="cw-slide-flag" />}
                 {d.notes[i] && <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-bad" title={d.notes[i] ?? ""} />}
                 {dirty.includes(i) && <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-primary" aria-hidden />}
               </button>

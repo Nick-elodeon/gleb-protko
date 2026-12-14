@@ -23,6 +23,12 @@ export function dayLabel(d: Date, now: Date): string {
   return `${date} ${hmRiga(d)}`;
 }
 
+/** Round 4: «17:59 сегодня», «17:59 завтра», «17:59, 25 ноября» — a deadline always says its day («Отменить можно до 17:59 сегодня»). */
+export function untilLabel(d: Date, now: Date): string {
+  const dd = day(d), today = day(now), tomorrow = day(new Date(now.getTime() + 86_400_000));
+  return dd === today ? `${hmRiga(d)} ${tl("decisions.cardModel.segodnya")}` : dd === tomorrow ? `${hmRiga(d)} ${tl("decisions.cardModel.zavtra")}` : `${hmRiga(d)}, ${new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "long" }).format(d)}`;
+}
+
 const short = (s: string, n: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 export type CardCtx = {
@@ -69,7 +75,7 @@ export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
     // the post card was described with the real delivery plan (`describePost`): trust it first, then the connections
     instagram: typeof v.preview.manual === "boolean" ? !v.preview.manual : v.business ? c.caps.instagram[v.business] : c.caps.instagram.polar || c.caps.instagram.homestory,
     slotLabel: when === "now" ? tl("decisions.cardModel.seychas") : slotAt ? dayLabel(slotAt, c.now) : undefined,
-    cancelUntil: when === "now" ? undefined : slotAt ? hmRiga(new Date(slotAt.getTime() - 60_000)) : undefined,
+    cancelUntil: when === "now" ? undefined : slotAt ? untilLabel(new Date(slotAt.getTime() - 60_000), c.now) : undefined,
     adsWrite: c.caps.adsWrite, messageChannel: c.caps.messageChannel, to,
     amount: v.amountCents != null ? `${(v.amountCents / 100).toLocaleString(intlLocale(), { minimumFractionDigits: v.amountCents % 100 ? 2 : 0 })} €` : undefined,
     recipients: Number.isFinite(people) ? people : undefined,
@@ -99,7 +105,7 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
   const postWindow = v.kind === "post.publish" && !manual && v.preview.origin !== "video" && v.entity?.type === "post" ? `${v.entity.href}${v.entity.href.includes("?") ? "&" : "?"}approve=1&returnTo=${encodeURIComponent("/")}` : null;
   return {
     id: v.id, kind: v.kind, type: verbs.type, business: v.business ?? "all",
-    topic: chip === "other" ? (/^[a-z]+\.[a-z_]+$/i.test(v.kindLabel) ? kindLabel(v.kind) : v.kindLabel) : chipLabel(chip),
+    topic: v.kind === "post.publish" ? tl("decisions.rank.chip.post") : chip === "other" ? (/^[a-z]+\.[a-z_]+$/i.test(v.kindLabel) ? kindLabel(v.kind) : v.kindLabel) : chipLabel(chip),
     source: v.source.kind === "human" ? { kind: "human", name: v.source.name ?? undefined } : { kind: v.source.kind },
     title: short(humanizeIsoText(safeTitle(v.kind, v.title), c.now), 90),
     preview: {

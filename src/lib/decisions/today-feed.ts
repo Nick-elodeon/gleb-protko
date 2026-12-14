@@ -3,6 +3,7 @@
  * approvals ожидающие → без устаревших и без карточек с невыполнимым условием → ранг → склейка дублей → модели карточек.
  * Пакет «Одобрить безопасные»: только то, что `batchBlocker` пускает (белый список).
  */
+import { postFormatIdOf } from "@/lib/approvals/format-row";
 import type { Session } from "@/lib/auth";
 import type { DecisionCardModel } from "@/lib/contracts";
 import { approvalViews, pendingApprovalsFor } from "@/lib/approvals/views";
@@ -60,7 +61,8 @@ export async function buildTodayFeed(s: Session, opts: { business?: string; now?
   const cards = await Promise.all(kept.map(async (v): Promise<FeedCard> => {
     let slotAt: Date | null = null;
     if (v.kind === "post.publish" && (v.payload as { when?: unknown }).when === "slot" && caps.instagram[v.business ?? "polar"]) {
-      const fmt = String((v.preview.rows as [string, string][] | undefined)?.find((r) => r[0] === "Формат")?.[1] ?? "carousel");
+      // the row holds the glossary word («Карусель», «Фото»): back to the format id for the slot grid
+      const fmt = postFormatIdOf(String((v.preview.rows as [string, string][] | undefined)?.find((r) => r[0] === "Формат")?.[1] ?? "carousel")) ?? "carousel";
       try { slotAt = await (await import("@/lib/posts")).nextSlot(fmt as never, now, v.business ?? "polar"); } catch { slotAt = null; }
     }
     return {

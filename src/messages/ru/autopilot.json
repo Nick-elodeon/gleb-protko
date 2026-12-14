@@ -3,7 +3,7 @@
   "autopilot.adsBacktest.cardCheckCases": "Проверено случаев: {n}",
   "autopilot.adsBacktest.cardCheckRight": "Верно в {precision} % случаев",
   "autopilot.adsBacktest.cardTitle": "Пусть ИИ сам ставит на паузу убыточное?",
-  "autopilot.adsBacktest.cardWaits": "Проверка пройдена. Вопрос «Пусть ИИ сам ставит на паузу убыточное?» ждёт вас в «Решениях».",
+  "autopilot.adsBacktest.cardWaits": "Проверка пройдена. Вопрос «Пусть ИИ сам ставит на паузу убыточное?» — в списке «Ждут вас».",
   "autopilot.adsBacktest.cardWhy": "ИИ проверил себя на истории и в тени ({days} дн.): случаев {n}, верно в {precision} %, хуже стало бы в {worse} %. Он ставит на паузу только то, что тратит без заявок, в пределах ваших потолков.",
   "autopilot.adsBacktest.fewData": "Пока мало истории: нужно ещё {need}.",
   "autopilot.adsBacktest.handoffText": "В Meta Business откройте системного пользователя панели и выдайте право «Управление рекламой» (ads_management). Затем подключите Meta заново в панели. Без этого ИИ только смотрит рекламу и не может ничего поставить на паузу.",
@@ -18,7 +18,7 @@
   "autopilot.adsBacktest.noData": "Пока нет данных рекламы: проверять не на чем.",
   "autopilot.adsBacktest.notReady": "Проверка пройдена, но самой автопаузы в панели пока нет: ИИ продолжает спрашивать вас.",
   "autopilot.adsBacktest.openConnections": "Открыть подключения",
-  "autopilot.adsBacktest.openDecisions": "Открыть «Решения»",
+  "autopilot.adsBacktest.openDecisions": "Открыть «Ждут вас»",
   "autopilot.adsBacktest.openTargets": "Открыть «Цели и бюджет»",
   "autopilot.adsBacktest.progDays": "ещё {k} дн. наблюдения",
   "autopilot.adsBacktest.progIncidents": "{d} дней без сбоев",
@@ -189,5 +189,5 @@
   "autopilot.runError.toPerson": "шаг передан человеку.",
   "autopilot.runError.toRules": "показан расчёт без ИИ.",
   "autopilot.taskId.etotShagNaznachenDrugomu": "Этот шаг назначен другому сотруднику — вы можете только посмотреть.",
-  "autopilot.taskId.resheniya": "← Решения"
+  "autopilot.taskId.resheniya": "← Ждут вас"
 }

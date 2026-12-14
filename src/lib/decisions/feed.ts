@@ -11,6 +11,7 @@
  * Wave 2B (this file): the union gets approvals (`approvals.status='pending'` on me / my role / my delegation, snoozed ones hidden)
  * and failures of automation (owner only); «Решено» gets decided approvals, the new tab «Истекло» the expired ones with the reason.
  */
+import { plainTitle } from "./plain-title";
 import { humanizeIsoText } from "./human-time";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -176,7 +177,8 @@ function sortMine(items: DecisionItem[]): DecisionItem[] {
 }
 
 /** Round 3: no raw ISO moment reaches a person — «до 2026-12-03T07:05:22.966Z» → «до 3 дек, 09:05» (human-time.ts). */
-const human = (items: DecisionItem[]): DecisionItem[] => items.map((i) => ({ ...i, title: humanizeIsoText(i.title), ...(i.body ? { body: humanizeIsoText(i.body) } : {}) }));
+// round 4: no internal task numbers («T-646») and no technical words in the rows (plain-title.ts)
+const human = (items: DecisionItem[]): DecisionItem[] => items.map((i) => ({ ...i, title: plainTitle(humanizeIsoText(i.title)), ...(i.body ? { body: plainTitle(humanizeIsoText(i.body)) } : {}) }));
 
 export async function decisionsFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
   return human(await rawFeed(s, tab, filters));

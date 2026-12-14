@@ -46,6 +46,8 @@ export type OwnerTodayProps = {
   initialChip?: "money" | "clients" | "content" | "ads";
   /** Время проверки для пустой ленты: «07:30». */
   now: Date;
+  /** Round 4: «Ждут вас» — the one number of the header, the menu and /decisions, with its parts. */
+  waiting?: { total: number; groups: { posts: number; decisions: number; tasks: number } };
 };
 
 /** Пустая лента (03-spec §4.5): честно, с причиной. «Правила ничего не нашли» запрещено. */
@@ -99,7 +101,7 @@ export function OwnerToday(p: OwnerTodayProps) {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,880px)_320px]">
       <div className="min-w-0 space-y-6">
         {p.line && p.line.items.length > 0 && <OwnerLine line={p.line} />}
-        <Feed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={p.canBatch} initialChip={p.initialChip} empty={<FeedEmpty ai={p.ai} checked={p.checked} feed={feed} now={p.now} />} />
+        <Feed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={p.canBatch} initialChip={p.initialChip} summary={p.waiting} empty={<FeedEmpty ai={p.ai} checked={p.checked} feed={feed} now={p.now} />} />
         {blockedLine(feed.blocked) && (
           <p className="text-body text-ink-2">{blockedLine(feed.blocked)!.text} — <Link href={blockedLine(feed.blocked)!.href} className="link">{t("today.ownerToday.otkryt")}</Link></p>
         )}

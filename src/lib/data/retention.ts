@@ -140,7 +140,7 @@ export async function buildRetentionReport(now = new Date(), opts: { actor?: Act
       title: `Хранение данных: к удалению ${words(cand.items.length, "позиция", "позиции", "позиций")} (отчёт №${report.number})`,
       summary: "Пробный просмотр: пока ничего не удалено. После вашего решения удалится только то, что в отчёте и всё ещё старше срока.",
       payload: { reportId: report.id }, risk: "high", requestedBy: null, reversible: false, business: null,
-      preview: { rows, text: "Список клиентов и дат — в Настройки → Данные → Сроки хранения. Решение требует кода, если включена 2FA." },
+      preview: { rows, text: "Список клиентов и дат — в Настройки → Данные → Сроки хранения. Решение подтверждается кодом из приложения, если вход с кодом включён." },
       checks: [{ label: "Пробный просмотр: ничего не удалено", ok: true }, { label: "Удаляется без возврата после одобрения", ok: true }],
       why: "Ежедневная проверка сроков хранения (правила в настройках).", entityVersion: retentionFingerprint(cand.items, rules),
     });

@@ -294,7 +294,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         {/* owner 09.12: «Видео» here = his video posts (drafts / approved / published) to open, edit and publish — not the montage
             start page; a new video starts from «Новое видео». */}
         {/* P2-8: the format is chosen here only (the second «Любой формат» list is gone) */}
-        {([["", t("content.libraryView.tabAll")], ["carousel", t("content.libraryView.tabKarusel")], ...(video ? [["reel", t("content.libraryView.tabVideo")]] : []), ["story", t("content.wp4.lib.tabStory")], ["post", t("content.wp4.lib.tabPost")]] as const).map(([f, label]) => (
+        {/* round 4: the glossary order and words — Reels · Карусели · Фото · Сторис (+ Threads) */}
+        {([["", t("content.libraryView.tabAll")], ...(video ? [["reel", t("content.libraryView.tabVideo")]] : []), ["carousel", t("content.libraryView.tabKarusel")], ["post", t("content.wp4.lib.tabPost")], ["story", t("content.wp4.lib.tabStory")]] as const).map(([f, label]) => (
           <button key={f || "all"} type="button" aria-pressed={format === f} data-testid={`library-tab-${f || "all"}`} onClick={() => setFormat(f)}
             className={clsx("rounded-full px-3 py-1.5 text-sm font-semibold", format === f ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink")}>{label}</button>
         ))}

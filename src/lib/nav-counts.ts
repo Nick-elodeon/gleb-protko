@@ -2,7 +2,7 @@ import { and, eq, inArray, lt, sql, gt, or, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { outboxCount } from "@/lib/outbox-count";
 import { getSession, type Session } from "@/lib/auth";
-import { decisionsCount, readyApprovalCounts } from "@/lib/decisions/feed";
+import { decisionsCount, mineSummary, readyApprovalCounts } from "@/lib/decisions/feed";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import type { Counts } from "@/components/nav-config";
 import { awaitingApprovalCond } from "@/lib/content/awaiting-approval";
@@ -30,7 +30,8 @@ export async function navCounts(biz: Biz, session?: Session | null): Promise<Cou
     // Новое меню: у «Рекламы» и «Контента» число карточек «Контент» и «Реклама» из ленты «Ждёт вас», а не все посты в статусе «Готов» (их число росло само и не совпадало со списком).
     v2 && s ? readyApprovalCounts(s, business).catch(() => undefined) : Promise.resolve(undefined),
   ]);
-  const decisionsN = v2 && s ? ready?.total ?? (await decisionsCount(s, { business, hideUnmet: true }).catch(() => undefined)) : decisions;
+  // round 4: the badge of «Сегодня»/«Решения» is THE «Ждут вас» number — the same rows as the header «✓ N» and the /decisions tab (mineSummary)
+  const decisionsN = v2 && s ? await mineSummary(s, { business, hideUnmet: true }).then((r) => r.total).catch(() => ready?.total) : decisions;
   const approvalsN = ready ? (ready.byChip.content ?? 0) + (ready.byChip.ads ?? 0) : approvals.n;
   return { inbox: inbox.n, tasks: tasks.n, overdue: overdue.n, approvals: approvalsN, orders: orders.n, outbox, ...(decisionsN !== undefined ? { decisions: decisionsN } : {}) };
 }

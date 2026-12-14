@@ -14,6 +14,8 @@ import { opensFullCard, type Chip } from "@/lib/decisions/rank";
 import { t } from "@/i18n";
 import { rejectLabel } from "@/components/ui/decision-card";
 import { groupFeed, type FeedGroup } from "@/lib/decisions/groups";
+import { waitingBreakdown } from "@/lib/decisions/waiting-text";
+import Link from "next/link";
 
 export type FeedDTO = { cards: FeedCard[]; counts: Record<Chip | "all", number>; safe: { id: string; title: string }[] };
 
@@ -31,7 +33,13 @@ type ApprovalRes = { ok?: boolean; message?: string; approval?: { exec: { state:
  * Лента «Ждёт вас» (03-spec §4.2): чипы-фильтры, карточки решений, «Ещё N ждут», пакет «Одобрить безопасные».
  * На виду 5 карточек (телефон 3). Решённая карточка 5 секунд показывает состояние на месте, затем уходит.
  */
-export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChip }: { feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode; initialChip?: Chip }) {
+export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChip, summary, inList = false }: {
+  feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode; initialChip?: Chip;
+  /** Round 4: THE «Ждут вас» number (mineSummary: the header «✓ N», the menu badge, /decisions) with its parts; the cards are its approvals. */
+  summary?: { total: number; groups: Record<FeedGroup, number> };
+  /** On /decisions the page title already says «Ждут вас: N — …»: the cards get a plain heading without a second number. */
+  inList?: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
@@ -124,7 +132,17 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
   return (
     <section aria-label={t("today.todayFeed.zhdetVas")} className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="h2 min-w-0">{t("today.todayFeed.zhdetVas2")}<span className="num">{waiting}</span></h2>
+        {inList ? <h2 className="h2 min-w-0">{t("decisions.waiting.cards")}</h2> : (
+          <div className="min-w-0">
+            <h2 className="h2" data-testid="waiting-total">{t("today.todayFeed.zhdetVas2")}<span className="num">{summary ? Math.max(waiting, summary.total - gone.size) : waiting}</span></h2>
+            {summary && summary.total > 0 && (
+              <p className="text-small text-muted" data-testid="waiting-parts">
+                {waitingBreakdown(summary.groups)}
+                {summary.total > feed.cards.length && <> · <Link className="link" href="/decisions">{t("decisions.waiting.restLink", { n: summary.total - feed.cards.length })}</Link></>}
+              </p>
+            )}
+          </div>
+        )}
         {canBatch && feed.safe.length > 0 && (
           <span className="ml-auto inline-flex items-center gap-1">
             <button type="button" className="btn-ghost min-h-11" onClick={() => setBatchOpen(true)}><span className="max-sm:hidden">{t("today.todayFeed.odobritBezopasnye", { length: feed.safe.length })}</span><span className="sm:hidden">{t("today.todayFeed.bezopasnye", { length: feed.safe.length })}</span></button>

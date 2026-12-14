@@ -37,3 +37,12 @@ export function groupCounts(items: readonly { kind: string; approvalKind?: strin
   for (const it of items) out[feedGroupOf(it)] += 1;
   return out;
 }
+
+/**
+ * Round 4 (14.12): ONE number «Ждут вас» — the header «✓ N», the badge of «Сегодня», the title and the tab of /decisions and the
+ * heading on «Сегодня» are all `mineSummary().total` (the rows of the list). The parts say what it is made of, in the list order:
+ * «Ждут вас: 13 — 3 поста, 5 решений, 5 задач». The cards on «Сегодня» are the approvals of it; the rest opens in «Ждут вас».
+ */
+export function waitingParts(groups: Record<FeedGroup, number>): { group: FeedGroup; n: number }[] {
+  return FEED_GROUP_ORDER.filter((g) => groups[g] > 0).map((g) => ({ group: g, n: groups[g] }));
+}

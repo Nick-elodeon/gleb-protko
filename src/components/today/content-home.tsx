@@ -14,7 +14,7 @@ import { Icon } from "@/components/ui";
 import { DesignGallery, lookName } from "@/components/content/carousel/design-gallery";
 import { formatName } from "@/components/content/carousel/format-pill";
 import { readDesign, writeDesign, type DesignChoice } from "@/components/content/carousel/design-choice";
-import { FORMAT_IDS, formatSize, parseStoredFormat, readStoredFormat, writeStoredFormat, type CanvasFormat } from "@/lib/content/carousel/format";
+import { FORMAT_IDS, parseStoredFormat, readStoredFormat, writeStoredFormat, type CanvasFormat } from "@/lib/content/carousel/format";
 import { api } from "@/lib/api-client";
 import { uploadFile } from "@/components/marketing/pool-uploader";
 import { currentLocale, intlLocale, t } from "@/i18n";
@@ -374,7 +374,7 @@ export function HomeComposer(p: HomeComposerProps) {
               </button>
             )}
             {!planMode && <PillSelect icon="post" label={t("content.cfmt.label")} prefix={t("content.home.format")} value={format} onChange={(v) => pickFormat(parseStoredFormat(v))} disabled={busy}
-              options={FORMAT_IDS.map((f) => ({ value: f, label: `${formatName(f)} ${formatSize(f)}` }))} />}
+              options={FORMAT_IDS.map((f) => ({ value: f, label: formatName(f) }))} />}
           </div>
           <button type="submit" className="btn-primary min-h-[44px] shrink-0 gap-1.5 px-4" title={planMode ? t("content.home.planShortcut") : t("content.home.shortcut")} disabled={busy || (planMode && Boolean(planReason))}>
             <span>{uploading ? t("content.home.uploading", { done: uploading.done, total: uploading.total }) : isNavigating ? t("content.home.opening") : planMode ? planReason || t("content.home.planSubmit") : t("content.home.openStudio")}</span>

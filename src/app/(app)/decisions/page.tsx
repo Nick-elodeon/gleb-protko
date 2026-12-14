@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getScope } from "@/lib/scope";
 import { dm } from "@/lib/time";
-import { decisionsFeed, decisionsTabCounts, type DecisionItem, type DecisionTab } from "@/lib/decisions/feed";
+import { decisionsFeed, decisionsTabCounts, groupKey, type DecisionItem, type DecisionTab } from "@/lib/decisions/feed";
+import { groupCounts } from "@/lib/decisions/groups";
+import { waitingLine } from "@/lib/decisions/waiting-text";
 import { PageHeader, Tabs } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OutboxCard } from "@/components/tasks/outbox";
@@ -90,7 +92,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title={tl("decisions.decisions.resheniya")} sub={tl("decisions.decisions.vseChtoZhdetVashego")} />
+      {/* round 4: the page is «Ждут вас»; its number and parts are the header «✓ N» and the menu badge (one definition: mineSummary) */}
+      <PageHeader title={tl("decisions.waiting.title")} sub={tab === "mine" && !filters.kind ? `${waitingLine(counts.mine, groupCounts(items.map(groupKey)))}. ${tl("decisions.waiting.sub")}` : tl("decisions.decisions.vseChtoZhdetVashego")} />
       <Tabs active={q(tab)} items={[
         { href: q("mine"), label: tl("decisions.common.zhdutMenya"), count: counts.mine },
         { href: q("mentions"), label: tl("decisions.decisions.upominaniyaINaznacheniya"), count: counts.mentions },
@@ -126,7 +129,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
           {feed
             ? <>
                 {batches.length > 0 && <ApprovalsBoard items={[]} mode="pending" owner={owner} openBatches={batches} />}
-                {feed.cards.length > 0 && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll />}
+                {feed.cards.length > 0 && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll inList />}
               </>
             : (approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
           {section(tl("decisions.decisions.otpravitVruchnuyuKanalNe"), outbox.length, (

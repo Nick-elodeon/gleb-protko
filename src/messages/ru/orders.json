@@ -1,7 +1,7 @@
 {
   "orders.aiTools.bezNazvaniya": "Без названия",
   "orders.aiTools.chernovikKpOtIi": "Черновик КП от ИИ",
-  "orders.aiTools.chernovikKpZhdetVas": "Черновик КП ждёт вас в «Решениях»",
+  "orders.aiTools.chernovikKpZhdetVas": "Черновик КП — в списке «Ждут вас»",
   "orders.aiTools.dobavitVTablicu": "Добавить в таблицу",
   "orders.aiTools.dobavlenoStrokProverteIh": "Добавлено строк: {length}. Проверьте их и нажмите «Сохранить»",
   "orders.aiTools.gostinayaDvaOknaShirina": "Гостиная, два окна, ширина 2,4 м, высота 2,6, портьеры лён…",
@@ -206,7 +206,7 @@
   "orders.id.perepiska": "Переписка",
   "orders.id.poshivShtor": "Пошив штор",
   "orders.id.poslednieFoto": "Последние фото",
-  "orders.id.poziciiIKolichestvaPodbirayutsya": "Позиции и количества подбираются из замера и каталога, цены берёт система из каталога. Черновик появится в «Решениях».",
+  "orders.id.poziciiIKolichestvaPodbirayutsya": "Позиции и количества подбираются из замера и каталога, цены берёт система из каталога. Черновик появится в «Ждут вас».",
   "orders.id.poziciiNeZapolneny": "Позиции не заполнены.",
   "orders.id.poziciiZakaza": "Позиции заказа",
   "orders.id.poziciy": "Позиций",

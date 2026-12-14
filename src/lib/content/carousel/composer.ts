@@ -329,7 +329,7 @@ export const carouselComposer = defineAgent<ComposerInput, ComposerOutput>({
   key: "carousel_composer", title: "Композиция карусели", feature: "carousel",
   purpose: "Собирает слайды (роль, заголовок, текст, визуал, источники утверждений) и подпись карусели по брифу, бренду и проверенным данным товара.",
   context: (_e, i) => contextOf(i, "compose"),
-  humanForm: { title: "Собрать слайды карусели вручную", prefill: (ctx) => manualPrefill(ctx), dueDays: 2 },
+  humanForm: { title: "Сделать слайды карусели без ИИ", prefill: (ctx) => manualPrefill(ctx), dueDays: 2 },
   apply: async (out, ctx) => { if (committer) await committer(out, { postId: ctx.input.postId, source: ctx.mode === "ai" ? "ai" : "manual", actorId: ctx.actor.kind === "user" ? ctx.actor.id ?? null : null, aiRunId: ctx.runId }); },
 });
 

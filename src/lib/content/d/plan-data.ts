@@ -214,10 +214,16 @@ async function requestPlanApproval(tx: TxLike, runId: string, businesses: Busine
   const placeholders = rows.filter((r) => (r.details as { placeholder?: boolean }).placeholder).length;
   const mode = modes.includes("ai") ? "ИИ" : modes.includes("manual") ? "вручную" : "ротация рубрик";
   const single = businesses.length === 1 ? businesses[0] : null;
+  // round 4: the card counts the run's ideas like the plan board and the calendar (isPlanIdea): the Threads texts made by the run included
+  const threadsN = (await tx.select({ id: schema.contentIdeas.id }).from(schema.contentIdeas)
+    .where(and(eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.source, "threads"), ne(schema.contentIdeas.status, "dropped")))).filter((r) => !ids.includes(r.id)).length;
+  const total = rows.length + threadsN;
+  const ideasWord = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "идея" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "идеи" : "идей"}`;
+  const split = threadsN ? ` (${rows.length} для Instagram/Facebook, ${threadsN} для Threads)` : "";
   return requestApproval(tx, {
     kind: "content.plan", entity: { type: "plan_run", id: runId }, business: single, requestedBy: null, risk: "low", reversible: true, aiRunId,
-    title: `Контент-план: ${rows.length} идей${single ? ` · ${single === "polar" ? "Polar" : "HomeStory"}` : ""}`,
-    summary: `${rows.length} идей на ${result.days ?? 7} дн. Составлено: ${mode}.`,
+    title: `Контент-план: ${ideasWord(total)}${single ? ` · ${single === "polar" ? "Polar" : "HomeStory"}` : ""}`,
+    summary: `${ideasWord(total)}${split} на ${result.days ?? 7} дн. Составлено: ${mode}.`,
     why: mode === "ИИ" ? "План составил ИИ по слотам бренда, рубрикам, поводам и тому, что уже опубликовано. Цены и сроки он не придумывает." : "Без ключа ИИ: рубрики чередуются по долям, повод ставится на ближайший свободный день. Заготовки нужно дописать.",
     payload: { runId, ideaIds: ids, createDrafts: true },
     preview: { lines },

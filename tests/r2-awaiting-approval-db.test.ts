@@ -122,7 +122,7 @@ describe("«Ждёт одобрения»: one number everywhere", () => {
     expect((await decisionsTabCounts(s, {})).mine).toBe(all.items.length);
     const grouped = groupFeed(all.items, (i) => ({ kind: i.kind, approvalKind: i.approval?.kind ?? null }));
     expect(grouped.map((g) => g.group)).toEqual(["posts", "tasks"]);
-    expect(grouped[1]!.items.map((i) => i.title).sort()).toEqual(["Собрать слайды карусели вручную", "Хранение данных"]);
+    expect(grouped[1]!.items.map((i) => i.title).sort()).toEqual(["Сделать слайды карусели без ИИ", "Хранение данных"]);
     // HomeStory chosen in the header: no Polar post in the list, and the number is its rows
     const hs = await mineSummary(s, { business: "homestory" });
     expect(hs.items.filter((i) => i.approval?.kind === "post.publish").map((i) => i.business)).toEqual(["homestory"]);

@@ -26,6 +26,7 @@ import { CloseDayScreen, type PlanDTO } from "@/components/today/close-day";
 import type { Business } from "@/lib/db/schema";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { buildTodayFeed } from "@/lib/decisions/today-feed";
+import { mineSummary } from "@/lib/decisions/feed";
 import { holdsAuthority } from "@/lib/approvals/policy";
 import { sweepApprovals } from "@/lib/approvals/service";
 import { ownerLine } from "@/lib/numbers";
@@ -116,6 +117,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       owner ? loadSetup(session, now) : Promise.resolve(null),
       aiDay(now), checkedToday(now), aiStatus(now).catch(() => null), homeContentProps(session, scope),
     ]);
+    // round 4: «Ждут вас N» here is the same number as the header «✓ N» and the menu badge (mineSummary), with its parts
+    const waiting = await mineSummary(session, { business: single, hideUnmet: true }).then((r) => ({ total: r.total, groups: r.groups })).catch(() => undefined);
     // менеджер HomeStory: «Мои заявки сегодня» над лентой (П9, 03-spec §3.2); деньги в этом блоке не показываем
     const myLeads = session.role === "manager" && session.job === "manager" && session.businesses.includes("homestory") ? await myLeadsToday(session.userId, session.businesses.filter((b) => b === "homestory")) : null;
     const ai: AiNow = !st || !st.connected ? { kind: "off" } : st.paused ? { kind: "paused" } : !st.ready ? { kind: "exhausted", limit: eurC(st.monthlyCents) } : { kind: "ok" };
@@ -135,7 +138,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
         {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         <OwnerToday
-          line={lineModel(total, now, perBiz)} feed={feed} setup={setup} canBatch={holdsAuthority(session, {})}
+          line={lineModel(total, now, perBiz)} feed={feed} waiting={waiting} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
           agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />

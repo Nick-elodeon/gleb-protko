@@ -7,6 +7,9 @@ import { api } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
+import { IdeaBoard } from "@/components/content/ie/idea-board";
+import { MontageBoard } from "@/components/content/ie/montage-board";
+import { t } from "@/i18n";
 
 type Biz = "polar" | "homestory";
 type Card = { id: string; title: string; angle: string | null; kind: string; sourceUrl: string | null; observedAt: string | null };
@@ -183,6 +186,12 @@ export function TrendsView({ businesses, canWrite, canLab, scope = "all" }: { bu
             : <EmptyState type="first" title="Своих трендов пока нет" text="Увидели тренд в TikTok или Instagram? Запишите одной строкой." />}
         </>
       )}
+
+      {/* round 8 self-review 14.12: «Аналитика» (leaders of ideas, the montage review) moved here from «План», where it read as one more list of ideas */}
+      <details className="card p-3" data-testid="trends-analytics">
+        <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.analytics")} <span className="font-normal text-muted">· {t("content.proposals.analyticsHint")}</span></summary>
+        <div className="mt-3 space-y-5"><IdeaBoard business={biz} /><MontageBoard business={biz} /></div>
+      </details>
 
       {setOpen && d && <SettingsDialog biz={biz} init={d.settings as Settings} geos={(d.meta?.geos ?? { LV: "Латвия" }) as Record<string, string>} onClose={() => setSetOpen(false)} onSaved={() => { setSetOpen(false); void load(); }} />}
       {linkOpen && <TextDialog title="Ссылки на ролики" hint="По одной на строке: YouTube, TikTok или Telegram." label="Ссылки" rows={6} onClose={() => setLinkOpen(false)}

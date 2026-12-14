@@ -10,8 +10,6 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { CalendarPage, type CalendarPeriod } from "@/components/content/cal/calendar-page";
-import { IdeaBoard } from "@/components/content/ie/idea-board";
-import { MontageBoard } from "@/components/content/ie/montage-board";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { labelYmd, addDaysYmd, FORMAT_LABEL, type Biz } from "@/lib/content/d/pure";
 import { runsOf } from "@/lib/content/plan-proposals-view";
@@ -162,14 +160,6 @@ export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, ini
           onAskReject={setAskReject} onRestore={(id) => void restoreRun(id)} onShowWeek={(monday) => p.goTo(monday)} />
         <SideLists side={side} canWrite={canWrite} busy={busy} onOpen={setEdit}
           onRestore={async (it) => { const r = await post("restoreIdea", { action: "restore", id: it.id }); if (r) { toast.ok(t("content.planBoard.ideyaVernulas")); await reload(); } }} />
-        {/* analytics, not the main path: one closed section at the bottom */}
-        <details className="card p-3" data-testid="plan-analytics">
-          <summary className="cursor-pointer text-sm font-semibold">{t("content.planBoard.analytics")} <span className="font-normal text-muted">· {t("content.proposals.analyticsHint")}</span></summary>
-          <div className="mt-3 space-y-5">
-            {(p.brand === "all" ? businesses : businesses.filter((b) => b === p.brand)).map((b) => <IdeaBoard key={b} business={b} />)}
-            {(p.brand === "all" ? businesses : businesses.filter((b) => b === p.brand)).map((b) => <MontageBoard key={`m-${b}`} business={b} />)}
-          </div>
-        </details>
       </div>
     );
   };

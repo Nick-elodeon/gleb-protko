@@ -1871,7 +1871,6 @@
   "content.cw.saveEdits": "Saglabāt labojumus",
   "content.cw.stateCaptionDirty": "Paraksts nav saglabāts",
   "content.postPage.package": "Lejupielādēt paketi manuālai publicēšanai",
-  "content.realise.plain.generic": "Izveidot ierakstu pēc šīs idejas: galvenais — pirmajās sekundēs, īsi un saviem vārdiem. Idejas detalizēto scenāriju MI ņems vērā pats.",
   "content.realise.contextLabel": "Idejas scenārijs no plāna (MI, cilvēkam netiek rādīts):",
   "content.realise.speechAuto": "Auto",
   "content.realise.speechAutoHeard": "Auto · {lang}",
@@ -1942,5 +1941,18 @@
   "content.planList.sumDecisionLabel": "Gatavi pirkt",
   "content.planList.openThreads": "Atvērt Threads lentē",
   "content.cal.chip.planTip": "Laiks no plāna: ieraksts vēl nav ieplānots",
-  "content.cal.chip.atTip": "Publicēšanas laiks"
+  "content.cal.chip.atTip": "Publicēšanas laiks",
+  "content.planBoard.weekPast": "Nedēļa ir pagājusi",
+  "content.planBoard.toThisWeek": "Uz šo nedēļu",
+  "content.cal.empty.past": "Nedēļa ir pagājusi",
+  "content.cal.empty.toToday": "Uz šodienu",
+  "content.cal.empty.pastMonth": "Mēnesis ir pagājis",
+  "content.realise.plain.reel": "Izveidot Reels pēc šīs idejas: galvenais — pirmajās sekundēs, īsi un saviem vārdiem. Idejas detalizēto scenāriju MI ņems vērā pats.",
+  "content.realise.plain.carousel": "Izveidot karuseli pēc šīs idejas: galvenais — pirmajā slaidā, īsi un saviem vārdiem. Idejas detalizēto scenāriju MI ņems vērā pats.",
+  "content.realise.plain.post": "Izveidot ierakstu ar foto pēc šīs idejas: galvenais — paraksta pirmajā rindā, īsi un saviem vārdiem. Idejas detalizēto scenāriju MI ņems vērā pats.",
+  "content.realise.plain.story": "Izveidot stāstu pēc šīs idejas: galvenais — pirmajā slaidā, īsi un saviem vārdiem. Idejas detalizēto scenāriju MI ņems vērā pats.",
+  "content.realise.photosByDate": "Dienas — pēc uzņemšanas datuma (ja tā nav — pēc augšupielādes datuma), kā sadaļā «Foto un video».",
+  "content.poolGrid.brandAskTitle": "Pārvietot foto uz «{biz}»?",
+  "content.poolGrid.brandAskText": "Foto tiks piedāvāts šī zīmola ierakstiem, nevis iepriekšējā. Atgriezt var uzreiz ar «Atcelt» vai tepat.",
+  "content.poolGrid.brandAskOk": "Pārvietot"
 }

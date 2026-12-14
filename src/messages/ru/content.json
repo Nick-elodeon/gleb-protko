@@ -1871,7 +1871,6 @@
   "content.cw.saveEdits": "Сохранить правки",
   "content.cw.stateCaptionDirty": "Подпись не сохранена",
   "content.postPage.package": "Скачать пакет для ручной публикации",
-  "content.realise.plain.generic": "Сделать пост по этой идее: главное — в первых секундах, коротко и своими словами. Подробный сценарий идеи ИИ учтёт сам.",
   "content.realise.contextLabel": "Сценарий идеи из плана (для ИИ, человеку не показывается):",
   "content.realise.speechAuto": "Авто",
   "content.realise.speechAutoHeard": "Авто · {lang}",
@@ -1942,5 +1941,18 @@
   "content.planList.sumDecisionLabel": "Готовы купить",
   "content.planList.openThreads": "Открыть в Ленте Threads",
   "content.cal.chip.planTip": "Время из плана: пост ещё не запланирован",
-  "content.cal.chip.atTip": "Время публикации"
+  "content.cal.chip.atTip": "Время публикации",
+  "content.planBoard.weekPast": "Неделя прошла",
+  "content.planBoard.toThisWeek": "К текущей неделе",
+  "content.cal.empty.past": "Неделя прошла",
+  "content.cal.empty.toToday": "К сегодняшнему дню",
+  "content.cal.empty.pastMonth": "Месяц прошёл",
+  "content.realise.plain.reel": "Сделать Reels по этой идее: главное — в первых секундах, коротко и своими словами. Подробный сценарий идеи ИИ учтёт сам.",
+  "content.realise.plain.carousel": "Сделать карусель по этой идее: главное — на первом слайде, коротко и своими словами. Подробный сценарий идеи ИИ учтёт сам.",
+  "content.realise.plain.post": "Сделать пост с фото по этой идее: главное — в первой строке подписи, коротко и своими словами. Подробный сценарий идеи ИИ учтёт сам.",
+  "content.realise.plain.story": "Сделать сторис по этой идее: главное — на первом слайде, коротко и своими словами. Подробный сценарий идеи ИИ учтёт сам.",
+  "content.realise.photosByDate": "Дни — по дате съёмки (если её нет — по дате загрузки), как в «Фото и видео».",
+  "content.poolGrid.brandAskTitle": "Перенести фото в «{biz}»?",
+  "content.poolGrid.brandAskText": "Фото будет предлагаться для постов этого бренда, а не прежнего. Вернуть можно сразу кнопкой «Отменить» или здесь же.",
+  "content.poolGrid.brandAskOk": "Перенести"
 }

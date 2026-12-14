@@ -63,8 +63,11 @@ describe("pure: what a card shows, the order, the build percent", () => {
     expect(p.canMakeAnother(base)).toBe(true);
     expect(p.canMakeAnother({ ...base, format: "reel" })).toBe(false);
     expect(p.canMakeAnother({ ...base, hasOutput: false })).toBe(false);
-    expect(p.canMakeAnother({ ...base, brief: "  " })).toBe(false);
-    expect(p.canMakeAnother({ ...base, status: "draft", shown: "draft" })).toBe(false);
+    // round 4: every carousel with slides has it (a draft, one without a typed request); not one being made or failed
+    expect(p.canMakeAnother({ ...base, brief: "  " })).toBe(true);
+    expect(p.canMakeAnother({ ...base, status: "draft", shown: "draft" })).toBe(true);
+    expect(p.canMakeAnother({ ...base, status: "failed", shown: "failed" })).toBe(false);
+    expect(p.canMakeAnother({ ...base, status: "generating", shown: "generating" })).toBe(false);
     expect(p.buildPercent([])).toBe(0);
     expect(p.buildPercent(["brief", "compose"])).toBe(40);
     expect(p.buildPercent(["brief", "compose", "images", "checks", "done"])).toBe(95);

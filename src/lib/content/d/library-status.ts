@@ -32,10 +32,13 @@ export function sortRows<T extends SortRow>(rows: readonly T[], sort: LibrarySor
 export const DELETABLE_STATUSES = ["draft", "rejected", "failed"] as const;
 export const isDeletableStatus = (status: string) => (DELETABLE_STATUSES as readonly string[]).includes(status);
 
-/** «Сделать ещё одну такую»: a finished carousel with a request to repeat. */
-export const MAKE_ANOTHER_STATUSES = ["ready", "pending_approval", "approved", "scheduled", "published"] as const;
+/**
+ * «Сделать ещё одну такую»: round 4 — on EVERY carousel that has its slides (a draft too, a carousel made from photos without a typed
+ * request too: the carousel screen takes the post itself as the example), so no card lacks it. Not while it is made or after it failed.
+ */
+export const MAKE_ANOTHER_STATUSES = ["draft", "ready", "pending_approval", "approved", "scheduled", "published"] as const;
 export const canMakeAnother = (it: { format: string; status: string; shown: string; brief: string; hasOutput: boolean }) =>
-  it.format === "carousel" && it.hasOutput && it.brief.trim().length > 0 && ((MAKE_ANOTHER_STATUSES as readonly string[]).includes(it.status) || it.shown === "published_partial");
+  it.format === "carousel" && it.hasOutput && ((MAKE_ANOTHER_STATUSES as readonly string[]).includes(it.status) || it.shown === "published_partial");
 
 /** Progress of a building carousel: the phases its events have reached (brief → compose → images → checks → done). */
 export const BUILD_PHASES = ["brief", "compose", "images", "checks", "done"] as const;

@@ -1,6 +1,6 @@
 import type { Fmt } from "@/lib/content/d/pure";
-import { namedPostTitle } from "@/lib/content/post-title";
-import { t } from "@/i18n";
+import { cardPostTitle } from "@/lib/content/post-title";
+import { intlLocale, t } from "@/i18n";
 import type { StatusTone } from "@/components/ui/status-pill";
 import type { LibrarySort } from "@/lib/content/d/library-status";
 
@@ -27,7 +27,13 @@ export const LAYOUT_KEY = "gp-library-layout";
 export const bizName = (b: string) => (b === "homestory" ? "HomeStory" : "Polar");
 
 /** Название поста везде одно (post-title.ts, как на странице поста и в «Очереди»): тема без «Тема:» / «Крючок (…):», иначе первая строка подписи. */
-export const titleOf = (x: { caption: string; brief: string }) => (namedPostTitle({ brief: x.brief, caption: x.caption }) || t("content.libraryView.bezNazvaniya")).slice(0, 90);
+/**
+ * The card's name — round 4: the human title (post-title.ts) with the plan idea's title first; a free request typed in a hurry
+ * («карусель про сауну зимой 5 слайдов») is never the name: then «Карусель · 12 дек» (the request stays under the name).
+ */
+export const titleOf = (x: { caption: string; brief: string; ideaTitle?: string | null; format?: string; at?: string }) =>
+  (cardPostTitle({ ideaTitle: x.ideaTitle, brief: x.brief, caption: x.caption }) || (x.format ? `${formatLabel(x.format as Fmt)}${x.at ? ` · ${shortDay(x.at)}` : ""}` : "") || t("content.libraryView.bezNazvaniya")).slice(0, 90);
+const shortDay = (iso: string) => new Intl.DateTimeFormat(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso)).replace(/\.$/u, "");
 
 /** Подпись статуса карточки (то, что показывает последняя доставка, а не только статус поста). */
 export function statusLabel(s: string): string {

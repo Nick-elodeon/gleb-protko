@@ -1895,5 +1895,10 @@
   "content.audience.ready": "готовы купить",
   "content.planList.more": "Ещё",
   "content.planBoard.waitingOther": "План на {from} — {to} ждёт одобрения",
-  "content.planBoard.showIt": "Показать →"
+  "content.planBoard.showIt": "Показать →",
+  "content.slideSource.badge.photo": "Фон: ваше фото",
+  "content.slideSource.badge.ai": "Фон: картинка ИИ",
+  "content.slideSource.badge.design": "Фон: дизайн",
+  "content.slideSource.badgeTip": "Что стоит фоном этого слайда. Поменять — во вкладке «Фон».",
+  "content.cw.postTextHintEdit": "Это подпись под постом. Текст на самом слайде — во вкладке «Текст» рядом."
 }

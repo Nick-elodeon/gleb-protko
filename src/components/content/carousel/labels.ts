@@ -34,6 +34,8 @@ export const suitLabel = (id: string) => pick({
   minimal: () => t("content.dg.suit.minimal"), pop: () => t("content.dg.suit.pop"), "gallery-frame": () => t("content.dg.suit.galleryFrame"), steps: () => t("content.dg.suit.steps"),
   "dark-premium": () => t("content.dg.suit.darkPremium"), aurora: () => t("content.dg.suit.aurora"),
 }, id);
+/** Round 4: the badge on a slide says what the background is («Фон: ваше фото»), never a bare «Фото» next to the photo. */
+export const slideBadgeLabel = (s: string) => pick({ photo: () => t("content.slideSource.badge.photo"), ai: () => t("content.slideSource.badge.ai"), design: () => t("content.slideSource.badge.design") }, s, s);
 export const slideSourceLabel = (s: string) => pick({ photo: () => t("content.slideSource.photo"), ai: () => t("content.slideSource.ai"), design: () => t("content.slideSource.design") }, s, s);
 export const reasonLabel = (r: string) => pick({
   "hard-to-read": () => t("content.cw.reason.hardToRead"), stripes: () => t("content.cw.reason.stripes"), "stock-look": () => t("content.cw.reason.stockLook"), "product-distorted": () => t("content.cw.reason.productDistorted"),

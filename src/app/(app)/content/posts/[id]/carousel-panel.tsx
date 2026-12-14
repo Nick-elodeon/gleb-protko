@@ -20,7 +20,7 @@ import { fmtWhen } from "@/components/content/post-when";
 import { WhenPicker, initialPlan, planCheck, planSpec, confirmLabel, channelsNote, stickerOf, type WhenPlan } from "@/components/content/series/when-picker";
 import { t } from "@/i18n";
 import { elementName } from "@/lib/content/editor/element-name";
-import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel } from "@/components/content/carousel/labels";
+import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel, versionSourceLabel, versionNoteLabel, slideBadgeLabel } from "@/components/content/carousel/labels";
 import type { GenProgress } from "@/lib/content/carousel/progress";
 import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
 import type { Dna } from "@/lib/content-core/carousel-design/dna/types";
@@ -493,7 +493,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
               ) : <div className="grid h-full place-items-center text-muted" role="img" aria-label={t("content.cw.slideN", { n: index + 1 })}>—</div>}
               {photoPreview && /* eslint-disable-next-line @next/next/no-img-element */ <img src={photoPreview} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" data-testid="slide-photo-preview" />}
             </div>}
-            {d.sources?.[index] && !readOnly && !(editing && canvasMode) && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`}>{slideSourceLabel(d.sources[index])}</span>}
+            {d.sources?.[index] && !readOnly && !(editing && canvasMode) && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`} title={t("content.slideSource.badgeTip")}>{slideBadgeLabel(d.sources[index])}</span>}
           </div>
           <div className="flex items-center justify-between gap-2" style={{ width: stageWidth }}>
             <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.prev")} onClick={() => go(-1)}>‹</button>
@@ -508,7 +508,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             </div>
           )}
           {/* redesign 13.12: the post text (caption + hashtags) is always under the preview, in «Просмотр» and «Правка» alike */}
-          <PostText caption={readOnly ? p.caption : cap?.caption ?? p.caption} tags={readOnly ? tagsText(p.hashtags) : cap?.tags ?? tagsText(p.hashtags)}
+          <PostText inEdit={editing} caption={readOnly ? p.caption : cap?.caption ?? p.caption} tags={readOnly ? tagsText(p.hashtags) : cap?.tags ?? tagsText(p.hashtags)}
             onChange={(next) => { setCapState("idle"); setCap(next); }} onBlur={() => { if (capDirty && !dirty.length) void saveCaption(); }}
             disabled={locked || readOnly || running} saving={busy} dirty={capDirty} state={capState} locked={locked}
             onSave={() => void saveCaption()} />
@@ -711,12 +711,13 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
  * «Текст поста (подпись в Instagram)»: the caption and hashtags the post goes out with — not the text on the slides (that is «Правка»).
  * Controlled by the panel: the draft is part of the unsaved changes, saves itself after a pause or on leaving the field.
  */
-function PostText({ caption, tags, onChange, onBlur, onSave, disabled, saving, dirty, state, locked }: {
+function PostText({ caption, tags, onChange, onBlur, onSave, disabled, saving, dirty, state, locked, inEdit = false }: {
   caption: string; tags: string; onChange: (v: { caption: string; tags: string }) => void; onBlur: () => void; onSave: () => void;
-  disabled: boolean; saving: boolean; dirty: boolean; state: "idle" | "saving" | "saved"; locked: boolean;
+  disabled: boolean; saving: boolean; dirty: boolean; state: "idle" | "saving" | "saved"; locked: boolean; inEdit?: boolean;
 }) {
   const leave = (e: React.FocusEvent<HTMLElement>) => { if (!e.currentTarget.parentElement?.contains(e.relatedTarget as Node | null)) onBlur(); };
-  const note = locked ? t("content.cw.postTextLocked") : state === "saving" ? t("content.cw.saving") : dirty ? t("content.cw.postTextDirty") : state === "saved" ? t("content.cw.captionSaved") : t("content.cw.postTextHint");
+  // round 4: the hint knows where the person is — in «Правка» it points at the slide itself, not at «Правка»
+  const note = locked ? t("content.cw.postTextLocked") : state === "saving" ? t("content.cw.saving") : dirty ? t("content.cw.postTextDirty") : state === "saved" ? t("content.cw.captionSaved") : inEdit ? t("content.cw.postTextHintEdit") : t("content.cw.postTextHint");
   return (
     <section className="card w-full space-y-2 p-3" data-testid="cw-post-text" aria-labelledby="cw-post-text-h">
       <div className="flex flex-wrap items-center justify-between gap-2">

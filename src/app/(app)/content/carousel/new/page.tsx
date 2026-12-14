@@ -25,11 +25,12 @@ export default async function NewCarouselPage({ searchParams }: { searchParams: 
   const writable = (["polar", "homestory"] as const).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));
   if (!writable.length) notFound();
   // `again`: that carousel's request and brand («Сделать ещё одну такую», «Изменить запрос»)
-  const [again] = sp.again && /^[0-9a-f-]{36}$/iu.test(sp.again) ? await db().select({ brief: schema.posts.brief, business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.id, sp.again)) : [];
+  const [again] = sp.again && /^[0-9a-f-]{36}$/iu.test(sp.again) ? await db().select({ brief: schema.posts.brief, caption: schema.posts.caption, business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.id, sp.again)) : [];
   const scoped = scopeBiz(await getScope()).filter((b): b is (typeof writable)[number] => (writable as readonly string[]).includes(b));
   const business: Business = (again && (writable as readonly string[]).includes(again.business) ? again.business
     : (writable as readonly string[]).includes(sp.biz ?? "") ? sp.biz : scoped[0] ?? writable[0]) as Business;
-  const brief = again?.brief?.trim() ?? "";
+  // round 4: a carousel made without a typed request repeats from its caption (every finished carousel offers «Сделать ещё одну такую»)
+  const brief = again?.brief?.trim() || again?.caption?.trim().slice(0, 1500) || "";
   // the person's open quick idea of this business (nothing started from it yet) is reused, with this request
   const open = await findOpenQuickIdea(s.userId, business);
   if (open) redirect(realiseHref(await openQuickIdea(s, business, brief), "carousel"));

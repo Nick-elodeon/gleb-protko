@@ -1895,5 +1895,10 @@
   "content.audience.ready": "gatavi pirkt",
   "content.planList.more": "Vēl",
   "content.planBoard.waitingOther": "Plāns {from} — {to} gaida apstiprinājumu",
-  "content.planBoard.showIt": "Parādīt →"
+  "content.planBoard.showIt": "Parādīt →",
+  "content.slideSource.badge.photo": "Fons: jūsu foto",
+  "content.slideSource.badge.ai": "Fons: MI attēls",
+  "content.slideSource.badge.design": "Fons: dizains",
+  "content.slideSource.badgeTip": "Kas ir šī slaida fonā. Mainīt — cilnē «Fons».",
+  "content.cw.postTextHintEdit": "Šis ir paraksts zem ieraksta. Teksts uz paša slaida — blakus cilnē «Teksts»."
 }

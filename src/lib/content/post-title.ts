@@ -49,5 +49,14 @@ export function namedPostTitle(p: { ideaTitle?: string | null; brief?: string | 
   return capital(oneLine(p.ideaTitle ?? "") || (structured(p.brief) ? briefTitle(p.brief) : "") || caption || briefTitle(p.brief));
 }
 
+/**
+ * Round 4: the name for a card — like `namedPostTitle`, but a free request typed by the person is never a name (it was shown raw,
+ * lowercase, with its typos). Empty when the post has only such a request: the caller puts the format and the day.
+ */
+export function cardPostTitle(p: { ideaTitle?: string | null; brief?: string | null; caption?: string | null }): string {
+  const caption = oneLine(firstLine(p.caption)).replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, "");
+  return capital(oneLine(p.ideaTitle ?? "") || (structured(p.brief) ? briefTitle(p.brief) : "") || caption);
+}
+
 /** Clipped to `max` characters with «…». */
 export const clipName = (s: string, max = 70) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);

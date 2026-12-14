@@ -34,8 +34,11 @@ import type { PlanLang } from "@/lib/content/wp4/plan-lang";
 import { planPrimary } from "@/lib/content/ui/primary";
 import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
 import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
-import { PlanBannerPlaceholder, PlanRejectedBanner, rejectedOnWeek, PlanWaitingCard, planRejectText } from "./plan-waiting";
+import { PlanBannerPlaceholder, PlanRejectedBanner, nbsp, rejectedOnWeek, PlanWaitingCard, planRejectText } from "./plan-waiting";
 import type { RejectedPlan } from "@/lib/content/d/plan";
+
+/** Round 6: the empty «Идеи без даты» — with a plan / ideas on the week it is the reserve; an empty week is offered the plan. No jargon. */
+export const undatedEmptyText = (weekPlanned: boolean): string => (weekPlanned ? t("content.planBoard.undatedEmptyPlanned") : t("content.planBoard.undatedEmptyWeek"));
 
 /** Monday of the week of an idea of the list (YYYY-MM-DD), or null: `?idea=<id>` opens the board on that week. */
 const ideaWeekOf = (list: readonly IdeaView[], id: string | null): string | null => { const d = id ? list.find((x) => x.id === id)?.date : null; return d ? mondayOf(d) : null; };
@@ -306,7 +309,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           canApprove={canApprove} approvePrimary={primary === "approve"} busy={busy === "decide"} decisionsHref="/decisions?kind=content.plan"
           onApprove={() => void decide("approve")} onAskReject={() => setAskReject(true)}
           note={<>
-            <p>{t("content.planBoard.posleUtverditIdeiStanut", { monday: labelYmd(runMonday ?? monday), monday2: labelYmd(addDaysYmd(runMonday ?? monday, 6)) })}</p>
+            <p>{t("content.planBoard.posleUtverditIdeiStanut", { monday: nbsp(labelYmd(runMonday ?? monday)), monday2: nbsp(labelYmd(addDaysYmd(runMonday ?? monday, 6))) })}</p>
             {run.run.params.trial && run.run.params.remainingWeeks > 0 && <p>{t("content.planBoard.esliProbnayaNedelyaPodoydet", { remainingWeeks: run.run.params.remainingWeeks })}</p>}
           </>}>
           <ul className="space-y-1 text-sm text-muted">
@@ -407,7 +410,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
               );
             })()}
           </>
-        ) : <EmptyState bare type="first" title={t("content.planBoard.ideyBezDatyNet")} text={canWrite ? t("content.planBoard.nazhmiteSobratNedelyuIli") : undefined} />}
+        ) : <EmptyState bare type="first" title={t("content.planBoard.ideyBezDatyNet")} text={canWrite ? undatedEmptyText(weekHasIdeas || !!run) : undefined} />}
       </section>
 
       </>)}

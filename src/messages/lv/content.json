@@ -404,7 +404,6 @@
   "content.planBoard.ideyaZamenena": "Ideja aizstāta",
   "content.planBoard.naytiIdeyu": "Atrast ideju",
   "content.planBoard.naytiIdeyuBezDaty": "Atrast ideju bez datuma",
-  "content.planBoard.nazhmiteSobratNedelyuIli": "Nospiediet «Ieteikt idejas nedēļai» vai «Pievienot ideju». Bez MI tēmas tiks liktas pēc kārtas.",
   "content.planBoard.neUdalosSobratPlan": "Neizdevās ieteikt idejas. Nospiediet «Mēģināt vēlreiz».",
   "content.planBoard.neVyshel": "Nesanāca",
   "content.planBoard.nichegoNeNashlos": "Nekas netika atrasts.",
@@ -417,7 +416,7 @@
   "content.planBoard.poRotaciiBezIi": "bez MI, tēmas pēc kārtas",
   "content.planBoard.pochemu": "Kāpēc: {reason}",
   "content.planBoard.pokazatVse": "Rādīt visas ({length})",
-  "content.planBoard.posleUtverditIdeiStanut": "Nospiedīsiet «Apstiprināt plānu» — idejas nokļūs plānā, katrai būs gatavs ieraksts. Kamēr paši neapstiprināsiet ierakstu, nekas netiks publicēts. Pelēkās kartītes nedēļā {monday} — {monday2} ir piedāvājums, to var labot",
+  "content.planBoard.posleUtverditIdeiStanut": "Nospiedīsiet «Apstiprināt plānu» — idejas nokļūs plānā, katrai būs gatavs ieraksts. Kamēr paši neapstiprināsiet ierakstu, nekas netiks publicēts. Pelēkās kartītes nedēļā {monday} — {monday2} ir piedāvājums, to var labot.",
   "content.planBoard.postOpublikovan": "publicēts",
   "content.planBoard.postOshibka": "publicēšanas kļūda",
   "content.planBoard.postOtklonyon": "ieraksts noraidīts",
@@ -1925,5 +1924,7 @@
   "content.wp4.threads.summarySplit": "Ierakstu: {n} ({plan} no plāna + {own} savi)",
   "content.wp4.threads.summaryApproved": "apstiprināti {n}",
   "content.wp4.threads.summaryProblems": "piezīmes: {n}",
-  "content.planBoard.rejectedNewer": "Šai nedēļai jau ir jauns plāns."
+  "content.planBoard.rejectedNewer": "Šai nedēļai jau ir jauns plāns.",
+  "content.planBoard.undatedEmptyPlanned": "Šeit var atlikt ideju vēlākam: ievelciet to no nedēļas vai nospiediet «Pievienot ideju».",
+  "content.planBoard.undatedEmptyWeek": "Nospiediet «Ieteikt idejas nedēļai» vai «Pievienot ideju»."
 }

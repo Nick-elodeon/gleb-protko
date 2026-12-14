@@ -404,7 +404,6 @@
   "content.planBoard.ideyaZamenena": "Идея заменена",
   "content.planBoard.naytiIdeyu": "Найти идею",
   "content.planBoard.naytiIdeyuBezDaty": "Найти идею без даты",
-  "content.planBoard.nazhmiteSobratNedelyuIli": "Нажмите «Предложить идеи на неделю» или «Добавить идею». Без ИИ темы подставятся по кругу.",
   "content.planBoard.neUdalosSobratPlan": "Не получилось предложить идеи. Нажмите «Повторить».",
   "content.planBoard.neVyshel": "Не вышел",
   "content.planBoard.nichegoNeNashlos": "Ничего не нашлось.",
@@ -417,7 +416,7 @@
   "content.planBoard.poRotaciiBezIi": "без ИИ, темы по очереди",
   "content.planBoard.pochemu": "Почему: {reason}",
   "content.planBoard.pokazatVse": "Показать все ({length})",
-  "content.planBoard.posleUtverditIdeiStanut": "Нажмёте «Одобрить план» — идеи встанут в план, под каждую будет готовый пост. Пока вы сами не одобрите пост, ничего не выйдет. Серые карточки на неделе {monday} — {monday2} — предложение, его можно править",
+  "content.planBoard.posleUtverditIdeiStanut": "Нажмёте «Одобрить план» — идеи встанут в план, под каждую будет готовый пост. Пока вы сами не одобрите пост, ничего не выйдет. Серые карточки на неделе {monday} — {monday2} — предложение, его можно править.",
   "content.planBoard.postOpublikovan": "опубликован",
   "content.planBoard.postOshibka": "ошибка публикации",
   "content.planBoard.postOtklonyon": "пост отклонён",
@@ -1925,5 +1924,7 @@
   "content.wp4.threads.summarySplit": "Постов: {n} ({plan} из плана + {own} {own, plural, one{свой} other{своих}})",
   "content.wp4.threads.summaryApproved": "одобрено {n}",
   "content.wp4.threads.summaryProblems": "замечаний: {n}",
-  "content.planBoard.rejectedNewer": "На эту неделю уже есть новый план."
+  "content.planBoard.rejectedNewer": "На эту неделю уже есть новый план.",
+  "content.planBoard.undatedEmptyPlanned": "Сюда можно отложить идею на потом: перетащите её из недели или нажмите «Добавить идею».",
+  "content.planBoard.undatedEmptyWeek": "Нажмите «Предложить идеи на неделю» или «Добавить идею»."
 }

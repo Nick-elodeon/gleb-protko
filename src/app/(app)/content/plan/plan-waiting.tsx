@@ -38,7 +38,8 @@ export function PlanWaitingCard({ title, children, note, canApprove, approvePrim
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line pt-3">
           {/* «Отклонить» is far from every other control: bottom-left of the card, quiet, and it asks first */}
           {canApprove && <button type="button" className="btn-quiet order-first -ml-2 text-xs text-muted hover:text-bad-text" disabled={busy} onClick={onAskReject} data-testid="plan-reject">{t("content.planBoard.rejectAsk")}</button>}
-          {note && <div className="min-w-0 flex-1 text-right text-xs text-muted">{note}</div>}
+          {/* round 6: left-aligned text (right-aligned it broke as «…на неделе пн 14 дек / — вс 20 дек — …»); dates never break */}
+          {note && <div className="min-w-0 flex-1 basis-64 text-left text-xs text-muted" data-testid="plan-note">{note}</div>}
         </div>
       )}
     </div>

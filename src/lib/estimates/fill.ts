@@ -6,7 +6,7 @@
  *  - the smart result → editor positions with «why» on every line, «needs price» marks and the assumptions kept per position.
  * Pure (no DB): the same on the server and in tests.
  */
-import { suggestLines, zoneOf, type BlindType, type RomanItem, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
+import { suggestLines, zoneOf, type BlindItem, type BlindType, type RomanItem, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
 
@@ -39,8 +39,12 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
       roman.tape = { placement: t.placement ?? "sides3", ...(t.placement ? {} : { guessed: true }), ...price(t.priceEur), ...(t.name.trim() ? { name: t.name.trim() } : {}),
         ...(t.workPriceEur != null ? { workPrice: Math.round(t.workPriceEur * 100) } : {}), ...(t.seams ? { seams: t.seams } : {}) };
     }
+    // a blind said with its fabric / colour (owner 15.12, №433): one blind per window, looked up in the supplier catalogs
+    const said = !roman && p.blind ? p.blind : null;
+    if (said) items.push({ type: "blind", blind: said.kind, fabric: said.fabric.trim(), ...(said.system?.trim() ? { systemSaid: said.system.trim() } : {}) });
     for (const e of p.extras) {
       const text = `${e.name} ${e.variant}`;
+      if (said && isBlindText(text)) continue;
       if (roman) {
         // owner 10.12: «Жалюзи отдельно быть не может» — a position with a roman item has no blinds at all (смета №426)
         if (isBlindText(text) || p.productType === "blinds") continue;
@@ -72,7 +76,7 @@ export function smartPositionOf(p: PositionInput): SmartPosition {
   if (w && p.height) base.openings = [{ width: w, height: p.height }, ...base.openings.slice(1)];
   base.title = p.room || base.title;
   base.windows = p.windows;
-  if (p.smart?.input) return base;
+  if (p.smart?.input) { syncSupplierBlinds(base, p); return base; }
   const items: SmartItem[] = [];
   for (const b of p.blocks) {
     const fabric = b.lines.fabric.name.trim();
@@ -93,6 +97,25 @@ export function smartPositionOf(p: PositionInput): SmartPosition {
   return base;
 }
 
+/**
+ * The stored input of a smart position follows the editor's supplier blind lines: a blind re-priced or changed by hand in «Цена от
+ * поставщика» (another system / colour) is what a refill keeps — and its catalog questions are answered by that.
+ */
+function syncSupplierBlinds(input: SmartPosition, p: PositionInput): void {
+  const items = input.items.filter((i): i is BlindItem => i.type === "blind");
+  const lines = p.extras.filter((e) => e.supplier || (e.sv && isBlindText(e.sv.name)));
+  if (!items.length || items.length !== lines.length) return;
+  items.forEach((it, k) => {
+    const e = lines[k];
+    if (!e.supplier) return;
+    const changed = !it.supplier || it.supplier.product !== e.supplier.product || it.supplier.supplier !== e.supplier.supplier || JSON.stringify(it.supplier.choices) !== JSON.stringify(e.supplier.choices) || it.supplier.w !== e.supplier.w || it.supplier.h !== e.supplier.h;
+    it.supplier = e.supplier;
+    it.price = e.price;
+    if (e.variant) it.veids = e.variant;
+    if (changed) { delete it.match; it.system = `${e.supplier.supplier}:${e.supplier.product}`; }
+  });
+}
+
 /** A chip choice («1:1.5», «pair», «cut by height», «30 €/m²», «existing cornice») → the changed input. Unknown key → unchanged. */
 export function applyChoice(input: SmartPosition, a: { key: string; item?: number }, value: string): SmartPosition {
   const p = structuredClone(input);
@@ -107,6 +130,17 @@ export function applyChoice(input: SmartPosition, a: { key: string; item?: numbe
   else if (a.key === "tape_work" && it?.type === "roman" && it.tape && value.trim() !== "" && Number.isFinite(Number(value))) it.tape = { ...it.tape, workPrice: Math.max(0, Math.round(Number(value))) };
   // «Лента по краям?»: one click adds the tape on 3 sides, «Нет» drops the question
   else if (a.key === "tape_add" && it?.type === "roman") { if (value === "none") { delete it.tape; it.noTape = true; } else { it.tape = { placement: "sides3" }; delete it.noTape; } }
+  // a blind's colour / system from the catalog questions: the lookup and the supplier price run again (suggestPosition)
+  else if (a.key === "blind_colour" && it?.type === "blind") {
+    const c = it.match?.colours?.find((x) => x.id === value);
+    if (it.supplier) it.system = `${it.supplier.supplier}:${it.supplier.product}`;
+    it.fabric = c?.text ?? value;
+    delete it.supplier; delete it.price; delete it.match; delete it.veids;
+  } else if (a.key === "blind_system" && it?.type === "blind") {
+    // the same words: the closest colour of that system is taken, the colour question stays
+    it.system = value;
+    delete it.supplier; delete it.price; delete it.match; delete it.veids;
+  }
   else if (a.key === "montage_curtains") p.montage = value === "none" ? { ...(p.montage ?? {}), price: 0 } : { ...(p.montage ?? {}), existingCornice: true };
   else if (a.key === "montage_min") p.montage = { ...(p.montage ?? {}), perBlindEur: Number(value) || 25 };
   return p;
@@ -147,7 +181,7 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
         ei++;
       }
     }
-    const assumptions = r.assumptions.filter((a) => a.position === pi).map((a) => ({ key: a.key.slice(0, 40), ...(a.item !== undefined ? { item: a.item } : {}), text: a.text.slice(0, 400), ...(a.options ? { options: a.options.slice(0, 8) } : {}) }));
+    const assumptions = r.assumptions.filter((a) => a.position === pi).map((a) => ({ key: a.key.slice(0, 40), ...(a.item !== undefined ? { item: a.item } : {}), text: a.text.slice(0, 400), ...(a.options ? { options: a.options.slice(0, 8).map((o) => ({ value: o.value.slice(0, 40), label: o.label.slice(0, 80) })) } : {}) }));
     p.smart = { input: input.positions[pi] as unknown as Record<string, unknown>, assumptions };
     // «Izstrādājuma veids» by what the position holds (the sheet's words); the cornice length the person named
     const items = input.positions[pi]?.items ?? [];
@@ -178,6 +212,9 @@ export function fillDoc(input: SmartInput, rules: EstimateRules, catalog: readon
   // delivery block and the bot reply show them.
   return { doc, result };
 }
+
+const sameLink = (a: NonNullable<PositionInput["extras"][number]["supplier"]>, b: NonNullable<PositionInput["extras"][number]["supplier"]>) =>
+  a.supplier === b.supplier && a.product === b.product && JSON.stringify(a.choices) === JSON.stringify(b.choices) && a.w === b.w && a.h === b.h;
 
 /** Hand edits of a smart position: cells that differ from the suggestion, and lines added by hand. */
 const differs = (a: number | null | undefined, b: number) => a !== null && a !== undefined && Math.abs(a - b) > 1e-9;
@@ -217,8 +254,8 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     if (differs(o.price, o.sv.price)) { e.price = o.price; e.needs = null; }
     if (differs(o.discount, o.sv.discount)) e.discount = o.discount;
     if (o.cost !== null) e.cost = o.cost;
-    // a blind priced from a supplier keeps its link and price over a refill
-    if (o.supplier) { e.supplier = o.supplier; e.price = o.price; e.needs = null; }
+    // a blind priced from a supplier keeps its link and price over a refill — unless the refill priced another choice (a chip)
+    if (o.supplier && (!e.supplier || sameLink(o.supplier, e.supplier))) { e.supplier = o.supplier; e.price = o.price; e.needs = null; }
   }
   np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => structuredClone(e)));
   if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv || old.montage.qf)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; if (old.montage.qf) np.montage.qf = old.montage.qf; if (old.montage.fx) np.montage.fx = old.montage.fx; else delete np.montage.fx; }

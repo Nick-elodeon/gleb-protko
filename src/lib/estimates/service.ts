@@ -561,6 +561,11 @@ export async function suggestPosition(id: string, rev: number, positionId: strin
   let input = smartPositionOf(p);
   if (choice) input = applyChoice(input, choice, choice.value);
   const { rules, catalog } = await contextFor(e);
+  // a blind said in words without its supplier price (a colour / system chip, or never priced): looked up and priced again
+  if (input.items.some((it) => it.type === "blind" && it.fabric !== undefined && !it.supplier)) {
+    const { resolveBlinds } = await import("../suppliers/blinds");
+    await resolveBlinds([input], { rules }).catch(() => undefined);
+  }
   const r = refillPosition(p, input, rules, catalog, doc.montageMode === "with");
   doc.positions[i] = r.position;
   const estimate = await saveEstimate(id, doc, rev);

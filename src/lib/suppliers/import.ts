@@ -35,6 +35,40 @@ const pair = (x: unknown): [number, number] | null => {
   return null;
 };
 
+/** A dborders product of a crawl → its catalog row (key, path, configuration as the dialog reads it, snapshot). Pure. */
+export function zaluziRow(raw: Raw, at: string) {
+  const n = normalizeZaluzi(raw, at);
+  if (n.key === "0-0-0-0") return null;
+  const fields = n.fields as ZField[];
+  // the crawl took the colours of the default «выполнение»: key them by that option (the dialog looks colours up by it), «*» = any
+  const fulId = (raw.fulfillment as Raw | undefined)?.id;
+  const colors: Record<string, { id: number; text: string; g?: string }[]> = n.colors.length ? { "*": n.colors, ...(fulId !== undefined && fulId !== null ? { [String(fulId)]: n.colors } : {}) } : {};
+  const config: ZConfig = { configurationId: n.configurationId ?? 0, fields, colors, priceFields: n.priceFields, ids: n.ids };
+  return { n, fields, colors, config, row: { supplier: "zaluzi" as const, key: n.key, kind: n.kind, path: n.path, title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot } };
+}
+
+/** A Dextera product of a crawl → its catalog row (measures, selects with the fabric select, limits, snapshot). Pure. */
+export function dexteraRow(raw: Raw, at: string) {
+  const n = normalizeDextera(raw, at);
+  if (!n.tmpl) return null;
+  const measures = (Array.isArray(n.meas) ? n.meas : []).map((m: unknown) => {
+    const o = (m ?? {}) as Raw;
+    return { name: String(o.name ?? o.n ?? ""), id: String(o.id ?? o.v ?? o.value ?? ""), variable: String(o.variable ?? o.var ?? o.value_name ?? ""), attributeId: o.attributeId !== undefined || o.attribute_id !== undefined ? String(o.attributeId ?? o.attribute_id) : null };
+  });
+  const selects: DSelect[] = n.sels.map((s) => ({
+    name: String(s.name ?? s.n ?? ""), attributeId: String(s.attributeId ?? s.attribute_id ?? s.attr ?? s.a ?? ""), label: String(s.label ?? s.l ?? s.name ?? ""),
+    // the 14.12 crawl keeps options as `opts: [{v, t}]` and the default as `def`
+    options: (Array.isArray(s.options ?? s.o ?? s.opts) ? (s.options ?? s.o ?? s.opts) as unknown[] : []).map((o) => (Array.isArray(o) ? { id: String(o[0]), text: String(o[1] ?? "") } : { id: String((o as Raw).id ?? (o as Raw).v), text: String((o as Raw).text ?? (o as Raw).t ?? ""), ...((o as Raw).selected || (s.def !== undefined && String(s.def) === String((o as Raw).id ?? (o as Raw).v)) ? { selected: true } : {}) })),
+  }));
+  // the fabric select's options: the snapshot fabrics when the crawl kept them per group only
+  const fab = selects.find(isFabricSelect) ?? selects.find((s) => s.name === n.snapshot.fabricSelect);
+  if (fab && !fab.options.length) for (const grp of Object.values((raw.groups ?? {}) as Record<string, Raw>)) for (const f of (Array.isArray(grp.fabrics) ? grp.fabrics : []) as unknown[][]) fab.options.push({ id: String(f[0]), text: String(f[1] ?? "") });
+  if (fab) n.snapshot.fabricSelect = fab.name;
+  const cat = (String(raw.category ?? raw.cat ?? "")) || n.title.split(",")[0].trim();
+  const config: DConfig = { url: n.url, tmpl: n.tmpl, pid: n.pid, measures, selects, fabricSelect: fab?.name ?? null, ...(n.limits ? { limits: n.limits as DConfig["limits"] } : {}), priceSelects: n.priceSelects };
+  return { n, fab, cat, config, row: { supplier: "dextera" as const, key: n.key, kind: cat, path: [cat, n.title].filter(Boolean), title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot } };
+}
+
 export type ImportReport = { supplier: SupplierId; products: number; watch: number; at: string }[];
 
 async function upsert(s: SupplierId, key: string, v: { kind: string; path: string[]; title: string; config: Record<string, unknown>; snapshot: Snapshot; at: Date }, mergeConfig: (old: Record<string, unknown>) => Record<string, unknown>) {
@@ -63,13 +97,9 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
     const at = new Date(sec.at);
     for (const raw of sec.products) {
       if (sec.supplier === "zaluzi") {
-        const n = normalizeZaluzi(raw, sec.at);
-        if (n.key === "0-0-0-0") continue;
-        const fields = n.fields as ZField[];
-        // the crawl took the colours of the default «выполнение»: key them by that option (the dialog looks colours up by it), «*» = any
-        const fulId = (raw.fulfillment as Raw | undefined)?.id;
-        const colors: Record<string, { id: number; text: string; g?: string }[]> = n.colors.length ? { "*": n.colors, ...(fulId !== undefined && fulId !== null ? { [String(fulId)]: n.colors } : {}) } : {};
-        const config: ZConfig = { configurationId: n.configurationId ?? 0, fields, colors, priceFields: n.priceFields, ids: n.ids };
+        const z = zaluziRow(raw, sec.at);
+        if (!z) continue;
+        const { n, fields, colors, config } = z;
         await upsert("zaluzi", n.key, { kind: n.kind, path: n.path, title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot, at }, (old) => {
           const o = old as unknown as ZConfig;
           const g = new Map(n.colors.filter((c) => c.g).map((c) => [c.id, c.g!]));
@@ -89,23 +119,9 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
           if (await watchPoint("zaluzi", n.key, g, `${n.title} (${g})`, choices, wMm, hMm, price)) watch++;
         }
       } else {
-        const n = normalizeDextera(raw, sec.at);
-        if (!n.tmpl) continue;
-        const measures = (Array.isArray(n.meas) ? n.meas : []).map((m: unknown) => {
-          const o = (m ?? {}) as Raw;
-          return { name: String(o.name ?? o.n ?? ""), id: String(o.id ?? o.v ?? o.value ?? ""), variable: String(o.variable ?? o.var ?? o.value_name ?? ""), attributeId: o.attributeId !== undefined || o.attribute_id !== undefined ? String(o.attributeId ?? o.attribute_id) : null };
-        });
-        const selects: DSelect[] = n.sels.map((s) => ({
-          name: String(s.name ?? s.n ?? ""), attributeId: String(s.attributeId ?? s.attribute_id ?? s.attr ?? s.a ?? ""), label: String(s.label ?? s.l ?? s.name ?? ""),
-          // the 14.12 crawl keeps options as `opts: [{v, t}]` and the default as `def`
-          options: (Array.isArray(s.options ?? s.o ?? s.opts) ? (s.options ?? s.o ?? s.opts) as unknown[] : []).map((o) => (Array.isArray(o) ? { id: String(o[0]), text: String(o[1] ?? "") } : { id: String((o as Raw).id ?? (o as Raw).v), text: String((o as Raw).text ?? (o as Raw).t ?? ""), ...((o as Raw).selected || (s.def !== undefined && String(s.def) === String((o as Raw).id ?? (o as Raw).v)) ? { selected: true } : {}) })),
-        }));
-        // the fabric select's options: the snapshot fabrics when the crawl kept them per group only
-        const fab = selects.find(isFabricSelect) ?? selects.find((s) => s.name === n.snapshot.fabricSelect);
-        if (fab && !fab.options.length) for (const grp of Object.values((raw.groups ?? {}) as Record<string, Raw>)) for (const f of (Array.isArray(grp.fabrics) ? grp.fabrics : []) as unknown[][]) fab.options.push({ id: String(f[0]), text: String(f[1] ?? "") });
-        if (fab) n.snapshot.fabricSelect = fab.name;
-        const cat = (String(raw.category ?? raw.cat ?? "")) || n.title.split(",")[0].trim();
-        const config: DConfig = { url: n.url, tmpl: n.tmpl, pid: n.pid, measures, selects, fabricSelect: fab?.name ?? null, ...(n.limits ? { limits: n.limits as DConfig["limits"] } : {}), priceSelects: n.priceSelects };
+        const d = dexteraRow(raw, sec.at);
+        if (!d) continue;
+        const { n, fab, cat, config } = d;
         await upsert("dextera", n.key, { kind: cat, path: [cat, n.title].filter(Boolean), title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot, at }, (old) => ({ ...old, priceSelects: n.priceSelects, ...(n.limits && !(old as Raw).limits ? { limits: n.limits } : {}) }));
         products++;
         const ref = pair(raw.ref);

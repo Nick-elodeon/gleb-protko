@@ -85,6 +85,29 @@ export type BlindItem = {
   discountPct?: number;
   /** Linked in the editor («Цена от поставщика»): the line takes the supplier's sell price (`price` holds it) and carries the link. */
   supplier?: SupplierLink;
+  /**
+   * The fabric / colour the description named for this blind («simple charcoal»), as said ("" = none named). Present → the blind is
+   * looked up in the supplier catalogs (src/lib/suppliers/blinds.ts) and priced there; absent → a blind typed by hand.
+   */
+  fabric?: string;
+  /** The system the person chose on the question: «<supplier>:<product key>». */
+  system?: string;
+  /** The system as the description named it («Vegas PV2»): its words pick the product. */
+  systemSaid?: string;
+  /** What the catalog lookup found: the questions to ask (colour, system, nothing found, no price). */
+  match?: BlindAsk;
+};
+
+/** The catalog lookup of a blind said in words, kept with the item so the fill asks about it and a chip choice can re-run it. */
+export type BlindAsk = {
+  status: "ok" | "no_fabric" | "not_found" | "no_products" | "no_price" | "not_allowed" | "no_size";
+  query: string;
+  /** Colours matching the words, closest first (the first one taken). */
+  colours?: { id: string; text: string }[];
+  /** Systems that make that colour: value «<supplier>:<key>», label «ZALUZI.LV Vegas · PV1» (the first one taken). */
+  systems?: { value: string; label: string }[];
+  /** What was taken, for the question texts: «ZALUZI.LV Vegas · PV1, SIMPLE 162 charcoal». */
+  taken?: string;
 };
 
 export type CorniceItem = {

@@ -437,7 +437,30 @@ function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx, spli
   return out;
 }
 
+/**
+ * Questions of a blind looked up in the supplier catalogs (owner 15.12, №433): which of the matching colours, which system, or that
+ * nothing was found / priced — never a curtain question. Options are chips; choosing one re-runs the lookup (applyChoice).
+ */
+function blindAsks(it: BlindItem, ii: number, ctx: Ctx): void {
+  const m = it.match;
+  if (!m) return;
+  const kind = (ctx.R.blinds[it.blind] ?? ctx.R.blinds.other).name;
+  const q = m.query.trim();
+  const push = (key: string, text: string, options?: { value: string; label: string }[]): void => void ctx.assumptions.push({ key, position: ctx.pi, item: ii, text, ...(options?.length ? { options } : {}) });
+  if (m.status === "no_fabric") return push("blind_fabric", why("ask.blindFabric", { k: kind }));
+  if (m.status === "not_found") return push("blind_fabric", why("ask.blindNotFound", { q, k: kind }));
+  if (m.status === "no_products") return push("blind_fabric", why("ask.blindNoCatalog", { k: kind }));
+  if (m.status === "no_size") return push("blind_price", why("ask.blindNoSize", { t: m.taken ?? q }));
+  if (m.status === "no_price") push("blind_price", why("ask.blindNoPrice", { t: m.taken ?? q }));
+  if (m.status === "not_allowed") push("blind_price", why("ask.blindNotAllowed", { t: m.taken ?? q }));
+  const cs = m.colours ?? [];
+  if (cs.length > 1) push("blind_colour", why("ask.blindColour", { q, c: cs[0].text, alt: cs.slice(1, 4).map((c) => c.text).join(" / ") }), cs.slice(0, 6).map((c) => ({ value: c.id, label: c.text })));
+  const ss = m.systems ?? [];
+  if (ss.length > 1) push("blind_system", why("ask.blindSystem", { s: ss[0].label, alt: ss.slice(1, 4).map((x) => x.label).join(" / ") }), ss.slice(0, 6));
+}
+
 function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {
+  blindAsks(it, ii, ctx);
   const b = ctx.R.blinds[it.blind] ?? ctx.R.blinds.other;
   const ops = coveredOf(pos, it.openings);
   const disc = it.discountPct ?? 0;

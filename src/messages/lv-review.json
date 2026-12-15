@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 6261,
-    "lvDraft": 6261,
+    "ru": 6262,
+    "lvDraft": 6262,
     "lvMissing": 0
   },
   "draft": {
@@ -3665,7 +3665,6 @@
     "estimates.fx.hand": "draft",
     "estimates.fx.handHint": "draft",
     "estimates.fx.height": "draft",
-    "estimates.fx.hem": "draft",
     "estimates.fx.hide": "draft",
     "estimates.fx.hooksPerM": "draft",
     "estimates.fx.length": "draft",
@@ -3684,7 +3683,6 @@
     "estimates.fx.show": "draft",
     "estimates.fx.showHint": "draft",
     "estimates.fx.tapeExtra": "draft",
-    "estimates.fx.topAllowance": "draft",
     "estimates.fx.transport": "draft",
     "estimates.fx.vat": "draft",
     "estimates.fx.width": "draft",
@@ -5400,6 +5398,8 @@
     "shell.techFold.title": "draft",
     "suppliers.alert.loginBody": "draft",
     "suppliers.alert.loginTitle": "draft",
+    "suppliers.alert.suspiciousBody": "draft",
+    "suppliers.alert.suspiciousTitle": "draft",
     "suppliers.btn.check": "draft",
     "suppliers.btn.clear": "draft",
     "suppliers.btn.save": "draft",
@@ -5422,6 +5422,7 @@
     "suppliers.dlg.nothing": "draft",
     "suppliers.dlg.open": "draft",
     "suppliers.dlg.pickAll": "draft",
+    "suppliers.dlg.pickRequired": "draft",
     "suppliers.dlg.purchase": "draft",
     "suppliers.dlg.search": "draft",
     "suppliers.dlg.searchOption": "draft",

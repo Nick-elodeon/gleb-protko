@@ -6,8 +6,8 @@ import type { SupplierId } from "../db/schema/suppliers";
 import { agentFor, chainErrorOf, knownAgent, requestVia } from "./tls";
 
 export class SupplierError extends Error {
-  /** auth — login refused; session — the session ended; size — size not allowed; network — no answer; bad — unexpected answer. */
-  constructor(public code: "auth" | "session" | "network" | "bad" | "off" | "size", message: string, public status = 0) {
+  /** auth — login refused; session — the session ended; size — size not allowed; choice — a required choice (colour, fabric…) is missing or not found, so there is no honest price; network — no answer; bad — unexpected answer. */
+  constructor(public code: "auth" | "session" | "network" | "bad" | "off" | "size" | "choice", message: string, public status = 0) {
     super(message);
     this.name = "SupplierError";
   }

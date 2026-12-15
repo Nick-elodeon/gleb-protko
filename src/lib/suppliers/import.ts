@@ -8,7 +8,8 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { SupplierId } from "@/lib/db/schema/suppliers";
 import { fabricGroup, isFabricSelect } from "./dextera";
-import { groupPrice, normalizeDextera, normalizeZaluzi, type Snapshot } from "./snapshot";
+import { watchLabel } from "./price";
+import { normalizeDextera, normalizeZaluzi, type Snapshot } from "./snapshot";
 import type { DConfig, DSelect, ZConfig, ZField } from "./types";
 
 type Raw = Record<string, unknown>;
@@ -49,10 +50,11 @@ async function upsert(s: SupplierId, key: string, v: { kind: string; path: strin
   }
 }
 
-async function watchPoint(s: SupplierId, key: string, group: string, label: string, choices: Record<string, string>, wMm: number, hMm: number, cents: number | null) {
+/** A reference point starts WITHOUT a price: a snapshot price is not a live one, the first live night stores the baseline silently. */
+async function watchPoint(s: SupplierId, key: string, group: string, label: string, choices: Record<string, string>, wMm: number, hMm: number) {
   if (!wMm || !hMm) return false;
   const W = schema.supplierPriceWatch;
-  const r = await db().insert(W).values({ supplier: s, productKey: key, groupKey: group, label, choices, wMm, hMm, lastCents: cents, lastAt: cents !== null ? new Date() : null }).onConflictDoNothing().returning({ id: W.id });
+  const r = await db().insert(W).values({ supplier: s, productKey: key, groupKey: group, label, choices, wMm, hMm, lastCents: null, lastAt: null }).onConflictDoNothing().returning({ id: W.id });
   return r.length > 0;
 }
 
@@ -85,8 +87,7 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
           if (!ref) continue;
           const wMm = Math.round(ref[0] * 10), hMm = Math.round(ref[1] * 10);
           const choices: Record<string, string> = colourField && rep ? { [String(colourField.fieldId)]: rep } : {};
-          const price = n.snapshot.groups[g] ? groupPrice(n.snapshot.groups[g], wMm, hMm).purchase : null;
-          if (await watchPoint("zaluzi", n.key, g, `${n.title} (${g})`, choices, wMm, hMm, price)) watch++;
+          if (await watchPoint("zaluzi", n.key, g, watchLabel({ supplier: "zaluzi", key: n.key, title: n.title, config: config as unknown as Record<string, unknown> }, choices, wMm, hMm), choices, wMm, hMm)) watch++;
         }
       } else {
         const n = normalizeDextera(raw, sec.at);
@@ -114,8 +115,8 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
           const rep = grp.rep !== undefined ? String(Array.isArray(grp.rep) ? grp.rep[0] : grp.rep) : fabrics[0] ? String(fabrics[0][0]) : null;
           if (!ref || !rep || !fab) continue;
           const wMm = Math.round(ref[0] * 1000), hMm = Math.round(ref[1] * 1000);
-          const price = n.snapshot.groups[g] ? groupPrice(n.snapshot.groups[g], wMm, hMm).purchase : null;
-          if (await watchPoint("dextera", n.key, g || fabricGroup(String(fabrics[0]?.[1] ?? "")), `${n.title} (${g})`, { [fab.name]: rep }, wMm, hMm, price)) watch++;
+          const choices = { [fab.name]: rep };
+          if (await watchPoint("dextera", n.key, g || fabricGroup(String(fabrics[0]?.[1] ?? "")), watchLabel({ supplier: "dextera", key: n.key, title: n.title, config: config as unknown as Record<string, unknown> }, choices, wMm, hMm), choices, wMm, hMm)) watch++;
         }
       }
     }

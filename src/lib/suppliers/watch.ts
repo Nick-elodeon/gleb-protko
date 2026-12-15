@@ -15,33 +15,62 @@ import { configHash, livePrice, storeCache } from "./price";
 import { SupplierError } from "./http";
 
 export type WatchChange = { supplier: SupplierId; label: string; old: number | null; new: number | null };
-export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[] };
+/** A run whose price changes look like a bug (a share / a count of the supplier's points moved at once): nothing of it is written. */
+export type SuspiciousRun = { supplier: SupplierId; changed: number; total: number };
+export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[]; suspicious: SuspiciousRun[] };
 
-/** Re-price every reference point of the connected suppliers. */
-export async function runPriceWatch(now = new Date()): Promise<{ checked: number; changes: WatchChange[]; failed: number; loginFailed: SupplierId[] }> {
+/** Sanity guard: more than 20 % of a supplier's comparable points (once there are at least 5) or more than 50 points changed in ONE run. */
+export const SUSPICIOUS = { share: 0.2, minPoints: 5, maxPoints: 50 };
+export const isSuspicious = (changed: number, total: number) => changed > SUSPICIOUS.maxPoints || (total >= SUSPICIOUS.minPoints && changed / total > SUSPICIOUS.share);
+
+/**
+ * Re-price every reference point of the connected suppliers. Only a real price → real price difference is a change:
+ *  · the first check of a point (lastCents null) silently stores the baseline;
+ *  · no price / a refused size / a failed call is a failed check: lastCents and the cache are not touched;
+ *  · when the changes of a supplier look wrong (isSuspicious) none of them is written (cache, lastCents, history) or told.
+ */
+export async function runPriceWatch(now = new Date()): Promise<{ checked: number; changes: WatchChange[]; failed: number; loginFailed: SupplierId[]; suspicious: SuspiciousRun[] }> {
   const W = schema.supplierPriceWatch;
-  const out = { checked: 0, changes: [] as WatchChange[], failed: 0, loginFailed: [] as SupplierId[] };
+  const out = { checked: 0, changes: [] as WatchChange[], failed: 0, loginFailed: [] as SupplierId[], suspicious: [] as SuspiciousRun[] };
   for (const s of SUPPLIERS) {
     const acc = await accountRow(s);
     if (!acc?.secretCipher) continue;
+    type Pending = { w: typeof W.$inferSelect; live: { purchase: number; list: number | null; allowed: boolean } };
+    const moved: Pending[] = [];
+    let comparable = 0;
     for (const w of await db().select().from(W).where(eq(W.supplier, s))) {
       const r = await productRow(s, w.productKey);
       if (!r || r.removedAt) continue;
       try {
         const live = await livePrice(r, w.choices, w.wMm / 1000, w.hMm / 1000);
+        if (live.purchase === null || !live.allowed) { out.failed++; continue; }
         out.checked++;
-        await storeCache(s, w.productKey, configHash(w.choices), w.wMm, w.hMm, live.purchase, live.list, live.allowed, now);
-        if (live.purchase !== w.lastCents) {
-          await db().insert(schema.supplierPriceChanges).values({ watchId: w.id, supplier: s, productKey: w.productKey, label: w.label, oldCents: w.lastCents, newCents: live.purchase, at: now });
-          out.changes.push({ supplier: s, label: w.label, old: w.lastCents, new: live.purchase });
+        const real = { purchase: live.purchase, list: live.list, allowed: live.allowed };
+        if (w.lastCents === null) {
+          await storeCache(s, w.productKey, configHash(w.choices), w.wMm, w.hMm, real.purchase, real.list, real.allowed, now);
+          await db().update(W).set({ lastCents: real.purchase, lastAt: now }).where(eq(W.id, w.id));
+          continue;
         }
-        await db().update(W).set({ lastCents: live.purchase, lastAt: now }).where(eq(W.id, w.id));
+        comparable++;
+        if (real.purchase !== w.lastCents) { moved.push({ w, live: real }); continue; }
+        await storeCache(s, w.productKey, configHash(w.choices), w.wMm, w.hMm, real.purchase, real.list, real.allowed, now);
+        await db().update(W).set({ lastAt: now }).where(eq(W.id, w.id));
       } catch (e) {
         out.failed++;
         if (e instanceof SupplierError && (e.code === "auth" || e.code === "session")) { if (!out.loginFailed.includes(s)) out.loginFailed.push(s); break; }
       }
     }
-    if (!out.loginFailed.includes(s) && out.checked) await markResult(s, null).catch(() => undefined);
+    if (out.loginFailed.includes(s)) continue;
+    if (isSuspicious(moved.length, comparable)) out.suspicious.push({ supplier: s, changed: moved.length, total: comparable });
+    else {
+      for (const { w, live } of moved) {
+        await storeCache(s, w.productKey, configHash(w.choices), w.wMm, w.hMm, live.purchase, live.list, live.allowed, now);
+        await db().insert(schema.supplierPriceChanges).values({ watchId: w.id, supplier: s, productKey: w.productKey, label: w.label, oldCents: w.lastCents, newCents: live.purchase, at: now });
+        await db().update(W).set({ lastCents: live.purchase, lastAt: now }).where(eq(W.id, w.id));
+        out.changes.push({ supplier: s, label: w.label, old: w.lastCents, new: live.purchase });
+      }
+    }
+    if (out.checked) await markResult(s, null).catch(() => undefined);
   }
   return out;
 }
@@ -63,6 +92,12 @@ async function tellLoginFailure(s: SupplierId, day: string) {
   await markNotified(s);
 }
 
+async function tellSuspicious(x: SuspiciousRun, day: string) {
+  const to = await ownerIds();
+  if (!to.length) return;
+  await notifyNow({ to, kind: "ops_alert", entity: { type: "supplier_prices_suspicious", id: `${x.supplier}:${day}` }, title: t("suppliers.alert.suspiciousTitle", { name: SUPPLIER_NAMES[x.supplier], n: x.changed, m: x.total }), body: t("suppliers.alert.suspiciousBody"), actorId: "system", dedupeKey: `supplier-suspicious:${x.supplier}:${day}` });
+}
+
 export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}): Promise<NightlyReport> {
   const day = now.toISOString().slice(0, 10);
   const syncs: SyncReport[] = [];
@@ -79,6 +114,7 @@ export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}
   const w = await runPriceWatch(now);
   for (const s of w.loginFailed) { loginFailed.add(s); await markResult(s, new SupplierError("auth", "login")).catch(() => undefined); }
   for (const s of loginFailed) await tellLoginFailure(s, day);
+  for (const x of w.suspicious) await tellSuspicious(x, day);
   let notified = false;
   if (w.changes.length) {
     const to = await ownerIds();
@@ -86,5 +122,5 @@ export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}
     if (to.length) notified = (await notifyNow({ to, kind: "digest", entity: { type: "supplier_prices", id: day }, title, body, actorId: "system", dedupeKey: `supplier-prices:${day}` })).length > 0;
     await db().update(schema.supplierPriceChanges).set({ notifiedAt: now }).where(and(isNull(schema.supplierPriceChanges.notifiedAt)));
   }
-  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed] };
+  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed], suspicious: w.suspicious };
 }

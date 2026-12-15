@@ -1,6 +1,8 @@
 {
   "suppliers.alert.loginBody": "Tāmes ņem žalūziju cenas no saglabātajām. Ievadiet pieteikšanos vēlreiz: Iestatījumi → Piegādātāji.",
   "suppliers.alert.loginTitle": "{name}: pieteikšanās kļūda",
+  "suppliers.alert.suspiciousBody": "Visticamāk, portāls atbildēja ar nepilnīgu cenu. Katalogā un kešatmiņā nekas netika ierakstīts, pārbaude atkārtosies nākamajā naktī.",
+  "suppliers.alert.suspiciousTitle": "{name} cenu pārbaude izskatās nepareiza: mainījušies {n} no {m} punktiem, cenas nav atjaunotas",
   "suppliers.btn.check": "Pārbaudīt",
   "suppliers.btn.clear": "Atslēgt",
   "suppliers.btn.save": "Saglabāt un pārbaudīt",
@@ -23,6 +25,7 @@
   "suppliers.dlg.nothing": "Nekas nav atrasts",
   "suppliers.dlg.open": "Cena no piegādātāja",
   "suppliers.dlg.pickAll": "Izvēlieties preci un izmēru.",
+  "suppliers.dlg.pickRequired": "Izvēlieties: {names}",
   "suppliers.dlg.purchase": "Iepirkums",
   "suppliers.dlg.search": "Meklēt preci",
   "suppliers.dlg.searchOption": "Meklēt",

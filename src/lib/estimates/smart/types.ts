@@ -32,6 +32,12 @@ export type CurtainItem = {
   lining?: string | boolean;
   /** Sewing horizontal passes run over the tape metres (default; 109 of 118 lines in Nov 2026) or the fabric metres (older sheets). */
   workFrom?: "tape" | "fabric";
+  /** Fabric (roll) width as said («тюль шириной 330 см», «рулон 280»), m: the drop width when cut by height and the turning test. */
+  rollWidth?: number;
+  /** Horizontal seams as said («горизонтальных швов — 5»): wins over every default. */
+  passes?: number;
+  /** Bottom double hem depth as said («двойной подгиб 10 см»), m: 3 more horizontal seams and 2 × hem more fabric per drop. */
+  hem?: number;
   /** Hand overrides. */
   price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
 };
@@ -105,6 +111,8 @@ export type SmartItem = CurtainItem | RomanItem | BlindItem | CorniceItem | Extr
 export type SmartPosition = {
   /** Room: «Virtuve», «Guļamistaba»… */
   title?: string;
+  /** Facts the description stated that no item could take (guard: each becomes a question, never silently dropped). */
+  unread?: string[];
   /** «Logu skaits»: identical windows; quantities are for ONE window and the position total is × windows. */
   windows?: number;
   /** false = Logu skaits is only a count for the client (quantities already cover all windows) — as in 233 sheet blocks. */

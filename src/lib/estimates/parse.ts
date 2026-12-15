@@ -44,7 +44,10 @@ export const EstimateParseOutput = z.object({
       kind: z.enum(BLOCK_KINDS).meta({ title: "Вид", description: "tulle — тюль, вуаль; blackout — плотные/блэкаут (Blek, BO); curtain — портьеры, бархат (Mv…); roman — римская штора; other" }),
       fabric: z.string().max(120).default("").meta({ title: "Ткань", description: "Код/название ткани как в каталоге, если узнаётся, иначе как в тексте" }),
       fold: z.number().min(1).max(4).nullable().default(null).meta({ title: "Сборка", description: "Коэффициент ленты: «1:2» → 2, «1:1.5» → 1.5; null — не сказано" }),
-      rollWidthM: z.number().positive().max(5).nullable().default(null).meta({ title: "Ширина рулона ткани, м", description: "Только если названа («ширина ткани 1.4», «рулон 140»)" }),
+      rollWidthM: z.number().positive().max(5).nullable().default(null).meta({ title: "Ширина ткани (рулона), м", description: "Только если названа: «ширина ткани 1.4», «рулон 140», «тюль шириной 330 см» (это ширина ТКАНИ, не окна), «auduma platums 330»" }),
+      cut: z.enum(["width", "height"]).nullish().meta({ title: "Крой", description: "height — «ткань не переворачиваем», «не поворачивать», «полотнами по высоте»; width — «переворачиваем», «поворачиваем», railroad; null — не сказано" }),
+      passes: z.number().int().min(1).max(12).nullish().meta({ title: "Горизонтальных швов", description: "«горизонтальных швов — 5» → 5; только если сказано" }),
+      hemM: z.number().positive().max(0.5).nullish().meta({ title: "Двойной подгиб низа, м", description: "«низ: двойной подгиб 10 см» → 0.1; только если сказано" }),
       priceEur: z.number().min(0).max(10000).nullable().default(null).meta({ title: "Цена ткани за метр, €", description: "Только если цена ткани названа в тексте («цена за метр ткани 18 евро»)" }),
     })).max(6).default([]),
     romanTape: z.object({
@@ -62,6 +65,7 @@ export const EstimateParseOutput = z.object({
     })).max(10).default([]),
     cornice: z.boolean().default(false).meta({ title: "Нужен карниз", description: "true, если в тексте сказано про карниз/шину/sliede" }),
     note: z.string().max(300).default(""),
+    unread: z.array(z.string().max(120)).max(8).optional().meta({ title: "Не легло в поля", description: "Сказанные в тексте параметры шитья/размеров/ткани, которые не удалось положить ни в одно поле (как в тексте). Не дублируй то, что уже в полях" }),
     toCheck: z.array(z.string().max(60)).max(8).default([]).meta({ title: "Проверить", description: "Что неразборчиво или двусмысленно" }),
   })).max(30).default([]),
   notes: z.string().max(1000).default("").meta({ title: "Заметки и пожелания" }),
@@ -98,6 +102,8 @@ const NUM_WORDS: Record<string, number> = {
   viens: 1, divi: 2, trīs: 3, tris: 3, četri: 4, pieci: 5, seši: 6, septiņi: 7, astoņi: 8, deviņi: 9, desmit: 10,
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
 };
+const WINDOWS_RE = new RegExp(`(?<!\\p{L})(\\d+|${Object.keys(NUM_WORDS).join("|")})\\s*(?:окн|окон|logi|logu)`, "iu");
+const NUM_BY_VALUE: Record<number, string> = Object.entries(NUM_WORDS).reduce<Record<number, string>>((a, [w, v]) => ({ ...a, [v]: a[v] ? `${a[v]}|${w}` : w }), {});
 /**
  * Numbers the model must not invent: window counts, gathering ratios, quantities and prices of extra lines must be said in the
  * text (as digits or words); otherwise they go back to «automatic» (windows 1, ratio by the rules, qty / price empty → «needs price»)
@@ -114,6 +120,8 @@ export function dropUnsupported(out: EstimateParseOutput, source: string): Estim
     for (const b of p.blocks) if (b.fold !== null && !has(b.fold) && !(b.fold === 2 && /1\s*:\s*2/.test(source))) { b.fold = null; check.add("сборка"); }
     for (const b of p.blocks) if (b.priceEur != null && !has(b.priceEur)) { b.priceEur = null; check.add("цена ткани"); }
     for (const b of p.blocks) if (b.rollWidthM != null && !has(b.rollWidthM)) b.rollWidthM = null;
+    for (const b of p.blocks) if (b.passes != null && !has(b.passes) && !(b.passes in NUM_BY_VALUE && new RegExp(NUM_BY_VALUE[b.passes], "iu").test(source))) { b.passes = null; check.add("швы"); }
+    for (const b of p.blocks) if (b.hemM != null && !has(b.hemM) && !has(b.hemM * 100) && !has(b.hemM * 1000)) { b.hemM = null; check.add("подгиб"); }
     if (p.romanTape?.priceEur != null && !has(p.romanTape.priceEur)) { p.romanTape.priceEur = null; check.add("цена ленты"); }
     if (p.romanTape?.workPriceEur != null && !has(p.romanTape.workPriceEur)) { p.romanTape.workPriceEur = null; check.add("цена пришива ленты"); }
     if (p.romanTape?.seams != null && !has(p.romanTape.seams) && !/(?:дв\p{L}+|два)\s+шв/iu.test(source)) p.romanTape.seams = null;
@@ -139,6 +147,7 @@ export const estimateParserAgent = defineAgent({
     "Виды полотен: «тюль», «вуаль», Yildiz, Goksu, Peri, Vual — tulle; «плотные», «блэкаут», «затемнение», Blek, BO, Deko BO — blackout; «портьеры», бархат, коды «Mv…» — curtain; «римская» — roman.",
     "Всё, где есть «римск…» / «romieš…» (римские жалюзи, римские шторы, римская штора, romiešu žalūzijas / aizkari), — ОДНО изделие: римская штора (productType roman, блок roman), считается по одной системе: подъёмная система, ткань и, если сказано, пришив декоративной ленты. В позиции с римской НЕ бывает жалюзи: не добавляй жалюзи в extras и не ставь productType blinds. Подъёмную систему/механизм в extras не добавляй — она считается сама (цену, если названа, можно дать extra «Paceļamā sistēma» с priceEur).",
     "Декоративная лента на римской — в romanTape: placement «по трём сторонам», «по бокам и низу», «П-образно» → sides3; «по периметру», «по всему периметру», «вокруг» → perimeter; «по вертикали», «по бокам», «по краям» → vertical; «снизу», «по низу» → bottom; не сказано → null. priceEur — цена САМОЙ ленты за метр («лента 3 евро за метр», «цена ленты 2.5»), только если названа. workPriceEur — цена пришива/шитья за метр шва («шитьё 3.5», «пришив 4 €»), seams — швов на полосу («шов 2»). name — название/код ленты и где она находится («из каталога …», «находится в …»), как в тексте. Ленту не добавляй в extras. Если лента не упомянута — romanTape null.",
+    "Параметры пошива из текста кладутся в поля блока, а не в note: «тюль шириной 330 см», «ширина ткани 3.3», «рулон 280» — rollWidthM ткани (НЕ ширина окна; одна ткань в тексте — у всех позиций, не спрашивай «к какому окну»); «ткань не переворачиваем» → cut height, «переворачиваем» → cut width; «горизонтальных швов — 5» → passes 5; «низ: двойной подгиб 10 см» → hemM 0.1. Что не легло ни в одно поле — в unread позиции.",
     "Цена ткани за метр, если названа («цена за метр ткани 18 евро»), — priceEur блока этой ткани. Ширина рулона ткани, если названа («ширина ткани 1.4», «рулон 140 см»), — rollWidthM. Для римской «2 полотна» про ткань (две ширины ткани) — это не две шторы: windows не меняй.",
     "Одна позиция = одно окно (или несколько одинаковых окон: windows). Тюль и плотные на одном окне — два блока одной позиции.",
     "Ткань называй как в facts.fabrics, если узнаётся (регистр и цвет как в тексте можно добавить); иначе как в тексте.",
@@ -201,6 +210,102 @@ export function romanTapeOf(part: string): EstimateParseOutput["positions"][numb
   return { placement, priceEur: price ? Number(price[1].replace(",", ".")) : null, name, workPriceEur: work ? Number(work[1].replace(",", ".")) : null, seams: Number.isFinite(seams) && seams >= 1 && seams <= 4 ? seams : null };
 }
 
+// ------------------------------------------------------------------ sewing facts said in the text (both paths: AI and simple)
+
+/** A sewing / fabric fact stated in the description: the fabric width, the cut, the horizontal seams, a bottom double hem. */
+export type SewingFact =
+  | { key: "roll"; value: number; kind: BlockKind | null; said: string }
+  | { key: "cut"; value: "width" | "height"; kind: BlockKind | null; said: string }
+  | { key: "passes"; value: number; kind: BlockKind | null; said: string }
+  | { key: "hem"; value: number; kind: BlockKind | null; said: string };
+
+const KIND_OF_WORD: [RegExp, BlockKind][] = [[/^(?:тюл|вуал|tills|aizkar.*viegl)/iu, "tulle"], [/^(?:плотн|блэкаут|затемн|blackout|aptumš)/iu, "blackout"], [/^(?:портьер|бархат|samt)/iu, "curtain"]];
+const kindOfWord = (w: string | undefined): BlockKind | null => (w ? KIND_OF_WORD.find(([re]) => re.test(w))?.[1] ?? null : null);
+const NUMX = String.raw`(\d+(?:[.,]\d+)?)\s*(см|cm|мм|mm|м|m)?(?!\p{L})`;
+/** «330 см» → 3.3, «3.3 м» → 3.3, «330» → 3.3 (a fabric width in cm), «1.4» → 1.4. */
+const widthM = (v: string, unit?: string) => { const n = Number(v.replace(",", ".")); return unit && /^(?:см|cm)$/iu.test(unit) ? n / 100 : unit && /^(?:мм|mm)$/iu.test(unit) ? n / 1000 : unit ? n : n >= 20 ? n / 100 : n; };
+/** «10 см» → 0.1, «10» → 0.1 (a hem is said in cm), «0.1 м» → 0.1. */
+const hemM = (v: string, unit?: string) => { const n = Number(v.replace(",", ".")); return unit && /^(?:мм|mm)$/iu.test(unit) ? n / 1000 : unit && /^(?:м|m)$/iu.test(unit) ? n : n >= 1 ? n / 100 : n; };
+
+/**
+ * Facts of sewing said anywhere in the text (owner 15.12, смета №432: «Тюль шириной 330 см. Сборка в готовом виде 1:2.5. Ткань не
+ * переворачиваем. Низ: двойной подгиб 10 см. Горизонтальных швов — 5.» — all of it went to a note and none was used). Each fact
+ * names its fabric kind when the phrase does («тюль шириной 330») so it lands on that fabric only.
+ */
+export function sewingFactsOf(text: string): SewingFact[] {
+  const out: SewingFact[] = [];
+  const t = text.replace(/\s+/g, " ");
+  // the fabric width: «тюль шириной 330 см», «ширина ткани 3.3», «рулон 280», «auduma platums 330»
+  const roll = new RegExp(String.raw`(?<!\p{L})(тюл\p{L}*|вуал\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*|портьер\p{L}*|блэкаут\p{L}*)\s+(?:[\p{L}\d-]+\s+){0,2}?(?:шириной|ширина|ширины)\s*(?:[—:–-]\s*)?${NUMX}|ширин\p{L}*\s+(ткан\p{L}*|тюл\p{L}*|рулон\p{L}*|полотн\p{L}*)\s*(?:[—:–-]\s*)?${NUMX}|(?<!\p{L})рулон\p{L}*\s*(?:[—:–-]\s*)?${NUMX}|(?:auduma|audums|rull\p{L}*)\s+platum\p{L}*\s*(?:[—:–-]\s*)?${NUMX}|platum\p{L}*\s+(?:audum\p{L}*|rull\p{L}*)\s*(?:[—:–-]\s*)?${NUMX}`, "giu");
+  for (const m of t.matchAll(roll)) {
+    const [v, u] = m[2] !== undefined ? [m[2], m[3]] : m[5] !== undefined ? [m[5], m[6]] : m[7] !== undefined ? [m[7], m[8]] : m[9] !== undefined ? [m[9], m[10]] : [m[11], m[12]];
+    const value = Math.round(widthM(v, u) * 1000) / 1000;
+    if (value >= 0.9 && value <= 5) out.push({ key: "roll", value, kind: kindOfWord(m[1] ?? m[4]), said: m[0].trim() });
+  }
+  // the cut: «ткань не переворачиваем» / «не поворачивать» / «по высоте» → by height; «переворачиваем» / railroad → by width
+  const noTurn = /(?:(тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*)\s+)?(?:не\s+(?:перевора\p{L}*|повора\p{L}*|поворач\p{L}*|разворач\p{L}*)|без\s+поворот\p{L}*|nepagriez\p{L}*|negriez\p{L}*|(?:кро\p{L}*\s+)?(?:полотнами\s+)?по\s+высоте(?!\s*(?:[—:–-]\s*)?\d))/iu.exec(t);
+  const turn = noTurn ? null : /(?:(тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*)\s+)?(?<!не\s)(?:перевора\p{L}*|поворач\p{L}*|разворач\p{L}*|railroad\p{L}*|pagriez\p{L}*)/iu.exec(t);
+  if (noTurn) out.push({ key: "cut", value: "height", kind: kindOfWord(noTurn[1]), said: noTurn[0].trim() });
+  else if (turn) out.push({ key: "cut", value: "width", kind: kindOfWord(turn[1]), said: turn[0].trim() });
+  // horizontal seams: «горизонтальных швов — 5», «5 горизонтальных швов», «пять горизонтальных швов», «horizontālās šuves 5»
+  const words = Object.keys(NUM_WORDS).join("|");
+  const pm = new RegExp(String.raw`горизонтальн\p{L}*\s+шв\p{L}*\s*(?:[—:–-]\s*)?(\d+|${words})(?!\p{L})|(?<!\p{L})(\d+|${words})\s+горизонтальн\p{L}*\s+шв|horizontāl\p{L}*\s+šuv\p{L}*\s*(?:[—:–-]\s*)?(\d+)|(\d+)\s+horizontāl\p{L}*\s+šuv`, "iu").exec(t);
+  if (pm) {
+    const w = (pm[1] ?? pm[2] ?? pm[3] ?? pm[4]).toLowerCase();
+    const n = /^\d+$/.test(w) ? Number(w) : NUM_WORDS[w];
+    if (n >= 1 && n <= 12) out.push({ key: "passes", value: n, kind: null, said: pm[0].trim() });
+  }
+  // a bottom double hem: «низ: двойной подгиб 10 см», «подгиб двойной 10», «dubultā vīle 10 cm»
+  const hm = new RegExp(String.raw`двойн\p{L}*\s+подгиб\p{L}*\s*(?:[—:–-]\s*)?(?:на\s+|по\s+)?(?:${NUMX})?|подгиб\p{L}*\s+двойн\p{L}*\s*(?:[—:–-]\s*)?(?:на\s+|по\s+)?(?:${NUMX})?|dubult\p{L}*\s+(?:ielocījum|vīl|apmal)\p{L}*\s*(?:[—:–-]\s*)?(?:${NUMX})?`, "iu").exec(t);
+  if (hm) {
+    const v = hm[1] ?? hm[3] ?? hm[5];
+    const u = hm[2] ?? hm[4] ?? hm[6];
+    const value = v ? Math.round(hemM(v, u) * 1000) / 1000 : 0.1;
+    if (value > 0 && value <= 0.5) out.push({ key: "hem", value, kind: null, said: hm[0].trim() + (v ? "" : " (глубина не названа — взято 10 см)") });
+  }
+  return out;
+}
+
+type ParsedBlock = EstimateParseOutput["positions"][number]["blocks"][number];
+const FIELD: Record<SewingFact["key"], "rollWidthM" | "cut" | "passes" | "hemM"> = { roll: "rollWidthM", cut: "cut", passes: "passes", hem: "hemM" };
+
+/**
+ * Every sewing fact of the text goes into the fabric blocks it is about (the model's own values stay; it only fills what is empty):
+ * a fact naming a kind («тюль шириной 330») → the blocks of that kind; an unnamed one → every curtain block of the text (one fabric
+ * in the text → all its positions; the fabric width of an unnamed fabric with several kinds is ambiguous). A fact no block takes is
+ * written to `unread` of the positions — the smart fill asks about it (never only a note). «к какому окну?» about a fabric width
+ * that was applied is dropped from the notes.
+ */
+export function applyTextFacts(text: string, out: EstimateParseOutput): EstimateParseOutput {
+  const facts = sewingFactsOf(text);
+  if (!facts.length) return out;
+  const o = structuredClone(out);
+  const all: ParsedBlock[] = o.positions.flatMap((p) => p.blocks);
+  const applied: SewingFact[] = [];
+  const unread: string[] = [];
+  for (const f of facts) {
+    // the fabric width is also a roman's (its roll covers the height); the cut, seams and hem are of curtains only
+    const blocks = f.key === "roll" ? all : all.filter((b) => b.kind !== "roman");
+    const kinds = new Set(blocks.map((b) => b.kind));
+    const targets = f.kind ? blocks.filter((b) => b.kind === f.kind || (b.kind === "other" && kinds.size === 1)) : f.key === "roll" && kinds.size > 1 ? [] : blocks;
+    // a fabric width without a kind but the text names one fabric kind only — that fabric's
+    const tgt = !targets.length && f.kind && kinds.size === 1 ? blocks : targets;
+    if (!tgt.length) { unread.push(f.said); continue; }
+    const field = FIELD[f.key];
+    for (const b of tgt) if (b[field] === null || b[field] === undefined) (b as Record<string, unknown>)[field] = f.value;
+    applied.push(f);
+  }
+  const sameFact = (s: string) => sewingFactsOf(s).some((x) => applied.some((a) => a.key === x.key));
+  for (const p of o.positions) {
+    if (applied.some((a) => a.key === "roll")) {
+      p.toCheck = p.toCheck.filter((c) => !/к\s+какому\s+окн/iu.test(c));
+      p.note = p.note.split(/\s*[;·]\s*/).filter((x) => !/к\s+какому\s+окн/iu.test(x)).join("; ");
+    }
+    p.unread = [...new Set([...(p.unread ?? []).filter((u) => !sameFact(u)), ...unread])].slice(0, 8);
+  }
+  return o;
+}
+
 /** Deterministic draft for when AI is unavailable: rooms split by «;» / new line / room words, sizes, fabrics by keyword. */
 export function roughParse(text: string): EstimateParseOutput {
   const parts = text.split(/[;\n]+|(?=(?<!\p{L})(?:кухн|спальн|гостин|детск|кабинет)\p{L}*)/iu).map((s) => s.trim()).filter(Boolean);
@@ -241,11 +346,13 @@ export function roughParse(text: string): EstimateParseOutput {
     const cornice = /(?:карниз|шина|sliede|karnīz)\p{L}*\s*(\d+(?:[.,]\d+)?)?/iu.exec(part);
     // a position with a roman blind has no blinds at all (owner 10.12: «Жалюзи отдельно быть не может»)
     const blinds = !roman && /жалюзи|žalūzij|рулонн|плиссе/iu.test(part);
-    const windows = /(\d+)\s*(?:окн|окон|logi|logu)/iu.exec(part);
+    // «2 окна», «Два окна» (№432), «divi logi»
+    const windows = WINDOWS_RE.exec(part);
+    const nWin = windows ? (/^\d+$/.test(windows[1]) ? Number(windows[1]) : NUM_WORDS[windows[1].toLowerCase()] ?? NaN) : NaN;
     const ws = SIZE.exec(part) ? null : WIDTH_HEIGHT.exec(part);
     positions.push({
       room, productType: roman ? "roman" : blinds && !blocks.length ? "blinds" : "curtains",
-      windows: windows ? Math.max(1, Math.min(50, Number(windows[1]))) : 1,
+      windows: Number.isFinite(nWin) ? Math.max(1, Math.min(50, nWin)) : 1,
       widthM: size ? toM(size[1], size[3]) : ws ? toM(ws[1] ?? ws[4]) : null, heightM: size ? toM(size[2], size[3]) : ws ? toM(ws[2] ?? ws[3] ?? ws[5]) : null,
       corniceM: cornice?.[1] ? toM(cornice[1]) : null, blocks, extras: blinds ? [{ name: "Žalūzija", variant: "", qty: 1, priceEur: null }] : [],
       romanTape: roman ? romanTapeOf(part) : null,
@@ -258,13 +365,13 @@ export function roughParse(text: string): EstimateParseOutput {
   const place = found && found.zone !== "none" ? placeLv(said ? said[0].toUpperCase() + said.slice(1) : found.stem) : said && !/^(без|нет|не)$/iu.test(said) ? said[0].toUpperCase() + said.slice(1) : "";
   const phone = /(?:\+?371\s?)?\b[26]\d{7}\b/.exec(text)?.[0] ?? "";
   const discount = /скидк\p{L}*\s*(\d+(?:[.,]\d+)?)\s*%|(\d+(?:[.,]\d+)?)\s*%\s*скидк/iu.exec(text);
-  return {
+  return applyTextFacts(text, {
     clientName: "", clientPhone: phone, clientAddress: "", place,
     delivery: found?.zone === "none" || /без доставк|сам\p{L}* забер|самовывоз/iu.test(text) ? false : /доставк|piegād/iu.test(text) ? true : null,
     montage: /без монтаж/iu.test(text) ? false : /монтаж|montāž|установк/iu.test(text) ? true : null,
     discountPercent: discount ? Number((discount[1] ?? discount[2]).replace(",", ".")) : null,
     positions, notes: "",
-  };
+  });
 }
 
 // ------------------------------------------------------------------ parse result → document
@@ -363,7 +470,7 @@ export async function parseToDoc(text: string, ctx: { rules: EstimateRules; cata
     r = await runAgent<EstimateParseInput, EstimateParseOutput>("estimate_parser", entity, { ...input, repair: `Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.` }, ctx.actor, { business: "homestory", noManualStep: true });
   }
   if (r.mode === "ai" && r.output && r.output.positions.length) {
-    const b = buildSmartDoc(dropUnsupported(r.output, text), ctx.rules, ctx.catalog, ctx.base);
+    const b = buildSmartDoc(applyTextFacts(text, dropUnsupported(r.output, text)), ctx.rules, ctx.catalog, ctx.base);
     return { doc: b.doc, assumptions: b.assumptions, mode: "ai", reason: null, reasonText: null, runId: r.runId, positions: r.output.positions.length };
   }
   const rough = roughParse(text);

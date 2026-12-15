@@ -25,7 +25,9 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
     const price = (eur: number | null | undefined) => (eur !== null && eur !== undefined ? { price: Math.round(eur * 100) } : {});
     for (const b of p.blocks) {
       if (b.kind === "roman") items.push({ type: "roman", fabric: b.fabric, ...price(b.priceEur), ...(b.rollWidthM ? { rollWidth: b.rollWidthM } : {}) });
-      else items.push({ type: "curtain", fabric: b.fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}), ...price(b.priceEur) });
+      // every sewing fact the text stated goes on the item (owner 15.12, №432): fabric width, cut, horizontal seams, double hem
+      else items.push({ type: "curtain", fabric: b.fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}), ...price(b.priceEur),
+        ...(b.rollWidthM ? { rollWidth: b.rollWidthM } : {}), ...(b.cut ? { cut: b.cut } : {}), ...(b.passes ? { passes: b.passes } : {}), ...(b.hemM ? { hem: b.hemM } : {}) });
     }
     // owner 10.12: any «римск* / romieš*» (жалюзи, шторы, aizkari, žalūzijas) is ONE roman item computed by the roman system
     if (p.productType === "roman" && !items.some((i) => i.type === "roman")) items.push({ type: "roman", fabric: "" });
@@ -52,7 +54,7 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
       else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, price: e.priceEur !== null ? Math.round(e.priceEur * 100) : 0 });
     }
     if (p.productType === "blinds" && !roman && !items.some((i) => i.type === "blind")) items.push({ type: "blind", blind: "other" });
-    return { title: p.room, windows: p.windows, openings: p.widthM && p.heightM ? [{ width: p.widthM, height: p.heightM }] : [], items };
+    return { title: p.room, windows: p.windows, openings: p.widthM && p.heightM ? [{ width: p.widthM, height: p.heightM }] : [], items, ...(p.unread?.length ? { unread: p.unread } : {}) };
   });
   return {
     positions, montage: out.montage !== false,

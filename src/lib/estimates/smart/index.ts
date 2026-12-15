@@ -157,6 +157,14 @@ function liningLine(ctx: Ctx, lining: string | boolean, A: number, ii: number): 
   return line("lining", "Odere", name, A, "m", p.price, 0, why("lining", { q: fmt(A) }) + (p.needs ? why("needs.price") : ""), ii, p.needs ? "price" : undefined);
 }
 
+/** Why the sewing has this many horizontal seams: said in the text, the double hem (tape 2 + hem 3), or the role / family default. */
+function passWhyOf(it: CurtainItem, passes: number, hem: number, hemPasses: number, R: Compiled): string {
+  const hemWhy = hem ? why("work.passesHem", { p: hemPasses, t: R.tapePasses, x: R.doubleHemPasses, hem: fmt(hem) }) : "";
+  if (it.passes !== undefined) return hem && it.passes === hemPasses ? hemWhy + why("work.passesSaidToo") : why("work.passesSaid", { p: passes }) + (hem ? why("work.passesHemOther", { p: hemPasses }) : "");
+  if (hem) return hemWhy;
+  return why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes });
+}
+
 /** Curtain / tulle / blackout / velvet: Audums, (Odere), Darbs, Lenta, Furnitūra. */
 function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx): SmartLine[] {
   const ops = coveredOf(pos, it.openings);
@@ -173,8 +181,17 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   if (it.ratio === undefined && role !== "tulle" && !fam?.ratio) ctx.assumptions.push({ key: "ratio", position: ctx.pi, item: ii, text: why("ask.ratio", { fabric: it.fabric, k: fmt(k) }), options: [{ value: "1.5", label: "1:1.5" }, { value: "2", label: "1:2" }] });
   const panels = it.panels ?? R.rolePanels[role];
   if (it.panels === undefined) ctx.assumptions.push({ key: "panels", position: ctx.pi, item: ii, text: why(panels === 1 ? "ask.panels1" : "ask.panels2", { fabric: it.fabric }), options: [{ value: "1", label: why("opt.panel1") }, { value: "2", label: why("opt.panel2") }] });
-  const passes = base.passes ?? R.rolePasses[role];
-  const maxH = base.maxH;
+  // owner 15.12 (смета №432): what the text states wins — horizontal seams, a double hem at the bottom, the fabric width
+  const hem = it.hem && it.hem > 0 ? it.hem : 0;
+  const hemPasses = R.tapePasses + R.doubleHemPasses;
+  const passes = it.passes ?? (hem ? hemPasses : base.passes ?? R.rolePasses[role]);
+  // drop allowance: the rules' (top + a plain hem), or with a stated double hem at least top + 2 × hem
+  const d0 = base.dropAllowance ?? R.dropAllowance;
+  const dHem = hem ? rq(R.topAllowance + 2 * hem) : 0;
+  const dropA = Math.max(d0, dHem);
+  const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : undefined;
+  // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
+  const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
   if (!it.cut && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
     ctx.assumptions.push({ key: "cut", position: ctx.pi, item: ii, text: why("ask.cut", { fabric: it.fabric, h: fmt(Hmax), cut: why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight") }), options: [{ value: "width", label: why("opt.cutWidth") }, { value: "height", label: why("opt.cutHeight") }] });
@@ -199,9 +216,9 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     aWhy = why("fabric.width", { w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), q: fmt(A), max: maxH ? fmt(maxH) : "", h: fmt(Hmax) });
     lWhy = why("tape.width", { a: fmt(A), add: fmt(R.tapeExtraPerPiece * nw), q: fmt(L) });
   } else {
-    const rw = base.dropWidth;
+    const rw = rollSaid ?? base.dropWidth;
     // drops: gathered width ÷ drop width, up; a drop may gather a bit less (tolerance 0.2 drop: Deko 98/102, MV 35/57, Draper 23/28)
-    const d = base.dropAllowance ?? R.dropAllowance;
+    const d = dropA;
     // typed metres → the drops they hold (so tape and sewing follow what the person wrote)
     const fromQty = it.fabricQty !== undefined && H > 0 ? Math.max(1, Math.round(it.fabricQty / (H + d))) : undefined;
     const n = it.drops ?? fromQty ?? Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9));
@@ -209,20 +226,24 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     A = base.ceilDrops ? ceilStep(rawA, 0.1) : rawA;
     L = rq(n * rw);
     edges = panels === 2 ? 4 * Math.ceil(n / 2) : 2 * n;
-    aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "");
+    aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: it.cut === "height" ? why("fabric.saidHeight") : maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "")
+      + (rollSaid !== undefined ? why("fabric.rollSaid", { rw: fmt(rw) }) : "") + (dHem && dHem >= d0 ? why("fabric.hemAllowance", { d: fmt(d), top: fmt(R.topAllowance), hem: fmt(hem) }) : "");
     lWhy = why("tape.height", { n, rw: fmt(rw), q: fmt(L) });
     const dKey = base.dropAllowance !== undefined && famKey ? `${famKey}.dropAllowance` : "smart:dropAllowance";
-    aFx = { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
-    lFx = { t: "{n} × {rw}", v: { n, rw }, k: { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
+    // with a stated double hem the allowance is written as its parts: «(3.27 + 0.1 + 2 × 0.1) × 2»
+    aFx = dHem && dHem >= d0
+      ? { t: base.ceilDrops ? "⌈({H} + {t} + 2 × {x}) × {n}⌉₀.₁" : "({H} + {t} + 2 × {x}) × {n}", v: { H, t: R.topAllowance, x: hem, n }, k: { t: "smart:topAllowance" } }
+      : { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
+    lFx = { t: "{n} × {rw}", v: { n, rw }, k: rollSaid !== undefined ? {} : { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
   }
   if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; if (cut === "width") { L = rq(A + R.tapeExtraPerPiece * nw); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
-  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes }) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
+  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
   const hooks = rq(W * R.hooksPerM);
-  const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: { p: pKey } };
+  const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
   const hFx: Fx = { t: "{W} × {h}", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
@@ -481,6 +502,8 @@ const PRODUCT = { curtains: "Aizkari", blinds: "Žalūzijas", both: "Aizkari, ž
 
 function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): SmartPositionResult {
   ctx.pi = pi;
+  // guard (owner 15.12, №432): a fact the description stated but no line could use is asked, never dropped silently
+  for (const f of pos.unread ?? []) ctx.assumptions.push({ key: "unread", position: pi, text: why("ask.unread", { f }) });
   const lines: SmartLine[] = [];
   let railM = 0, pieces = 0;
   pos.items.forEach((it, ii) => {

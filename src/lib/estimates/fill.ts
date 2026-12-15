@@ -171,6 +171,11 @@ export function applyChoice(input: SmartPosition, a: { key: string; item?: numbe
     it.system = value;
     delete it.supplier; delete it.price; delete it.match; delete it.veids;
   }
+  // «Новый карниз от нас»: a cornice item of the chosen profile / rows (length follows the openings = window width), the rules add Sliedes, brackets, montage
+  else if (a.key === "montage_curtains" && value.startsWith("new:")) {
+    const [, profile, r] = value.split(":");
+    if (profile && !p.items.some((x) => x.type === "cornice")) p.items.push({ type: "cornice", profile, rows: r === "1" ? 1 : 2 });
+  }
   else if (a.key === "montage_curtains") p.montage = value === "none" ? { ...(p.montage ?? {}), price: 0 } : { ...(p.montage ?? {}), existingCornice: true };
   else if (a.key === "montage_min") p.montage = { ...(p.montage ?? {}), perBlindEur: Number(value) || 25 };
   return p;

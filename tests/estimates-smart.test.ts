@@ -11,6 +11,8 @@ import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { newDoc } from "@/lib/estimates/blank";
 import seed from "@/lib/estimates/seed-catalog.json";
 import type { CatalogItem } from "@/lib/estimates/types";
+import { applyChoice } from "@/lib/estimates/fill";
+import type { SmartPosition } from "@/lib/estimates/smart";
 
 const CATALOG: CatalogItem[] = (seed as { items: Omit<CatalogItem, "id">[] }).items.map((x, i) => ({ id: String(i), ...x }) as CatalogItem);
 
@@ -349,5 +351,30 @@ describe("delivery place in any case / declension (review M4)", () => {
     const drops = suggestLines({ positions: [{ openings: [{ width: 3, height: 3.4 }], items: [{ type: "curtain", fabric: "Yildiz 102", panels: 1 }] }] }, CATALOG).positions[0].lines[1];
     expect(drops.why).toMatch(/полотна по высоте/);
     expect(drops.why).not.toMatch(/одно полотно/);
+  });
+});
+
+describe("montage question: a new cornice from us", () => {
+  const pos = (): SmartPosition => ({ openings: [{ width: 3.78, height: 2.6 }], items: [{ type: "curtain", fabric: "Blek 24" }, { type: "curtain", fabric: "Blek 24" }] });
+  it("offers existing / catalog rails / none", () => {
+    const r = suggestLines({ positions: [pos()] }, CATALOG);
+    const a = r.assumptions.find((x) => x.key === "montage_curtains")!;
+    const v = a.options!.map((o) => o.value);
+    expect(v).toContain("existing"); expect(v).toContain("none");
+    expect(v).toContain("new:ks_black:2"); expect(v).toContain("new:ks_white:2");
+  });
+  it("choosing KS melns × 2 rows adds rail, black brackets, montage", () => {
+    const r = suggestLines({ positions: [applyChoice(pos(), { key: "montage_curtains" }, "new:ks_black:2")] }, CATALOG);
+    const l = r.positions[0].lines;
+    const rail = l.find((x) => x.kind === "rail")!;
+    expect(rail.qty).toBe(7.56); expect(rail.price).toBe(2200);
+    expect(l.find((x) => x.kind === "bracket")!.veids).toContain("melni");
+    expect(r.positions[0].montage?.sum).toBeGreaterThan(0);
+    expect(r.assumptions.map((x) => x.key)).not.toContain("montage_curtains");
+  });
+  it("existing still works", () => {
+    const r = suggestLines({ positions: [applyChoice(pos(), { key: "montage_curtains" }, "existing")] }, CATALOG);
+    expect(r.positions[0].lines.some((x) => x.kind === "rail")).toBe(false);
+    expect(r.positions[0].montage?.sum).toBeGreaterThan(0);
   });
 });

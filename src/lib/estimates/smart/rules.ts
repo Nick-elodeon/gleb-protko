@@ -121,6 +121,9 @@ export const DEFAULT_SMART_RULES: SmartRules = {
   roman: { allowance: 0.32, step: 0.05, tallH: 2.5, chainEx: { gold: 4.03, black: 5.75 } },
   bracketsPerM: 2,
   profiles: [
+    // DS / CKS (owner 15.12: «дс → DS, цкс → CKS»): no catalog price yet → the rail line is marked «needs price»
+    { key: "cks", pattern: "(^|[^a-z])cks", veids: "CKS" },
+    { key: "ds", pattern: "(^|[^a-z])ds([^a-z]|$)", veids: "DS" },
     { key: "ks_black", pattern: "ks.*(melns|melna|black)|(melns|black).*ks", veids: "KS, melns", bracket: "ks_black", bracketVeids: "10cm, melni" },
     { key: "ks_white", pattern: "ks|forest", veids: "KS, balts", bracket: "ks_white", bracketVeids: "10cm, balts" },
     { key: "cabin", pattern: "cabin", veids: "Cabin, melns" },

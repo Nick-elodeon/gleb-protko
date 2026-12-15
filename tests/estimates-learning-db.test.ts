@@ -109,7 +109,9 @@ describe("estimate learning", () => {
     const doc = structuredClone(e.doc);
     doc.positions[0].cornice = 2.4;
     const rail = doc.positions[0].extras.find((x: { rail: boolean }) => x.rail);
-    rail.variant = "KS, melns";
+    // «карниз черный кс» is read by the code now (owner 15.12, №435): the draft already has the black KS; the owner changes the profile
+    expect(rail.variant).toBe("KS, melns");
+    rail.variant = "Cabin, melns";
     const t0 = Date.now();
     const r1 = await one.PATCH(req(`/api/estimates/${firstId}`, "PATCH", { doc, rev: e.rev }), ctx(firstId));
     expect(r1.status).toBe(200);
@@ -142,7 +144,7 @@ describe("estimate learning", () => {
     const call = ai.calls.find((c) => c.key === "estimate_learner")!.input as { diff: string[]; sourceText: string; draft: string[]; final: string[] };
     expect(call.sourceText).toBe(TEXT);
     expect(call.diff.join("\n")).toMatch(/Карниз: «2\.6» → «2\.4»/);
-    expect(call.diff.join("\n")).toMatch(/KS, melns/);
+    expect(call.diff.join("\n")).toMatch(/Cabin, melns/);
     expect(call.diff.join("\n")).toMatch(/Скидка: добавлено «5%»/);
     const rows = await lessonsRows();
     expect(rows.filter((r) => /Sliede KS, melns/.test(r.rule))).toHaveLength(1);

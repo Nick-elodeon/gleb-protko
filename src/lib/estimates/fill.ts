@@ -10,6 +10,7 @@ import { suggestLines, zoneOf, type BlindItem, type BlindType, type Opening, typ
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
 import { evalFormula, renderFx, withValues, type Fx } from "./formula";
+import { isRealFact } from "./said";
 
 const BLIND_TYPES: [RegExp, BlindType][] = [[/koka|дерев|wood|bambu|бамбук/iu, "koka"], [/plis|плисс/iu, "plise"], [/kaset|кассет/iu, "kasete"], [/rullo|рулон/iu, "rullo"], [/alu|алюм/iu, "alu"], [/zebra|d\/n|день|зебр/iu, "zebra"], [/vert|вертик/iu, "vert"]];
 export const blindTypeOf = (s: string): BlindType => BLIND_TYPES.find(([re]) => re.test(s))?.[1] ?? "other";
@@ -28,12 +29,14 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
       if (b.kind === "roman") items.push({ type: "roman", fabric: b.fabric, ...price(b.priceEur), ...(b.rollWidthM ? { rollWidth: b.rollWidthM } : {}) });
       // every sewing fact the text stated goes on the item (owner 15.12, №432): fabric width, cut, horizontal seams, double hem
       else items.push({ type: "curtain", fabric: b.fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}), ...price(b.priceEur),
+        ...(b.panels ? { panels: b.panels } : {}), ...(b.tape?.trim() ? { tape: b.tape.trim() } : {}),
         ...(b.rollWidthM ? { rollWidth: b.rollWidthM } : {}), ...(b.cut ? { cut: b.cut } : {}), ...(b.passes ? { passes: b.passes } : {}), ...(b.hemM ? { hem: b.hemM } : {}) });
     }
     // owner 10.12: any «римск* / romieš*» (жалюзи, шторы, aizkari, žalūzijas) is ONE roman item computed by the roman system
     if (p.productType === "roman" && !items.some((i) => i.type === "roman")) items.push({ type: "roman", fabric: "" });
     const roman = items.find((i): i is RomanItem => i.type === "roman");
-    if (p.cornice || p.corniceM) items.push({ type: "cornice", profile: "KS balts", ...(p.corniceM ? { length: p.corniceM } : {}) });
+    // the cornice as said (owner 15.12, №435: «черный KS, с веревками» → Sliede KS, melns + Aukla, ar slīdposmiem); not said → KS balts
+    if (p.cornice || p.corniceM) items.push({ type: "cornice", profile: p.corniceProfile?.trim() || "KS balts", ...(p.corniceM ? { length: p.corniceM } : {}), ...(p.runners ? { runners: true } : {}) });
     if (roman && p.romanTape) {
       const t = p.romanTape;
       // owner 15.12 (№431): a roman tape runs on 3 sides (both sides + bottom) unless the text says otherwise
@@ -59,7 +62,11 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
       else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, price: e.priceEur !== null ? Math.round(e.priceEur * 100) : 0 });
     }
     if (p.productType === "blinds" && !roman && !items.some((i) => i.type === "blind")) items.push({ type: "blind", blind: "other" });
-    return { title: p.room, windows: p.windows, openings: p.widthM && p.heightM ? [{ width: p.widthM, height: p.heightM }] : [], items, ...(p.unread?.length ? { unread: p.unread } : {}) };
+    // the cornice length IS the window width (owner 15.12, №435) when the width is not said
+    const width = p.widthM ?? p.corniceM;
+    // only real facts are asked as «unread» (never a request phrase like «посчитать шторы, карниз, монтаж и работу»)
+    const unread = (p.unread ?? []).filter(isRealFact);
+    return { title: p.room, windows: p.windows, openings: width && p.heightM ? [{ width, height: p.heightM }] : [], items, ...(unread.length ? { unread } : {}) };
   });
   return {
     positions, montage: out.montage !== false,

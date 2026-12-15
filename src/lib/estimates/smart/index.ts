@@ -10,6 +10,7 @@ import type { BlockInput, BlockKind, CatalogItem, ExtraInput, LineInput, Positio
 import { priceBook, type HostRules, type PriceBook } from "./catalog";
 import { compileRules, DEFAULT_SMART_RULES, smartRulesOf, type Compiled, type CompiledFamily, type CompiledProfile, type SmartFamily } from "./rules";
 import { why } from "./why";
+import { colourOf } from "../said";
 import { renderFx, subStep, type Fx } from "../formula";
 import type {
   Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, RomanTape, SmartInput, SmartLine, SmartPosition,
@@ -47,7 +48,8 @@ export function familyOf(fabric: string, R: Compiled = DEFAULT_COMPILED): Compil
   return R.fam.find((x) => x.re.test(f)) ?? null;
 }
 export function profileOf(text: string, R: Compiled = DEFAULT_COMPILED): CompiledProfile {
-  let f = fold(text);
+  // Cyrillic profile names and colours (owner 15.12, №435): цкс → cks, дс → ds, кс → ks; серый → pelēks (the stored synonyms may be older)
+  let f = fold(text).replace(/(?<!\p{L})цкс(?!\p{L})/gu, "cks").replace(/(?<!\p{L})дс(?!\p{L})/gu, "ds").replace(/(?<!\p{L})сер(?:ыи|ая|ое|ого|ую|ые|ом)(?!\p{L})/gu, "peleks");
   for (const [from, to] of Object.entries(R.synonyms)) f = f.split(fold(from)).join(to);
   return R.prof.find((p) => p.re.test(f)) ?? R.prof.find((p) => p.key === "ks_white") ?? R.prof[0];
 }
@@ -59,6 +61,8 @@ type Found = { item: CatalogItem; price: number | null; discountPct: number | nu
  * finds the item and its price): «Magic Velvet 2213» → «MV 2213».
  */
 const FABRIC_SYNONYMS: [RegExp, string][] = [[/^magic\s*vel\p{L}*/u, "mv"]];
+/** Russian names of the tapes the sheet writes in Latin (for the questions). */
+const TAPE_RU: Record<string, string> = { wave: "волна" };
 
 export function lookup(catalog: readonly CatalogItem[], kinds: readonly CatalogItem["kind"][], name: string): Found | null {
   let n = fold(name);
@@ -178,9 +182,11 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const H = ops[0].height;
   const Hmax = Math.max(...ops.map((o) => o.height));
   const k = it.ratio ?? fam?.ratio ?? R.roleRatio[role];
-  if (it.ratio === undefined && role !== "tulle" && !fam?.ratio) ctx.assumptions.push({ key: "ratio", position: ctx.pi, item: ii, text: why("ask.ratio", { fabric: it.fabric, k: fmt(k) }), options: [{ value: "1.5", label: "1:1.5" }, { value: "2", label: "1:2" }] });
+  // a fabric without a name (№435): its defaults are told in the one question «Название ткани?», not asked one by one
+  const unnamed = !it.fabric.trim();
+  if (it.ratio === undefined && role !== "tulle" && !fam?.ratio && !unnamed) ctx.assumptions.push({ key: "ratio", position: ctx.pi, item: ii, text: why("ask.ratio", { fabric: it.fabric, k: fmt(k) }), options: [{ value: "1.5", label: "1:1.5" }, { value: "2", label: "1:2" }] });
   const panels = it.panels ?? R.rolePanels[role];
-  if (it.panels === undefined) ctx.assumptions.push({ key: "panels", position: ctx.pi, item: ii, text: why(panels === 1 ? "ask.panels1" : "ask.panels2", { fabric: it.fabric }), options: [{ value: "1", label: why("opt.panel1") }, { value: "2", label: why("opt.panel2") }] });
+  if (it.panels === undefined && !unnamed) ctx.assumptions.push({ key: "panels", position: ctx.pi, item: ii, text: why(panels === 1 ? "ask.panels1" : "ask.panels2", { fabric: it.fabric }), options: [{ value: "1", label: why("opt.panel1") }, { value: "2", label: why("opt.panel2") }] });
   // owner 15.12 (смета №432): what the text states wins — horizontal seams, a double hem at the bottom, the fabric width
   const hem = it.hem && it.hem > 0 ? it.hem : 0;
   const hemPasses = R.tapePasses + R.doubleHemPasses;
@@ -193,7 +199,7 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
   const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
-  if (!it.cut && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
+  if (!it.cut && !unnamed && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
     ctx.assumptions.push({ key: "cut", position: ctx.pi, item: ii, text: why("ask.cut", { fabric: it.fabric, h: fmt(Hmax), cut: why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight") }), options: [{ value: "width", label: why("opt.cutWidth") }, { value: "height", label: why("opt.cutHeight") }] });
   }
   const sumW = nw > 1 ? ops.map((o) => fmt(o.width)).join("+") : fmt(W);
@@ -252,6 +258,13 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
   const tapeFound = lookup(ctx.catalog, ["tape"], tapeLabel);
   const tapeP = it.tapePrice !== undefined ? { price: it.tapePrice, needs: false } : tapeFound?.price != null ? { price: tapeFound.price, needs: false } : priced(ctx, "tape:default");
+  // a tape named in the text that the catalog does not have (owner 15.12, №435 «лента волна»): the default tape's price, asked
+  if (it.tape && it.tapePrice === undefined && !tapeFound) ctx.assumptions.push({ key: "tape_price", position: ctx.pi, item: ii, text: why("ask.tapeLabelPrice", { t: TAPE_RU[it.tape.toLowerCase()] ? `${TAPE_RU[it.tape.toLowerCase()]} (${it.tape})` : it.tape, p: eur(tapeP.price) }) });
+  // a curtain priced in the text without a fabric name (№435): every line counted, the name is the one question
+  if (unnamed) {
+    const taken = [it.ratio === undefined ? `1:${fmt(k)}` : "", it.panels === undefined ? why(panels === 1 ? "opt.panel1" : "opt.panel2").toLowerCase() : "", it.cut ? "" : why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight")].filter(Boolean).join(", ");
+    ctx.assumptions.push({ key: "fabric_name", position: ctx.pi, item: ii, text: why(fp.needs ? "ask.fabricNameNoPrice" : "ask.fabricName", { p: eur(fp.price) }) + (taken ? why("ask.fabricNameTaken", { t: taken }) : "") });
+  }
   // the rate follows the fabric when it is known (Gerster sewn as a dense curtain is still paid as tulle: 783 vs 759 of 920 lines)
   const wRole = fam?.role ?? role;
   const workKey = base.workKey ?? (wRole === "tulle" ? "tulle" : wRole === "velvet" ? "velvet" : "dense");
@@ -498,7 +511,11 @@ function corniceLines(it: CorniceItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const L = rq(it.length ?? ops.reduce((s, o) => s + o.width, 0));
   if (!L) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noCornice") }); return { lines: [], railM: 0 }; }
   const R = ctx.R;
-  const pr = profileOf(it.profile, R);
+  const pr0 = profileOf(it.profile, R);
+  // a colour said that the catalog variant does not have («KS pelēks»): the said colour on the line, the profile's price, one question
+  const said = colourOf(it.profile), has = colourOf(pr0.veids);
+  const pr = said && has !== said ? { ...pr0, veids: `${pr0.veids.split(",")[0]}, ${said}`, bracketVeids: pr0.bracketVeids ? `${pr0.bracketVeids.split(",")[0]}, ${said}` : pr0.bracketVeids } : pr0;
+  if (pr !== pr0) ctx.assumptions.push({ key: "rail_colour", position: ctx.pi, item: ii, text: why("ask.railColour", { v: pr.veids, base: pr0.veids }) });
   const railP = it.price !== undefined ? { price: it.price, needs: false } : priced(ctx, `rail:${pr.key}`);
   const railCost = ctx.P.cost(`rail:${pr.key}`);
   const curtains = pos.items.filter((x): x is CurtainItem => x.type === "curtain");

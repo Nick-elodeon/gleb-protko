@@ -102,11 +102,13 @@ export async function price(s: SupplierId, productKey: string, choices: Record<s
     await markResult(s, e).catch(() => undefined);
   }
   const why = failure instanceof SupplierError && (failure.code === "auth" || failure.code === "off") ? "login" : "noanswer";
-  if (hit) return { purchase: hit.purchaseCents, list: hit.listCents, allowed: hit.allowed, source: "cache", at: hit.fetchedAt.toISOString(), note: why, choices: all };
+  // 15.12: the reason stays visible (owner-only API; our own messages / HTTP status, never a secret) — «noanswer» alone hid a bug
+  const reason = failure instanceof Error ? `${failure instanceof SupplierError ? failure.code : failure.name}: ${failure.message}`.slice(0, 240) : String(failure).slice(0, 240);
+  if (hit) return { purchase: hit.purchaseCents, list: hit.listCents, allowed: hit.allowed, source: "cache", at: hit.fetchedAt.toISOString(), note: why, reason, choices: all };
   const snap = r.snapshot as Snapshot | null;
   if (snap && r.snapshotAt) {
     const sp = snapshotPrice(snap, all, wMm, hMm, fabricTextOf(r));
-    return { purchase: sp.purchase, list: sp.list, allowed: sp.purchase !== null, source: "snapshot", at: r.snapshotAt.toISOString(), note: why, choices: all };
+    return { purchase: sp.purchase, list: sp.list, allowed: sp.purchase !== null, source: "snapshot", at: r.snapshotAt.toISOString(), note: why, reason, choices: all };
   }
   throw failure instanceof SupplierError ? failure : new SupplierError("network", "no price");
 }

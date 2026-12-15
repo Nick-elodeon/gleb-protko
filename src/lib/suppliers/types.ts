@@ -39,6 +39,8 @@ export type PriceAnswer = {
   purchase: number | null;
   list?: number | null;
   allowed: boolean;
+  /** Why the live price failed (owner-only diagnostics). */
+  reason?: string;
   source: PriceSource;
   /** ISO time the price was taken. */
   at: string;

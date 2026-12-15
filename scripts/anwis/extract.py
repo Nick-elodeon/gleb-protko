@@ -747,6 +747,21 @@ def report(data, checks_):
         vs = "; ".join(f"{v['title'][:28]}: {'/'.join(v['groups']) or '—'}" for v in s["variants"]) or "**none**"
         dims = "; ".join(f"{min(m['ws'])}–{max(m['ws'])} × {min(m['hs'])}–{max(m['hs'])}" for v in s["variants"] for m in list(v["groups"].values())[:1])
         L.append(f"| {s['id']} | {s['name']} | {s['pages'][0]}–{s['pages'][-1]} | {s['family']} / {s['control'] or '—'} | {vs} | {dims} | {len(s['extras'])} | {s.get('collection') or ('own table' if s['ownGroups'] else 'choose group')} |")
+    L += ["", "## Checked by eye (rendered pages, 15.12) — fixtures of tests/suppliers-anwis.test.ts", "",
+          "| page | table | cells compared |", "|---|---|---|",
+          "| 39 | 50 mm aluminium C+T, groups 0/1/2 | 0,5×0,3 = 45 / 54 / 67; 0,7×1,5 group 1 = 88; 1,0×3,8 group 2 = 248; per-width extras (wooden valance 4,9…, Megaview 21,0 / 35,7, extruded rail 11,6 / 17,9, perforated tape +15 %, Light-Less +20 %) |",
+          "| 71 | 50 mm wooden C+T, N / M / MF / C | 0,5×0,3: 52 101 55 108; 0,6 C = 111; 0,7 MF = 66 |",
+          "| 109 | 50 mm bamboo C+T | rows 0,3–2,7 × widths 0,5–1,4 (e.g. 1,0×2,7 = 209) |",
+          "| 139 | RM 45, A/M…E + side guide | 0,3×1,0: 33 35 37 39 44 47; 0,4×1,0 E = 56; side guide 13 |",
+          "| 209 | RM 32 Impresja, 1…4 | 0,3×0,3: 40 41 43 45; 0,4×0,3 group 4 = 51 |",
+          "| 227 | EVIE EV, 0…7 | 0,3×0,3: 21…37; 0,6×0,3 group 7 = 57 |",
+          "| 274 | COSIFLOR VS1/VS3/VS3SD, 0…7 | 0,5×0,8: 56…112; 0,6×0,9 group 3 = 84; 0,7×0,8 group 7 = 139 |",
+          "", "Non-monotonic steps listed under «Automatic checks» were compared with the page where they occur: they are printed that way (the price list itself is not strictly monotonic in places).",
+          "", "## How a new edition gets in (manual)", "",
+          "1. The nightly job (`suppliers-nightly` → src/lib/suppliers/anwis/check.ts) sees the PDF changed (ETag / Last-Modified / size → sha256) or a file with the next edition number; it stores the PDF (`suppliers/anwis/<sha256>.pdf`), marks Anwis prices «possibly outdated» (dialog + Settings → Suppliers) and tells the owner once.",
+          "2. A developer downloads the PDF and runs `python3 -I scripts/anwis/extract.py <pdf> src/lib/suppliers/anwis/pricelist-<n>-<year>.json --report docs/suppliers/anwis-extract.md` (needs `pip install pdfplumber`; the server has no python).",
+          "3. Compare the report with the previous one, eye-check a few pages (`pdftoppm -r 80 -f N -l N`), update the fixtures in tests/suppliers-anwis.test.ts, point `ANWIS_FILE` (src/lib/suppliers/anwis/pricelist.ts) and the URL to the new file, commit. Estimates already made keep their prices.",
+          ""]
     L += ["", "## Not parsed / dropped (listed, never guessed)", ""]
     for u in data["unparsed"]:
         L.append(f"- p. {', '.join(map(str, u['pages']))} — {u['section']}: {u['what']}")

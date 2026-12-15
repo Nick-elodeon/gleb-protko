@@ -22,6 +22,7 @@ import { originalFx } from "@/lib/estimates/formula";
 import { Why } from "./why";
 import { SupplierDialog, looksLikeBlind, sourceText, type SupplierApply } from "./supplier-dialog";
 import { supplierRulesOf } from "@/lib/suppliers/formula";
+import { anwisRulesOf, syncAnwisTransport } from "@/lib/suppliers/anwis/formula";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -57,9 +58,12 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const docRef = useRef(doc);
   docRef.current = doc;
 
+  const anwisTransport = useRef(0);
+  anwisTransport.current = anwisRulesOf(rules.anwis).transport;
   const update = useCallback((fn: (d: EstimateDoc) => void) => {
     if (!canWrite) return;
-    setDoc((d) => { const n = structuredClone(d); fn(n); return n; });
+    // owner 15.12: an estimate with Anwis blinds carries ONE fee line «Transports (Anwis)» (added with the first, removed with the last)
+    setDoc((d) => { const n = structuredClone(d); fn(n); syncAnwisTransport(d, n, anwisTransport.current); return n; });
     dirty.current = true;
     setSave("dirty");
   }, [canWrite]);
@@ -578,8 +582,8 @@ function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, 
                   <tr key={e.id} className={clsx("border-t border-line", e.needs === "price" && !e.price && "bg-warn/10")} title={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : undefined}>
                     <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span>
                       {e.supplier ? (
-                        <button type="button" disabled={ro} className={clsx("mt-0.5 block text-left text-micro hover:underline", e.supplier.source === "live" ? "text-muted" : "text-warn-text")} title={t("suppliers.dlg.open")} onClick={() => setSup(ei)}>
-                          {e.supplier.supplier === "zaluzi" ? "ZALUZI.LV" : "Dextera"} · {sourceText(e.supplier)}
+                        <button type="button" disabled={ro} className={clsx("mt-0.5 block text-left text-micro hover:underline", e.supplier.source === "live" || e.supplier.source === "pricelist" ? "text-muted" : "text-warn-text")} title={t("suppliers.dlg.open")} onClick={() => setSup(ei)}>
+                          {e.supplier.supplier === "anwis" ? sourceText(e.supplier) : `${e.supplier.supplier === "zaluzi" ? "ZALUZI.LV" : "Dextera"} · ${sourceText(e.supplier)}`}
                         </button>
                       ) : !ro && looksLikeBlind(`${e.name} ${e.variant}`) ? (
                         <button type="button" className="mt-0.5 block text-micro text-primary hover:underline" onClick={() => setSup(ei)}>{t("suppliers.dlg.open")}</button>
@@ -616,7 +620,7 @@ function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, 
 
           {sup !== null && (
             <SupplierDialog open onClose={() => setSup(null)} link={sup >= 0 ? p.extras[sup]?.supplier ?? null : null} w={p.width ?? p.cornice} h={p.height}
-              rules={supplierRulesOf(rules.suppliers)} canCost={canCost} onApply={(a) => { applySupplier(sup, a); setSup(null); }} />
+              rules={supplierRulesOf(rules.suppliers)} anwis={anwisRulesOf(rules.anwis)} canCost={canCost} onApply={(a) => { applySupplier(sup, a); setSup(null); }} />
           )}
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
             <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>

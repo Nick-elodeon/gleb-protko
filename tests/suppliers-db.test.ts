@@ -105,8 +105,8 @@ describe("supplier logins", () => {
     await D().update(S().supplierAccounts).set({ tokenCipher: null, tokenExp: null });
     const v = await acc.checkLogin("zaluzi");
     expect(v.status).toBe("error");
-    await watch.runNightly(new Date("2026-12-15T01:20:00Z"));
-    await watch.runNightly(new Date("2026-12-16T01:20:00Z"));
+    await watch.runNightly(new Date("2026-12-15T01:20:00Z"), { anwis: false });
+    await watch.runNightly(new Date("2026-12-16T01:20:00Z"), { anwis: false });
     const notes = await D().select().from(S().notifications).where(eq(S().notifications.userId, u.id));
     expect(notes.filter((n) => n.kind === "ops_alert")).toHaveLength(1);
     expect(notes[0].title).toContain("ZALUZI.LV");
@@ -202,13 +202,13 @@ describe("nightly price watch", () => {
     expect(r0[0]).toMatchObject({ supplier: "zaluzi", products: 1, watch: 2 });
     const night = new Date("2026-12-15T01:20:00Z");
     state.price = 61.78; // group 1 unchanged (61.78 at 100 × 160); group 2 was 80 → 61.78
-    const r1 = await watch.runNightly(night, { sync: false });
+    const r1 = await watch.runNightly(night, { sync: false, anwis: false });
     expect(r1.checked).toBe(2);
     expect(r1.changes).toHaveLength(1);
     expect(r1.changes[0]).toMatchObject({ old: 8000, new: 6178 });
     expect(r1.notified).toBe(true);
     state.price = 65;
-    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false }); // same night again: recorded, not told twice
+    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false, anwis: false }); // same night again: recorded, not told twice
     expect(r2.changes).toHaveLength(2);
     const notes = await D().select().from(S().notifications).where(eq(S().notifications.userId, u.id));
     expect(notes.filter((n) => n.kind === "digest")).toHaveLength(1);

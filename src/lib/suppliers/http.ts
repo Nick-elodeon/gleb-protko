@@ -2,7 +2,7 @@
  * Polite HTTP to the suppliers (it is the owner's own account): at most 4 requests at a time per supplier, a small pause between
  * starts, 8 s timeout, 2 retries on a network error / timeout / 5xx (never on 4xx). `fetch` is the global one (mocked in tests).
  */
-import type { SupplierId } from "../db/schema/suppliers";
+import type { AnySupplier } from "../db/schema/suppliers";
 import { agentFor, chainErrorOf, knownAgent, requestVia } from "./tls";
 
 export class SupplierError extends Error {
@@ -19,7 +19,7 @@ type Slot = { active: number; queue: (() => void)[]; lastStart: number };
 const g = globalThis as unknown as { __supplierSlots?: Map<string, Slot> };
 const slots = () => (g.__supplierSlots ??= new Map());
 
-async function acquire(s: SupplierId): Promise<() => void> {
+async function acquire(s: AnySupplier): Promise<() => void> {
   const m = slots();
   const slot = m.get(s) ?? { active: 0, queue: [], lastStart: 0 };
   m.set(s, slot);
@@ -32,7 +32,7 @@ async function acquire(s: SupplierId): Promise<() => void> {
 }
 
 /** One request with the limiter, timeout and retries. Returns the Response of the last attempt (4xx as is). */
-export async function politeFetch(s: SupplierId, url: string, init: RequestInit): Promise<Response> {
+export async function politeFetch(s: AnySupplier, url: string, init: RequestInit): Promise<Response> {
   let last: unknown = null;
   for (let attempt = 0; attempt <= LIMITS.retries; attempt++) {
     const release = await acquire(s);

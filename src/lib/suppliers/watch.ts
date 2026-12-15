@@ -2,6 +2,7 @@
  * Nightly (03:20 Riga, `suppliers-nightly`): catalog sync of both suppliers, then the price watch — every reference point re-priced
  * live; a changed price is recorded (supplier_price_changes), the cache updated, and the owner gets ONE short summary per night
  * (notification → Telegram, like every other owner notification). A login failure sets «ошибка входа» and tells the owner once.
+ * Last, the ANWIS price list PDF is checked (src/lib/suppliers/anwis/check.ts).
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -13,9 +14,10 @@ import { accountRow, markNotified, markResult, SUPPLIER_NAMES } from "./accounts
 import { syncDextera, syncZaluzi, productRow, type SyncReport } from "./catalog";
 import { configHash, livePrice, storeCache } from "./price";
 import { SupplierError } from "./http";
+import { checkAnwisPriceList, type AnwisCheck } from "./anwis/check";
 
 export type WatchChange = { supplier: SupplierId; label: string; old: number | null; new: number | null };
-export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[] };
+export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[]; anwis?: AnwisCheck };
 
 /** Re-price every reference point of the connected suppliers. */
 export async function runPriceWatch(now = new Date()): Promise<{ checked: number; changes: WatchChange[]; failed: number; loginFailed: SupplierId[] }> {
@@ -63,7 +65,7 @@ async function tellLoginFailure(s: SupplierId, day: string) {
   await markNotified(s);
 }
 
-export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}): Promise<NightlyReport> {
+export async function runNightly(now = new Date(), opts: { sync?: boolean; anwis?: boolean } = {}): Promise<NightlyReport> {
   const day = now.toISOString().slice(0, 10);
   const syncs: SyncReport[] = [];
   const loginFailed = new Set<SupplierId>();
@@ -86,5 +88,7 @@ export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}
     if (to.length) notified = (await notifyNow({ to, kind: "digest", entity: { type: "supplier_prices", id: day }, title, body, actorId: "system", dedupeKey: `supplier-prices:${day}` })).length > 0;
     await db().update(schema.supplierPriceChanges).set({ notifiedAt: now }).where(and(isNull(schema.supplierPriceChanges.notifiedAt)));
   }
-  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed] };
+  // ANWIS: is the published price list still the edition in the repo? (one HEAD; the PDF only when it changed)
+  const anwis = opts.anwis === false ? undefined : await checkAnwisPriceList(now).catch((e): AnwisCheck => ({ changed: false, same: false, downloaded: false, nextUrl: null, notified: false, error: String(e).slice(0, 200) }));
+  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed], ...(anwis ? { anwis } : {}) };
 }

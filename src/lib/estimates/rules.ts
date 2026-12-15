@@ -11,6 +11,7 @@
  */
 import type { EstimateRules } from "./types";
 import { supplierRulesOf } from "../suppliers/formula";
+import { anwisRulesOf } from "../suppliers/anwis/formula";
 
 export const DEFAULT_RULES: EstimateRules = {
   version: "sheet-2026-12-08",
@@ -42,6 +43,8 @@ export const DEFAULT_RULES: EstimateRules = {
   tkalnsMarkup: 2.42,
   /** Owner 14.12: supplier blinds sell = purchase × 1.21 (PVN) × 2; transport (25 / 30 €?) not decided yet → 0, not shown. */
   suppliers: { vat: 1.21, markup: 2, transport: 0 },
+  /** Owner 15.12: ANWIS sell = price list × (1 − 0.30) × 1.7; transport 15 € once per estimate (fee «Transports (Anwis)»). */
+  anwis: { discount: 0.3, markup: 1.7, transport: 1500 },
 };
 
 const LEGACY_WORK_COST: Partial<Record<keyof EstimateRules["kinds"], number>> = { tulle: 150, curtain: 175, blackout: 175, roman: 1400 };
@@ -70,6 +73,7 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
     tkalnsMarkup: pick("tkalnsMarkup"),
     ...(over.smart && typeof over.smart === "object" ? { smart: over.smart as EstimateRules["smart"] } : base.smart ? { smart: base.smart } : {}),
     suppliers: supplierRulesOf({ ...(base.suppliers ?? {}), ...(over.suppliers && typeof over.suppliers === "object" ? over.suppliers : {}) }),
+    anwis: anwisRulesOf({ ...(base.anwis ?? {}), ...(over.anwis && typeof over.anwis === "object" ? over.anwis : {}) }),
     paymentLabels: Array.isArray(over.paymentLabels) && over.paymentLabels.length ? (over.paymentLabels as string[]) : base.paymentLabels,
   };
 }

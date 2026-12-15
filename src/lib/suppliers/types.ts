@@ -1,7 +1,7 @@
 /** Shared types of the supplier connectors (src/lib/suppliers). */
-import type { SupplierId } from "../db/schema/suppliers";
+import type { AnySupplier, SupplierId } from "../db/schema/suppliers";
 
-export type { SupplierId };
+export type { AnySupplier, SupplierId };
 
 /** Where a connector gets the owner's login and keeps the supplier's session (DB in production, memory in tests). */
 export type SessionStore = {
@@ -25,15 +25,16 @@ export type UiField = {
 };
 
 export type ProductView = {
-  supplier: SupplierId; key: string; title: string; path: string[];
-  /** Units of the size inputs: dborders cm, Dextera m. */
-  unit: "cm" | "m";
+  supplier: AnySupplier; key: string; title: string; path: string[];
+  /** Units of the size inputs: dborders cm, Dextera m, ANWIS mm (its price list). */
+  unit: "cm" | "m" | "mm";
   fields: UiField[];
   limits?: { wMin?: number; wMax?: number; hMin?: number; hMax?: number };
   syncedAt: string | null; snapshotAt: string | null;
 };
 
-export type PriceSource = "live" | "cache" | "snapshot";
+/** «pricelist» — ANWIS: the supplier's published price list (edition in `edition`). */
+export type PriceSource = "live" | "cache" | "snapshot" | "pricelist";
 export type PriceAnswer = {
   /** Net purchase price, cents (null = size not allowed / unknown). */
   purchase: number | null;
@@ -46,6 +47,8 @@ export type PriceAnswer = {
   at: string;
   /** Why it is not live («поставщик не ответил»), a supplier warning. */
   note?: string;
+  /** ANWIS: the price list edition («2/2026»). */
+  edition?: string;
 };
 
 /** dborders configuration field (as /api/finishedGood/configuration returns it). */

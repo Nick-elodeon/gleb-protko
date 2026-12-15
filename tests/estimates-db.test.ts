@@ -215,7 +215,7 @@ describe("estimates API", () => {
     expect(p2.smart.assumptions.some((a: { key: string; item?: number }) => a.key === "panels" && a.item === 0)).toBe(false);
   });
 
-  it("H1: purchase prices never reach a role without the cost right, and its saves never wipe them", async () => {
+  it("H1: purchase prices never reach a role without the cost right (a reader); the estimators see them and their saves keep them", async () => {
     box.s = sess("owner");
     ai.next = null;
     const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
@@ -234,20 +234,22 @@ describe("estimates API", () => {
       return out;
     };
     expect(costKeys(o1).length).toBeGreaterThan(0); // the owner sees them
-    // a manager without the finance flag: GET, PATCH answer, actions, catalog rules — no purchase numbers anywhere
+    // a reader who may not write estimates (viewer, no finance flag): GET and the catalog rules carry no purchase numbers
+    box.s = sess("viewer", ["homestory"]);
+    const seen = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
+    expect(costKeys(seen)).toEqual([]);
+    expect(costKeys(await (await cat.GET()).json())).toEqual([]);
+    // review 16.12 (owner): «Маржа» for the owner AND the estimators — a manager who writes estimates sees the purchase, and their saves keep it
     box.s = sess("manager", ["homestory"]);
     const got = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
-    expect(costKeys(got)).toEqual([]);
+    expect(costKeys(got).length).toBeGreaterThan(0);
     const mdoc = structuredClone(got.doc);
     mdoc.client.name = "Manager edit";
     const m1 = await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: mdoc, rev: got.rev }), ctx(e.id))).json();
-    expect(costKeys(m1)).toEqual([]);
+    expect(costKeys(m1).length).toBeGreaterThan(0);
     const sug = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: got.doc.positions[0].id, rev: m1.estimate.rev }), ctx(e.id))).json();
-    expect(costKeys(sug.estimate)).toEqual([]);
     const rf = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "refresh_prices", rev: sug.estimate.rev }), ctx(e.id))).json();
-    expect(costKeys(rf)).toEqual([]);
-    const c = await (await cat.GET()).json();
-    expect(costKeys(c)).toEqual([]);
+    expect(rf.estimate.rev).toBeGreaterThan(sug.estimate.rev);
     // the owner still has the stored purchase prices after the manager's saves
     box.s = sess("owner");
     const back = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;

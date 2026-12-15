@@ -1,9 +1,10 @@
 "use client";
 /**
  * Formulas in the estimate editor, like a spreadsheet. Every automatic number knows the formula it came from (calc.ts `f`). The
- * cell shows only the number; pointing at it (or moving to it with the keyboard) opens a small dark card with the formula «ƒ …»,
- * why the number is what it is, and «Коэффициенты»: a coefficient edited there recalculates this cell; «по умолчанию для новых
- * смет» also saves it as the default (owner / manager). The PDF never shows formulas.
+ * cell shows only the number (a computed one with a dotted underline); pointing at it, clicking or moving to it with the keyboard opens
+ * a small dark card: the formula in plain words, the formula with its numbers, why the number is what it is, and «Изменить правило для
+ * всех смет…»: a coefficient edited there recalculates this cell; «по умолчанию для новых смет» also saves it as the default (owner /
+ * manager). The PDF never shows formulas.
  */
 import { createContext, useContext, useState } from "react";
 import { evalFormula, fnum, renderFx, withValues, type Fx } from "@/lib/estimates/formula";
@@ -36,16 +37,57 @@ export function fxLabel(name: string, key: string | undefined): string {
   return byName[name] ?? name;
 }
 
+/** Sizes of the window / of the line (named only); every other letter is a number with its name («2 края»). */
+const SIZES = new Set(["W", "H", "B", "L", "M", "A", "C"]);
+/** The word of a letter in the plain line, by where the coefficient is stored, else by the letter (and the line: L is the tape in «Работа»). */
+function plainWord(name: string, key: string | undefined, line: string): string {
+  const last = key ? key.split(/[.:]/).pop()! : "";
+  const byKey: Record<string, string> = {
+    allowance: t("estimates.fx.p.allowance"), dropAllowance: t("estimates.fx.p.allowance"), topAllowance: t("estimates.fx.p.top"), ratio: t("estimates.fx.p.ratio"), fold: t("estimates.fx.p.ratio"),
+    passes: t("estimates.fx.p.passes"), hooksPerM: t("estimates.fx.p.hooksPerM"), hooksPerMeter: t("estimates.fx.p.hooksPerM"), tapeExtraPerPiece: t("estimates.fx.p.tapeExtra"), tapeExtra: t("estimates.fx.p.tapeExtra"),
+    dropWidth: t("estimates.fx.p.roll"), bracketsPerM: t("estimates.fx.p.bracketsPerM"), workHeight: t("estimates.fx.p.edges"), workMeters: t("estimates.fx.p.passes"),
+    rail_m: t("estimates.fx.p.perM"), existing_m: t("estimates.fx.p.perM"), blind: t("estimates.fx.p.perBlind"), base: t("estimates.fx.p.base"),
+  };
+  if (key && byKey[last]) return byKey[last];
+  if (key?.startsWith("price:delivery:")) return t("estimates.fx.p.delivery");
+  const tape = line === "tape" || line === "work";
+  const byName: Record<string, string> = {
+    W: t("estimates.fx.p.width"), H: t("estimates.fx.p.height"), B: t("estimates.fx.p.cornice"), L: tape ? t("estimates.fx.p.tape") : t("estimates.fx.p.length"), M: t("estimates.fx.p.meters"),
+    A: t("estimates.fx.p.fabric"), C: t("estimates.fx.p.curtainsWidth"), n: t("estimates.fx.p.drops"), N: t("estimates.fx.p.pieces"), e: tape && line === "tape" ? t("estimates.fx.p.tapeExtra") : t("estimates.fx.p.edges"),
+    p: t("estimates.fx.p.passes"), r: line === "rail" ? t("estimates.fx.p.rows") : t("estimates.fx.p.perM"), k: t("estimates.fx.p.ratio"), f: t("estimates.fx.p.ratio"), a: t("estimates.fx.p.allowance"),
+    d: t("estimates.fx.p.allowance"), t: t("estimates.fx.p.top"), x: t("estimates.fx.p.hem"), rw: t("estimates.fx.p.roll"), h: line === "work" ? t("estimates.fx.p.edges") : t("estimates.fx.p.hooksPerM"),
+    b: t("estimates.fx.p.perBlind"), c: t("estimates.fx.p.add"), add: t("estimates.fx.p.add"),
+  };
+  return byName[name] ?? fxLabel(name, key);
+}
+
+/**
+ * The formula in plain words, first line of the card: «Работа: высота × 2 края + лента × 2 строчки». Sizes are named, coefficients
+ * are their number and name; rounding is said in words. `line` — fabric / work / tape / hooks / rail / montage… (L, e, h, r differ).
+ */
+export function plainFormula(fx: Fx, line = ""): string {
+  let src = fx.t;
+  const notes: string[] = [];
+  const m = /^max\((\d+); round\((.*)\)\)$/.exec(src);
+  if (m) { src = m[2]; notes.push(t("estimates.fx.p.roundMin", { n: m[1] })); }
+  if (/⌈/.test(src)) { const step = /⌉([₀-₉.]+)/.exec(src)?.[1]; notes.push(step ? t("estimates.fx.p.roundUp", { step: step.replace(/[₀-₉]/g, (c) => String("₀₁₂₃₄₅₆₇₈₉".indexOf(c))).replace(".", ",") }) : t("estimates.fx.p.roundUpWhole")); src = src.replace(/⌈/g, "").replace(/⌉[₀-₉.]*/g, ""); }
+  const text = src.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const word = plainWord(name, fx.k?.[name], line);
+    return SIZES.has(name) ? word : `${fnum(fx.v[name] ?? 0).replace(".", ",")} ${word}`;
+  });
+  return notes.length ? `${text} (${notes.join(", ")})` : text;
+}
+
 /** «2,4 × 2 + 0,18 = 5» as shown: numbers with a comma, the value in euros for money cells. */
 export const shownValue = (v: number, eur?: boolean) => (eur ? (v / 100).toFixed(2) : fnum(v)).replace(".", ",");
 export const formulaText = (f: NonNullable<CellFormula>, v: number, eur?: boolean) => `${f.text} = ${shownValue(v, eur)}`;
 
 /**
- * The dark card of a number: title («Darbs · формула»), «ƒ formula = value», the explanation, a note (no price), and the coefficient
- * editor. `onPin(true)` while coefficients are edited, so the card stays open when the pointer leaves the cell.
+ * The dark card of a number: the formula in plain words («Работа: высота × 2 края + лента × 2 строчки»), the formula with its numbers
+ * (small), the explanation, a note (no price), «Изменить правило для всех смет…» (the coefficient editor) and «Esc — закрыть». `onPin(true)` while coefficients are edited, so the card stays open when the pointer leaves the cell.
  */
-export function FxCard({ title, f, value, eur, why, note, disabled, editing, onApply, onPin }: {
-  title?: string; f?: CellFormula; value: number; eur?: boolean; why?: string | null; note?: string | null; disabled?: boolean;
+export function FxCard({ title, line, f, value, eur, why, note, disabled, editing, onApply, onPin }: {
+  title?: string; /** fabric / work / tape / hooks / rail / montage: the words of the plain line. */ line?: string; f?: CellFormula; value: number; eur?: boolean; why?: string | null; note?: string | null; disabled?: boolean;
   /** The cell is being typed in: no «нажмите, чтобы поправить». */ editing?: boolean;
   onApply?: (fx: Fx, value: number) => void; onPin?: (on: boolean) => void;
 }) {
@@ -77,19 +119,21 @@ export function FxCard({ title, f, value, eur, why, note, disabled, editing, onA
     stop();
   };
   const canEdit = !!fx && !disabled && !!onApply && Object.keys(fx.v).length > 0;
+  void editing;
+  const plain = fx ? plainFormula(fx, line) : f?.hand ? t("estimates.fx.p.hand") : null;
   return (
     <div className="space-y-1.5">
-      {title && <div className="text-micro text-white/60">{title}{f ? ` · ${t("estimates.fx.formula")}` : ""}</div>}
+      {plain && <div className="text-body font-medium" data-fx-plain="">{title ? `${title}: ` : ""}{plain}</div>}
+      {!plain && title && <div className="text-micro text-white/70">{title}</div>}
       {f && (
-        <div className="font-mono text-body tabular-nums">
-          <span className="mr-1.5 italic text-white/60">ƒ</span>
-          {open && fx && !bad ? renderFx(fx, nums) : f.text} = <b>{open && preview !== null ? shownValue(eur ? Math.round(preview * 100) : preview, eur) : shownValue(value, eur)}</b>
+        <div className="font-mono text-small tabular-nums text-white/80" data-fx-formula="">
+          {open && fx && !bad ? renderFx(fx, nums) : f.text} = <b className="text-white">{open && preview !== null ? shownValue(eur ? Math.round(preview * 100) : preview, eur) : shownValue(value, eur)}</b>
         </div>
       )}
-      {f?.hand && <div className="text-micro text-white/70">{t("estimates.fx.handHint")}</div>}
+      {f?.hand && <div className="text-micro text-white/75">{t("estimates.fx.handHint")}</div>}
       {why && <div className="text-white/85">{why}</div>}
       {note && <div className="text-[#F6C77A]">{note}</div>}
-      {canEdit && !open && <button type="button" className="rounded-md px-1 py-0.5 text-micro text-white/80 underline underline-offset-2 hover:text-white" onClick={start}>{t("estimates.fx.edit")}</button>}
+      {canEdit && !open && <button type="button" className="rounded-md px-1 py-0.5 text-micro text-white/85 underline underline-offset-2 hover:text-white" onClick={start}>{t("estimates.fx.edit")}</button>}
       {canEdit && open && fx && (
         <div className="space-y-2 border-t border-white/15 pt-2">
           <table className="w-full text-small">
@@ -123,7 +167,7 @@ export function FxCard({ title, f, value, eur, why, note, disabled, editing, onA
           </div>
         </div>
       )}
-      {!disabled && !editing && !open && <div className="text-micro text-white/55">{t("estimates.fx.clickHint")}</div>}
+      {!open && <div className="text-micro text-white/70">{t("estimates.fx.escHint")}</div>}
     </div>
   );
 }

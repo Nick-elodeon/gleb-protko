@@ -23,6 +23,8 @@ export type AssistantChange = {
   before: string | null;
   /** Value after; null — removed. */
   after: string | null;
+  /** The request did not ask for it (the refill or the assistant did it on the way): shown under «Заодно:». Absent — asked. */
+  extra?: boolean;
 };
 
 export type AssistantProposalStatus = "proposed" | "applied" | "dismissed";
@@ -39,6 +41,11 @@ export type AssistantProposal = {
   rule: { text: string } | null;
   /** What the assistant needs to know to do it (shown under the proposal; the person answers with a new message). */
   questions: string[];
+  /**
+   * An ambiguous request was done in its most likely way; each text says what to check («Проверьте: взял окно 1 — гостиная»). The
+   * proposal is still applied with one click. Absent in proposals made before 16.12.
+   */
+  checks?: string[];
   /** The estimate revision the proposal was computed for. */
   rev: number;
   status: AssistantProposalStatus;

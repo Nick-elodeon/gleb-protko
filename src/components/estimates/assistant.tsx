@@ -2,8 +2,9 @@
 /**
  * «Помощник» of the estimate (replaces «Смета из описания» and «Что не так?»): a chat panel. History, a field «Что добавить,
  * убрать, поменять…», up to 4 sketch photos (camera / files), Enter sends. The answer is a proposal card: what will change
- * («было → стало»), the total before → after, «Запомнить для всех смет» when a rule is offered, «Применить» / «Не надо».
- * Nothing changes in the estimate until «Применить»; then Ctrl/⌘+Z undoes it like any other change.
+ * (the total before → after, the changes by window, «Проверьте: …», «Заодно:»), «Запомнить для всех смет» when a rule is offered,
+ * «Применить» / «Не надо» always in view. Nothing changes in the estimate until «Применить» (never by itself); then the changed cells
+ * light up, «Применено N изменений · Отменить» — one undo step for the whole apply (Ctrl/⌘+Z too).
  *
  * API: src/lib/estimates/assistant-types.ts. Photos are uploaded as soon as they are picked (POST /api/estimates/[id]/images)
  * and go with the message as their ids; their previews come from GET /api/estimates/[id]/images/[imageId].
@@ -13,7 +14,7 @@ import clsx from "clsx";
 import { api, ApiError } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateDoc } from "@/lib/estimates/types";
-import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantApplyResponse, type AssistantHistoryItem, type AssistantHistoryResponse, type AssistantImage, type AssistantProposal, type AssistantProposalStatus, type AssistantProposeResponse } from "@/lib/estimates/assistant-types";
+import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantApplyResponse, type AssistantChange, type AssistantHistoryItem, type AssistantHistoryResponse, type AssistantImage, type AssistantProposal, type AssistantProposalStatus, type AssistantProposeResponse } from "@/lib/estimates/assistant-types";
 import { useToast } from "@/components/ui/toast";
 import { Panel } from "./rail";
 import { t } from "@/i18n";
@@ -25,11 +26,13 @@ export const isMissingAction = (e: unknown) => e instanceof ApiError && (e.statu
 
 type Pending = { key: string; preview: string; id: string | null };
 
-export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onStale, learned, onReparse }: {
+export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse }: {
   estimateId: string; empty: boolean; onClose: () => void;
   getRev: () => number; flush: () => Promise<void>;
-  /** The applied estimate: the editor takes it (with an undo step). */
-  onApplied: (e: { doc: EstimateDoc; rev: number }) => void;
+  /** The applied estimate: the editor takes it (one undo step), highlights what changed and offers «Отменить». */
+  onApplied: (e: { doc: EstimateDoc; rev: number }, p: AssistantProposal) => void;
+  /** «Применено · Отменить» on the card: undoes the apply while nothing was changed after it; false — it was. */
+  onUndoApply: () => boolean;
   /** 409: the estimate changed meanwhile — the editor reloads it. */
   onStale: () => Promise<void>;
   learned: { rules: string[]; hasText: boolean }; onReparse: () => void;
@@ -42,6 +45,8 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   const [busy, setBusy] = useState(false);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
   const [acting, setActing] = useState<string | null>(null);
+  /** The proposal applied in this visit: its card offers «Отменить». */
+  const [last, setLast] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -87,8 +92,9 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
     try {
       await flush();
       const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? true } : {}) });
-      onApplied(r.estimate);
+      onApplied(r.estimate, p);
       setHistory(r.history);
+      setLast(p.id);
       if (r.lessonId) toast.ok(t("estimates.asst.remembered"));
     } catch (e) { await fail(e); } finally { setActing(null); }
   };
@@ -170,7 +176,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   );
 
   return (
-    <Panel id="assistant" title={t("estimates.rail.assistant")} onClose={onClose} footer={footer}>
+    <Panel id="assistant" tall title={t("estimates.rail.assistant")} onClose={onClose} footer={footer}>
       <div className="flex flex-col gap-3 px-4 py-3 text-small leading-snug" aria-live="polite" data-native-keys="">
         {history === null && <p className="py-6 text-center text-muted">{t("estimates.asst.loading")}</p>}
         {history?.length === 0 && !asked && (
@@ -183,7 +189,8 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
           <div key={h.id} className="flex flex-col gap-2">
             {mine("q", h.text, h.images)}
             <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? !!h.proposal.rule}
-              onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)} />
+              onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)}
+              onUndo={h.status === "applied" && last === h.proposal.id ? () => { if (onUndoApply()) setLast(null); else toast.show({ text: t("estimates.asst.undoLate"), tone: "neutral" }); } : undefined} />
           </div>
         ))}
         {asked && mine("asked", asked.text, asked.images)}
@@ -194,45 +201,87 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   );
 }
 
-export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss }: {
+/** «Tills · пошив: 62,36 → 64,14 €»: the sum of a «metres × price = sum» value; anything else as it is. */
+export const shortValue = (v: string | null) => (v === null ? null : /=\s*([^=]+€)\s*$/.exec(v)?.[1].trim() ?? v);
+
+/** Changes of a proposal grouped by window / place, in their order: [where, changes]. */
+export function groupChanges(changes: AssistantChange[]): [string, AssistantChange[]][] {
+  const out = new Map<string, AssistantChange[]>();
+  for (const c of changes) out.set(c.where, [...(out.get(c.where) ?? []), c]);
+  return [...out];
+}
+
+/**
+ * The answer of the assistant: what it will do, «Итого 2 164,25 → 2 240,46 € (+76,21 €)», «Проверьте: …» where it took the most likely
+ * reading, the changes by window («Tills · пошив: 62,36 → 64,14 €», the «metres × price» behind «подробнее ▸»), what it does on the way
+ * under «Заодно:», and [Применить] [Не надо] always in view (sticky). Status: «Ждёт подтверждения» / «Применено · Отменить» / «Отклонено».
+ */
+export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss, onUndo }: {
   p: AssistantProposal; status?: AssistantProposalStatus; busy: boolean; remember: boolean; onRemember: (v: boolean) => void; onApply: () => void; onDismiss: () => void;
+  /** «Отменить» of the last applied proposal (one undo step for the whole apply). */ onUndo?: () => void;
 }) {
+  const [more, setMore] = useState(false);
   const done = status !== "proposed";
   const canApply = p.changes.length > 0 || !!p.rule;
+  const sum = t("estimates.assistant.f.sum");
+  const asked = p.changes.filter((c) => !c.extra), extra = p.changes.filter((c) => c.extra);
+  const diff = p.totalAfter - p.totalBefore;
+  const line = (c: AssistantChange, i: number) => {
+    const before = more ? c.before : shortValue(c.before), after = more ? c.after : shortValue(c.after);
+    return (
+      <li key={i} className={clsx(c.field === sum && "text-ink-2")} data-change="">
+        {c.field ? `${c.field}: ` : ""}{before !== null && before !== "" && <><s className="text-muted">{before}</s> → </>}{after !== null ? <b>{after}</b> : <span className="text-bad-text">{t("estimates.asst.removed")}</span>}
+      </li>
+    );
+  };
+  const groups = (list: AssistantChange[]) => groupChanges(list).map(([where, cs]) => (
+    <div key={where} className="mt-1.5">
+      <div className="text-micro font-semibold text-ink-2">{where}</div>
+      <ul className="space-y-0.5 tabular-nums">{cs.map(line)}</ul>
+    </div>
+  ));
+  const details = p.changes.some((c) => shortValue(c.before) !== c.before || shortValue(c.after) !== c.after);
   return (
-    <div className={clsx("max-w-[95%] rounded-xl border px-3 py-2.5", done ? "border-line bg-stone/40" : "border-ink/20")}>
-      {p.summary && <p className="whitespace-pre-wrap">{p.summary}</p>}
-      {p.note && <p className="mt-1 text-micro text-muted">{p.note}</p>}
-      {p.changes.length > 0 && (
-        <>
-          <div className="mb-1 mt-2 text-micro text-muted">{t("estimates.asst.willChange")}</div>
-          <ul className="space-y-1 tabular-nums">
-            {p.changes.map((c, i) => (
-              <li key={i}>{c.where}{c.field ? ` · ${c.field}` : ""} {c.before !== null && c.before !== "" && <><s className="text-muted">{c.before}</s> → </>}{c.after !== null ? <b>{c.after}</b> : <span className="text-bad-text">{t("estimates.asst.removed")}</span>}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {p.totalBefore !== p.totalAfter && (
-        <div className="mt-1.5 tabular-nums">{t("estimates.asst.total")} <s className="text-muted">{eur(p.totalBefore)}</s> → <b>{eur(p.totalAfter)}</b></div>
-      )}
-      {p.questions.length > 0 && (
-        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-ink-2">{p.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
-      )}
-      {p.rule && !done && (
-        <label className="mt-2.5 flex items-start gap-2 text-small text-ink-2">
-          <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => onRemember(e.target.checked)} />
-          <span>{t("estimates.asst.rememberRule", { rule: p.rule.text })}</span>
-        </label>
-      )}
-      {done ? (
-        <p className="mt-2 text-micro text-muted">{status === "applied" ? t("estimates.asst.applied") : t("estimates.asst.dismissed")}</p>
-      ) : canApply && (
-        <div className="mt-2.5 flex gap-2">
-          <button type="button" disabled={busy} onClick={onApply} className="min-h-10 rounded-xl bg-ink px-4 text-small font-semibold text-white hover:bg-ink-2 disabled:opacity-50">{busy ? t("estimates.asst.applying") : t("estimates.asst.apply")}</button>
-          <button type="button" disabled={busy} onClick={onDismiss} className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("estimates.asst.dismiss")}</button>
-        </div>
-      )}
+    <div className={clsx("max-w-[97%] rounded-xl border", done ? "border-line bg-stone/40" : "border-ink/20 bg-white")} data-proposal="">
+      <div className="px-3 pt-2.5">
+        {p.totalBefore !== p.totalAfter && (
+          <div className="text-body tabular-nums" data-total-line="">
+            {t("estimates.asst.total")} {eur(p.totalBefore)} → <b>{eur(p.totalAfter)}</b> <span className={clsx("text-small", diff > 0 ? "text-ink-2" : "text-ok-text")}>({diff > 0 ? "+" : "−"}{eur(Math.abs(diff))})</span>
+          </div>
+        )}
+        {p.summary && <p className="mt-0.5 whitespace-pre-wrap">{p.summary}</p>}
+        {p.note && <p className="mt-1 text-micro text-muted">{p.note}</p>}
+        {p.checks?.map((c, i) => <p key={i} className="mt-1.5 rounded-lg bg-warn/10 px-2 py-1 text-small text-warn-text" data-check="">{t("estimates.asst.check", { text: c })}</p>)}
+        {asked.length > 0 && groups(asked)}
+        {extra.length > 0 && (
+          <div className="mt-2 border-t border-line pt-1.5" data-extra="">
+            <div className="text-micro font-semibold text-muted">{t("estimates.asst.extra")}</div>
+            {groups(extra)}
+          </div>
+        )}
+        {details && <button type="button" className="mt-1.5 text-micro text-ink-2 underline underline-offset-2 hover:text-ink" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? t("estimates.asst.less") : t("estimates.asst.more")}</button>}
+        {p.questions.length > 0 && (
+          <ul className="mt-2 list-disc space-y-0.5 pl-4 text-ink-2">{p.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+        )}
+        {p.rule && !done && (
+          <label className="mt-2.5 flex items-start gap-2 text-small text-ink-2">
+            <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => onRemember(e.target.checked)} />
+            <span>{t("estimates.asst.rememberRule", { rule: p.rule.text })}</span>
+          </label>
+        )}
+      </div>
+      <div className={clsx("mt-2 flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line px-3 py-2", !done && "sticky bottom-0 bg-white")} data-actions="">
+        <span className="mr-auto text-micro text-muted" data-status={status}>
+          {status === "applied" ? <>{t("estimates.asst.applied")}{onUndo && <> · <button type="button" className="text-ink-2 underline underline-offset-2 hover:text-ink" onClick={onUndo}>{t("estimates.kb.undoShort")}</button></>}</>
+            : status === "dismissed" ? t("estimates.asst.dismissed") : t("estimates.asst.waiting")}
+        </span>
+        {!done && canApply && (
+          <>
+            <button type="button" disabled={busy} onClick={onDismiss} className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("estimates.asst.dismiss")}</button>
+            <button type="button" disabled={busy} onClick={onApply} className="min-h-10 rounded-xl bg-ink px-4 text-small font-semibold text-white hover:bg-ink-2 disabled:opacity-50">{busy ? t("estimates.asst.applying") : t("estimates.asst.apply")}</button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -146,6 +146,11 @@ export const PositionInput = z.object({
   smart: z.object({
     input: z.record(z.string(), z.unknown()),
     assumptions: z.array(z.object({ key: str(40), item: z.number().int().optional(), text: str(400), options: z.array(z.object({ value: str(40), label: str(80) })).max(8).optional() })).max(30).default([]),
+    /**
+     * Suggested «Papildus» rows the person deleted (`k:<kind>` — brackets, runners…, or `n:<name>|<variant>`): a refill (a new size,
+     * a chip, the assistant) does not bring them back (owner 15.12, №437: «Kronšteini 8 gab.» came back as new).
+     */
+    removed: z.array(str(200)).max(40).optional(),
   }).nullable().default(null),
 });
 export type PositionInput = z.infer<typeof PositionInput>;

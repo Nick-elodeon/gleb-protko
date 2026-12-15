@@ -1,8 +1,11 @@
 "use client";
 /**
- * The bar at the bottom of the estimate, always on screen: Kopējā summa (big), t.sk. PVN, and Atlaide / Piegāde / Montāža — each
- * a button with a small card to change it (discount %, delivery zone Rīga 20 € / Mārupe… 30 € / another town by hand / the client
- * collects, montage with / without); then undo / redo, the save state, PDF LV / RU / EN, «Скачать для клиента» and «…».
+ * The bar at the bottom of the estimate, always on screen, read like the end of the sheet «Tāme»: Kopējā summa (with PVN, big),
+ * t.sk. PVN, Atlaide («−10 % = −216,43 €» when there is one), and the parts of the total «в т. ч. Montāža» / «в т. ч. Piegāde».
+ * Atlaide / Piegāde / Montāža are real buttons (44 px, a border on hover, a chevron); each opens its card upward, above the bar
+ * (discount %, delivery Rīga 20 € / Mārupe, Pierīga, Jūrmala, Ikšķile 30 € / another town by hand / the client collects, montage with /
+ * without). Then undo / redo, the save state, one primary «Скачать PDF ▾» (LV / RU / EN, LV by default) and «…».
+ * With open questions the download first asks: «N вопросов не проверены · Проверить · Всё равно скачать».
  */
 import { useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
@@ -15,68 +18,95 @@ import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 export const LANGS: EstimateLang[] = ["lv", "ru", "en"];
+const LANG_NAME: Record<EstimateLang, () => string> = { lv: () => t("estimates.bar.lang.lv"), ru: () => t("estimates.bar.lang.ru"), en: () => t("estimates.bar.lang.en") };
+const pct = (n: number) => String(n).replace(".", ",");
 
-export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUndo, canRedo, onUndo, onRedo, pdfLang, onPdf, more }: {
+/** The places of a delivery zone as separate choices («Mārupe, Pierīga, Jūrmala, Ikšķile» → four, each 30 €). */
+const placesOf = (label: string) => label.split(",").map((s) => s.trim()).filter(Boolean);
+
+export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUndo, canRedo, onUndo, onRedo, pdfLang, onPdf, more, open, onCheck }: {
   doc: EstimateDoc; r: EstimateResult; rules: EstimateRules; ro: boolean;
   setDoc: (fn: (d: EstimateDoc) => void) => void;
   saveText: string; saveBad: boolean; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void;
   pdfLang: EstimateLang; onPdf: (lang: EstimateLang, download: boolean) => void; more: MenuItem[];
+  /** Open questions: the download asks first. */ open: number; onCheck: () => void;
 }) {
   const zone = rules.delivery.find((z) => z.key === doc.delivery.zone);
-  const deliveryText = doc.delivery.mode === "client" ? t("estimates.bar.clientPicks") : `${zone ? (zone.key === "riga" ? "Rīga" : zone.label.split(",")[0]) : ""}${r.delivery ? ` · ${eur(r.delivery)}` : r.warnings.some((w) => w.code === "delivery_manual") ? ` · ${t("estimates.bar.noPrice")}` : ""}`;
+  const noPrice = r.warnings.some((w) => w.code === "delivery_manual");
+  const where = doc.delivery.place.trim() || (zone ? (zone.key === "riga" ? "Rīga" : placesOf(zone.label)[0] ?? zone.label) : "");
+  const deliveryText = doc.delivery.mode === "client" ? t("estimates.bar.clientPicks") : `${where}${r.delivery ? ` · ${eur(r.delivery)}` : noPrice ? ` · ${t("estimates.bar.noPrice")}` : ""}`;
+  const pdfBtn = useRef<HTMLDivElement>(null);
+  const [ask, setAsk] = useState<EstimateLang | null>(null);
+  const download = (lang: EstimateLang) => { if (open > 0) setAsk(lang); else onPdf(lang, true); };
+  const pick = (z: string, place: string) => setDoc((d) => { d.delivery.mode = "company"; d.delivery.zone = z; d.delivery.price = null; d.delivery.place = place; delete d.delivery.fx; delete d.delivery.qf; });
   return (
-    <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(10px,env(safe-area-inset-bottom))] print:hidden">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div>
-          <div className="text-micro text-muted">Kopējā summa</div>
-          <div className="text-title font-bold tabular-nums" aria-live="polite">{eur(r.totalWithDiscount)}</div>
+    <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] print:hidden" data-bar="">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="pr-2">
+          <div className="text-micro text-muted">Kopējā summa <span className="text-muted">({t("estimates.bar.withVat")})</span></div>
+          <div className="text-title font-bold tabular-nums" aria-live="polite" data-total="">{eur(r.totalWithDiscount)}</div>
         </div>
-        <Stat label="t.sk. PVN">{eur(r.vat)}</Stat>
-        <Edit label="Atlaide" value={doc.discount ? `${String(doc.discount).replace(".", ",")} % · −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
+        <div className="pr-1">
+          <div className="text-micro text-muted">t.sk. PVN</div>
+          <div className="text-body tabular-nums">{eur(r.vat)}</div>
+        </div>
+        <Edit label="Atlaide" value={doc.discount ? `−${pct(doc.discount)} % = −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
           <label className="flex items-center justify-between gap-3">
             <span>{t("estimates.ui.discount")}</span>
-            <span className="w-24"><NumCell look="box" label={t("estimates.ui.discount")} suffix="%" disabled={ro} value={doc.discount || null} auto={0} max={100} onChange={(v) => setDoc((d) => { d.discount = v ?? 0; })} /></span>
+            <span className="w-24"><NumCell look="box" label={t("estimates.ui.discount")} suffix="%" plain disabled={ro} value={doc.discount || null} auto={0} max={100} onChange={(v) => setDoc((d) => { d.discount = v ?? 0; })} /></span>
           </label>
-          {doc.discount > 0 && <p className="mt-2 text-micro text-muted tabular-nums">{eur(r.total)} − {eur(r.discount)} = {eur(r.totalWithDiscount)}</p>}
-        </Edit>
-        <Edit label="Piegāde" value={deliveryText} ro={ro} warn={r.warnings.some((w) => w.code === "delivery_manual")} title={t("estimates.bar.deliveryTitle")} width={340}>
-          <fieldset className="space-y-1">
-            <legend className="sr-only">Piegāde</legend>
-            {rules.delivery.map((z) => (
-              <label key={z.key} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
-                <input type="radio" name="est-delivery" disabled={ro} checked={doc.delivery.mode === "company" && doc.delivery.zone === z.key}
-                  onChange={() => setDoc((d) => { d.delivery.mode = "company"; d.delivery.zone = z.key; d.delivery.price = null; })} />
-                <span className="flex-1">{z.label}</span><span className="tabular-nums text-muted">{z.price !== null ? eur(z.price) : t("estimates.bar.byHand")}</span>
-              </label>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[0, 5, 10, 15].map((n) => (
+              <button key={n} type="button" disabled={ro} onClick={() => setDoc((d) => { d.discount = n; })}
+                className={clsx("min-h-9 rounded-full border px-3 text-small", doc.discount === n ? "border-ink bg-ink text-white" : "border-line hover:border-ink")}>{n} %</button>
             ))}
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
-              <input type="radio" name="est-delivery" disabled={ro} checked={doc.delivery.mode === "client"} onChange={() => setDoc((d) => { d.delivery.mode = "client"; })} />
-              <span className="flex-1">Klients patstāvīgi</span><span className="text-muted">0 €</span>
-            </label>
-          </fieldset>
-          {doc.delivery.mode === "company" && (
-            <div className="mt-2 grid grid-cols-[1fr_110px] gap-2 border-t border-line pt-2">
-              <TextCell look="box" label={t("estimates.ui.place")} placeholder={t("estimates.ui.place")} disabled={ro} value={doc.delivery.place} onChange={(v) => setDoc((d) => { d.delivery.place = v; })} />
-              <NumCell look="box" label={t("estimates.ui.deliveryPrice")} title="Piegāde" why={doc.delivery.why} money suffix="€" disabled={ro} value={doc.delivery.price} auto={zone?.price ?? null}
-                onChange={(v) => setDoc((d) => { d.delivery.price = v; })} f={r.deliveryF} shown={r.delivery}
-                onFormula={(v, qf) => setDoc((d) => { d.delivery.price = v; if (qf) d.delivery.qf = qf; else delete d.delivery.qf; })}
-                onFx={(fx, v) => setDoc((d) => { d.delivery.price = v; d.delivery.fx = fx; delete d.delivery.qf; })} />
-            </div>
-          )}
+          </div>
+          {doc.discount > 0 && <p className="mt-2 text-micro text-muted tabular-nums">{eur(r.total)} − {pct(doc.discount)} % ({eur(r.discount)}) = {eur(r.totalWithDiscount)}</p>}
         </Edit>
+        <span className="text-micro text-muted">{t("estimates.bar.incl")}</span>
         <Edit label="Montāža" value={doc.montageMode === "with" ? eur(r.montage) : "Bez montāžas"} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
           <fieldset className="space-y-1">
             <legend className="sr-only">Montāža</legend>
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
               <input type="radio" name="est-montage" disabled={ro} checked={doc.montageMode === "with"} onChange={() => setDoc((d) => { d.montageMode = "with"; })} />
               <span className="flex-1">Ar montāžu</span><span className="tabular-nums text-muted">{eur(r.montage)}</span>
             </label>
-            <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
               <input type="radio" name="est-montage" disabled={ro} checked={doc.montageMode === "without"} onChange={() => setDoc((d) => { d.montageMode = "without"; })} />
               <span className="flex-1">Bez montāžas</span>
             </label>
           </fieldset>
           <p className="mt-2 text-micro text-muted">{t("estimates.ui.montageRule", { perMeter: eur(rules.montage.perMeter), blinds: eur(rules.montage.blinds), min: eur(rules.montage.blindsMin) })} {t("estimates.bar.montageWhere")}</p>
+        </Edit>
+        <Edit label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360}>
+          <fieldset className="space-y-0.5" data-zones="">
+            <legend className="sr-only">Piegāde</legend>
+            {rules.delivery.flatMap((z) => {
+              const places = z.price !== null && z.key !== "riga" ? placesOf(z.label) : [z.key === "riga" ? "Rīga" : z.label];
+              return places.map((pl) => {
+                const on = doc.delivery.mode === "company" && doc.delivery.zone === z.key && (places.length === 1 || doc.delivery.place.trim() === pl || (!doc.delivery.place.trim() && pl === places[0]));
+                return (
+                  <label key={`${z.key}:${pl}`} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
+                    <input type="radio" name="est-delivery" disabled={ro} checked={on} onChange={() => pick(z.key, z.price === null || places.length === 1 && z.key !== "riga" ? "" : pl)} />
+                    <span className="flex-1">{pl}</span><span className="tabular-nums text-muted">{z.price !== null ? eur(z.price) : t("estimates.bar.byHand")}</span>
+                  </label>
+                );
+              });
+            })}
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
+              <input type="radio" name="est-delivery" disabled={ro} checked={doc.delivery.mode === "client"} onChange={() => setDoc((d) => { d.delivery.mode = "client"; })} />
+              <span className="flex-1">Klients pats</span><span className="text-muted">0 €</span>
+            </label>
+          </fieldset>
+          {doc.delivery.mode === "company" && (zone?.price === null || doc.delivery.price !== null) && (
+            <div className="mt-2 grid grid-cols-[1fr_110px] gap-2 border-t border-line pt-2">
+              <TextCell look="box" label={t("estimates.ui.place")} placeholder={t("estimates.ui.place")} disabled={ro} value={doc.delivery.place} onChange={(v) => setDoc((d) => { d.delivery.place = v; })} />
+              <NumCell look="box" label={t("estimates.ui.deliveryPrice")} title={t("estimates.line.delivery")} line="delivery" why={doc.delivery.why} money suffix="€" disabled={ro} value={doc.delivery.price} auto={zone?.price ?? null}
+                onChange={(v) => setDoc((d) => { d.delivery.price = v; })} f={r.deliveryF} shown={r.delivery}
+                onFormula={(v, qf) => setDoc((d) => { d.delivery.price = v; if (qf) d.delivery.qf = qf; else delete d.delivery.qf; })}
+                onFx={(fx, v) => setDoc((d) => { d.delivery.price = v; d.delivery.fx = fx; delete d.delivery.qf; })} />
+            </div>
+          )}
         </Edit>
         <div className="flex-1" />
         <div className="flex items-center gap-1">
@@ -85,35 +115,43 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           <span className={clsx("ml-1 min-w-[88px] text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex">
-            <button type="button" className="btn-ghost rounded-r-none border-r-0" onClick={() => onPdf(pdfLang, false)}>PDF {pdfLang.toUpperCase()}</button>
-            <Menu label={t("estimates.ui.pdfLang")} className="rounded-l-none rounded-r-[10px] border border-line px-2"
-              items={[...LANGS.map((l) => ({ label: `PDF ${l.toUpperCase()}`, onClick: () => onPdf(l, false) })), { label: t("estimates.bar.download"), onClick: () => onPdf(pdfLang, true) }]}>
+          <div ref={pdfBtn} className="flex">
+            <button type="button" className="btn-primary min-h-11 rounded-r-none" title={t("estimates.ui.sendHint")} onClick={() => download(pdfLang)} data-pdf="">
+              {t("estimates.bar.pdf")} <span className="ml-1 rounded bg-white/20 px-1 text-micro">{pdfLang.toUpperCase()}</span>
+            </button>
+            <Menu label={t("estimates.ui.pdfLang")} className="min-h-11 rounded-l-none rounded-r-[10px] border-l border-white/30 bg-ink px-2 text-white hover:bg-ink-2 hover:text-white"
+              items={[...LANGS.map((l) => ({ label: LANG_NAME[l](), hint: l.toUpperCase(), onClick: () => download(l) })), { label: t("estimates.bar.view"), onClick: () => onPdf(pdfLang, false) }]}>
               <span aria-hidden className="text-micro">▾</span>
             </Menu>
           </div>
-          <button type="button" className="btn-primary" title={t("estimates.ui.sendHint")} onClick={() => onPdf(pdfLang, true)}>{t("estimates.ui.sendClient")}</button>
-          {more.length > 0 && <Menu label={t("estimates.bar.more")} items={more} className="h-10 w-10 border border-line" />}
+          {more.length > 0 && <Menu label={t("estimates.bar.more")} items={more} className="h-11 w-11 border border-line" />}
         </div>
       </div>
+      <Floating anchor={pdfBtn} open={ask !== null} onClose={() => setAsk(null)} prefer="above" width={340} label={t("estimates.bar.askTitle", { n: open })}>
+        <p className="font-semibold">{t("estimates.bar.askTitle", { n: open })}</p>
+        <p className="mt-1 text-small text-ink-2">{t("estimates.bar.askText")}</p>
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-ghost min-h-10" onClick={() => { setAsk(null); onCheck(); }}>{t("estimates.bar.check")}</button>
+          <button type="button" className="btn-primary min-h-10" onClick={() => { const l = ask!; setAsk(null); onPdf(l, true); }}>{t("estimates.bar.anyway")}</button>
+        </div>
+      </Floating>
     </div>
   );
 }
 
-function Stat({ label, children }: { label: string; children: ReactNode }) {
-  return <div><div className="text-micro text-muted">{label}</div><div className="text-body tabular-nums">{children}</div></div>;
-}
-
-/** A total of the bar that opens a small card to change it. */
+/** A total of the bar that opens a small card above the bar to change it: a real button (44 px, a border on hover, a chevron). */
 function Edit({ label, value, ro, title, children, width = 300, warn }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)}
-        className="-mx-1.5 rounded-lg px-1.5 py-0.5 text-left hover:bg-stone focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink">
-        <div className="text-micro text-muted">{label} <span aria-hidden>▾</span></div>
-        <div className={clsx("text-body tabular-nums underline decoration-dotted decoration-1 underline-offset-4", warn && "text-warn-text")}>{value}</div>
+      <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)} data-bar-edit={label}
+        className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left transition-colors hover:border-ink/40 hover:bg-stone/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink", open ? "border-ink/40 bg-stone/60" : "border-line/70")}>
+        <span>
+          <span className="block text-micro text-muted">{label}</span>
+          <span className={clsx("block text-body tabular-nums", warn && "text-warn-text")}>{value}</span>
+        </span>
+        <span aria-hidden className="text-micro text-muted">▾</span>
       </button>
       <Floating anchor={btn} open={open} onClose={() => setOpen(false)} prefer="above" width={width} label={title}>
         <div className={clsx(ro && "pointer-events-none opacity-70")}>
@@ -128,7 +166,7 @@ function Edit({ label, value, ro, title, children, width = 300, warn }: { label:
 function IconBtn({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
-      className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-stone disabled:opacity-30">
+      className="flex h-11 w-11 items-center justify-center rounded-lg text-ink-2 hover:bg-stone disabled:opacity-30">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
     </button>
   );

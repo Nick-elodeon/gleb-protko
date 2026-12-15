@@ -21,7 +21,7 @@ import { fmtMoney } from "@/lib/money";
 import { calcEstimate, findItem, type EstimateResult, type Warning } from "@/lib/estimates/calc";
 import { newBlock, newExtra, newPosition } from "@/lib/estimates/blank";
 import type { BlockKind, CatalogItem, EstimateDoc, EstimateLang, EstimateRules, EstimateStatus, ExtraInput, LineInput, LineKey, PositionInput } from "@/lib/estimates/types";
-import { clipText, copyOf, DocHistory, dropQuestion, isEmptyDoc, pasteInto, questionsOf, removeAt, syncKinds, windowTitle, type Clip, type Question, type Target } from "@/lib/estimates/ui";
+import { changedCells, clipText, confirmAll, copyOf, DocHistory, dropQuestion, hasRowDiscount, isEmptyDoc, itemOfBlock, pasteInto, priceInDoc, QUICK_ROWS, questionRow, questionsByRow, removeAt, removeExtra, setFold, syncKinds, windowTitle, type Clip, type Question, type Target } from "@/lib/estimates/ui";
 import { supplierRulesFor } from "@/lib/suppliers/formula";
 import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
 import { syncSupplierTransports } from "@/lib/suppliers/transport";
@@ -35,7 +35,7 @@ import { BottomBar } from "./bar";
 import { Rail, QuestionsPanel, MarginPanel, openCount, type PanelId } from "./rail";
 import { AssistantPanel } from "./assistant";
 import { atEdge, focusCell, gridTarget } from "./grid";
-import type { MenuItem } from "./popover";
+import { Floating, type MenuItem } from "./popover";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -66,6 +66,18 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const docRef = useRef(doc);
   const root = useRef<HTMLDivElement>(null);
   const ro = !canWrite;
+
+  // ---------------------------------------------------------------- what a recalculation changed: lit for ~3 s, «Отменить» in the toast
+  const [flash, setFlash] = useState<Set<string>>(() => new Set());
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hl, setHl] = useState<string | null>(null);
+  const hlTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const point = useCallback((row: string | null) => {
+    setHl(row);
+    if (hlTimer.current) clearTimeout(hlTimer.current);
+    if (row) hlTimer.current = setTimeout(() => setHl(null), 3000);
+  }, []);
+  useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); if (hlTimer.current) clearTimeout(hlTimer.current); }, []);
 
   // ---------------------------------------------------------------- the document, its undo stack and autosave
   const history = useRef(new DocHistory<EstimateDoc>());
@@ -132,6 +144,29 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     put(next); dirty.current = true; setSave("dirty"); setHistTick((x) => x + 1);
   }, [put]);
 
+  /**
+   * Light up what changed from `before` to the current document for ~3 s and say it with «Отменить» (one undo step). `text` — the
+   * toast («Пересчитано: N строк», «Применено N изменений»); null — only the light.
+   */
+  const flashFrom = useCallback((before: EstimateDoc, text: ((n: number) => string) | null, undoable = true) => {
+    const after = docRef.current;
+    const ch = changedCells(before, after, calcEstimate(before, rules, catalog), calcEstimate(after, rules, catalog));
+    setFlash(ch.cells);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(new Set()), 3000);
+    if (text && ch.rows) toast.show({ text: text(ch.rows), tone: "neutral", ms: 6000, ...(undoable ? { action: { label: t("estimates.kb.undoShort"), onClick: () => { const prev = history.current.undo(docRef.current); if (prev) { put(prev); dirty.current = true; setSave("dirty"); setHistTick((x) => x + 1); } } } } : {}) });
+  }, [rules, catalog, toast, put]);
+
+  /** The document the last assistant apply produced: its «Отменить» undoes it only while nothing was changed after it. */
+  const applied = useRef<EstimateDoc | null>(null);
+  const undoApply = useCallback(() => {
+    if (!applied.current || !sameDoc(docRef.current, applied.current)) return false;
+    applied.current = null;
+    undo();
+    return true;
+  }, [undo]);
+  const [keysOpen, setKeysOpen] = useState(false);
+
   /** 409 banner: reload the stored document; the person's unsaved version can be put back on top of it with one click. */
   const reload = async () => {
     const mine = docRef.current;
@@ -174,8 +209,10 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     setSuggesting(positionId);
     await flush();
     try {
+      const before = docRef.current;
       const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId, rev: revRef.current, ...(choice ? { choice } : {}) } });
       adopt(res.estimate, true);
+      flashFrom(before, (n) => t("estimates.ui.recounted", { n }));
       if (!choice) toast.ok(t("estimates.ui.suggested"));
     } catch (e) { toast.error(e); } finally { setSuggesting(null); }
   };
@@ -201,17 +238,18 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         const mine = JSON.stringify(docRef.current.positions.find((p) => p.id === id));
         const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId: id, rev: revRef.current, resize: true } });
         revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
-        if (!dirty.current) { put(res.estimate.doc); setSave("saved"); continue; }
+        const before = docRef.current;
+        if (!dirty.current) { put(res.estimate.doc); setSave("saved"); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); continue; }
         // typed meanwhile: only the window that was recomputed from exactly what was sent is replaced; otherwise it is asked again
         const server = res.estimate.doc.positions.find((p) => p.id === id);
-        if (server && JSON.stringify(docRef.current.positions.find((p) => p.id === id)) === mine) put({ ...docRef.current, positions: docRef.current.positions.map((p) => (p.id === id ? server : p)) });
+        if (server && JSON.stringify(docRef.current.positions.find((p) => p.id === id)) === mine) { put({ ...docRef.current, positions: docRef.current.positions.map((p) => (p.id === id ? server : p)) }); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); }
         else resizeIds.current.add(id);
       }
     } catch (e) { toast.error(e); } finally {
       resizing.current = false; setRecalc(false);
       if (resizeIds.current.size) setResizeTick((n) => n + 1);
     }
-  }, [conflict, flush, initial.id, toast, put]);
+  }, [conflict, flush, initial.id, toast, put, flashFrom]);
   useEffect(() => {
     if (!resizeTick || resizeIds.current.size === 0) return;
     const h = setTimeout(() => void runResize(), 500);
@@ -335,6 +373,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       if (!inEditor) return;
       const field = el.matches?.("input, textarea, select");
       const typing = field && el.dataset.dirty === "1";
+      // «?» — the list of keys (not while typing)
+      if (e.key === "?" && !field && !mod) { e.preventDefault(); setKeysOpen(true); return; }
       // undo / redo: the editor's, unless a field is being typed in (then the field's own)
       if (mod && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y") && !typing) {
         e.preventDefault();
@@ -349,8 +389,27 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       if ((e.key === "Delete" || e.key === "Backspace") && selected && (el.dataset.handle !== undefined || el === document.body)) { e.preventDefault(); h.doRemove(selected); return; }
       if (e.key === "Escape" && selected && !typing) { setSel(null); return; }
       if (e.key === "Escape" && h.panel && !field) { setPanel(null); return; }
+      // Ctrl/⌘+D on a selected row: a copy of it right under it
+      if (mod && e.key.toLowerCase() === "d" && selected && (el.dataset.handle !== undefined || el === document.body) && !ro) {
+        e.preventDefault();
+        const c = copyOf(docRef.current, selected);
+        if (c && c.t !== "line") { let at: Target | null = null; update((d) => { at = pasteInto(d, selected, c); }); if (at) { setSel(at); focusTarget(at); } }
+        return;
+      }
       if (!el.dataset.row || el.dataset.col === undefined) return;
       // inside the grid
+      // Ctrl/⌘+D: the value of the cell above (fill down, as in a sheet); Delete: the cell is cleared (a number goes back to its calculation)
+      if (mod && e.key.toLowerCase() === "d" && !ro && el instanceof HTMLInputElement) {
+        e.preventDefault();
+        const up = root.current ? gridTarget(root.current, el, "up") : null;
+        if (up instanceof HTMLInputElement && up.dataset.col === el.dataset.col) { typeInto(el, up.value); el.blur(); requestAnimationFrame(() => { if (document.contains(el)) focusCell(el); }); }
+        return;
+      }
+      if (e.key === "Delete" && !typing && !ro && el instanceof HTMLInputElement && !mod) {
+        e.preventDefault();
+        typeInto(el, ""); el.blur(); requestAnimationFrame(() => { if (document.contains(el)) focusCell(el); });
+        return;
+      }
       // Ctrl/⌘+Enter: a new line under this one (an extra row; from a product row — a new row of the window's «Papildus»)
       if (e.key === "Enter" && mod && !ro) { const tg = h.targetOf(el); if (tg) { e.preventDefault(); h.newRow(tg); } return; }
       if (e.key === " " && e.shiftKey) { const tg = h.targetOf(el); if (tg) { e.preventDefault(); setSel(tg); } return; }
@@ -401,13 +460,27 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     setActivePi(docRef.current.positions.length - 1);
     requestAnimationFrame(() => focusCell(root.current?.querySelector<HTMLElement>(`[data-row="${p.id}:w"][data-col="2"]`) ?? null));
   };
-  const addExtra = (pi: number) => {
-    const e = newExtra();
-    setPos(pi, (x) => { x.extras.push(e); });
+  /** A new row of the window's «Карниз и монтаж» (the section opens), the cursor in its first cell. */
+  const addExtra = (pi: number, e = newExtra(), col = 0) => {
     const pid = docRef.current.positions[pi]?.id;
-    requestAnimationFrame(() => focusCell(root.current?.querySelector<HTMLElement>(`[data-row="${pid}:e:${e.id}"][data-col="0"]`) ?? null));
+    if (pid) setRailsClosed((s) => { const n = new Set(s); n.delete(pid); return n; });
+    setPos(pi, (x) => { x.extras.push(e); });
+    requestAnimationFrame(() => focusCell(root.current?.querySelector<HTMLElement>(`[data-row="${pid}:e:${e.id}"][data-col="${col}"]`) ?? null));
   };
-  const addRail = (pi: number) => setPos(pi, (x) => { const n = Math.max(1, x.blocks.filter((b) => b.kind !== "roman" && b.kind !== "other").length); x.extras.push(newExtra({ name: "Sliedes", unit: "m", price: 2000, rail: true, auto: { base: "cornice", k: n, add: 0 } })); });
+  const addRail = (pi: number) => {
+    const x = docRef.current.positions[pi];
+    const n = Math.max(1, (x?.blocks ?? []).filter((b) => b.kind !== "roman" && b.kind !== "other").length);
+    addExtra(pi, newExtra({ name: "Sliedes", variant: "KS, balts", unit: "m", price: 2000, rail: true, auto: { base: "cornice", k: n, add: 0 } }), 3);
+  };
+  /** «+ строка ▾» of a product table: tiebacks / wall hooks / tassels with the price this estimate already has, else the price list's. */
+  const addQuick = (pi: number, i: number) => {
+    const q = QUICK_ROWS[i];
+    if (!q) { addExtra(pi); return; }
+    const known = priceInDoc(docRef.current, q.find);
+    const it = known ? null : extrasCat.find((c) => q.find.test(c.name) || (Array.isArray(c.data?.aliases) && (c.data.aliases as unknown[]).some((a) => typeof a === "string" && q.find.test(a))));
+    const price = known?.price ?? it?.price ?? 0;
+    addExtra(pi, newExtra({ name: q.name, variant: known?.variant ?? "", unit: known?.unit ?? q.unit, qty: q.qty, price, needs: price ? null : "price", ...(it?.cost != null ? { cost: it.cost } : {}) }), price ? 2 : 3);
+  };
   const addBlock = (pi: number, k: BlockKind) => {
     const b = newBlock(k, {}, rules);
     setPos(pi, (x) => { x.blocks.push(b); });
@@ -416,6 +489,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   };
   const winMenu = (p: PositionInput, pi: number): MenuItem[] => [
     { label: suggesting === p.id ? t("estimates.ui.filling") : t("estimates.ui.suggest"), onClick: () => void suggest(p.id), disabled: suggesting === p.id, tip: t("estimates.ui.suggestHint") },
+    { label: t("estimates.win.rowDiscount"), onClick: () => showDiscount(pi) },
     { label: t("estimates.win.blindPrice"), onClick: () => openBlinds(pi) },
     { label: t("estimates.win.copy"), hint: "Ctrl+C", onClick: () => { setSel({ pi }); doCopy({ pi }); } },
     { label: t("estimates.win.duplicate"), onClick: () => { const c = copyOf(docRef.current, { pi }); if (c) { let at: Target | null = null; update((d) => { at = pasteInto(d, { pi }, c); }); if (at) { setActivePi(pi + 1); focusTarget(at); } } } },
@@ -424,6 +498,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     { label: t("estimates.win.remove"), danger: true, onClick: () => doRemove({ pi }) },
   ];
   const blockMenu = (pi: number, bi: number): MenuItem[] => [
+    { label: t("estimates.win.rowDiscount"), onClick: () => showDiscount(pi) },
     { label: t("estimates.win.copyBlock"), hint: "Ctrl+C", onClick: () => { setSel({ pi, bi }); doCopy({ pi, bi }); } },
     { label: t("estimates.win.duplicateBlock"), onClick: () => { const c = copyOf(docRef.current, { pi, bi }); if (c) update((d) => { pasteInto(d, { pi, bi }, c); }); } },
     { label: t("estimates.ui.removeBlock"), danger: true, onClick: () => doRemove({ pi, bi }) },
@@ -432,11 +507,49 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   // ---------------------------------------------------------------- questions
   const answer = (q: Question, value: string) => void suggest(q.positionId, { key: q.key, item: q.item, value });
   const keep = (q: Question) => update((d) => dropQuestion(d, q.positionId, q.index));
-  const showWindow = (positionId: string | undefined) => {
-    const pi = doc.positions.findIndex((p) => p.id === positionId);
+  const keepAll = () => { let n = 0; update((d) => { n = confirmAll(d); }); if (n) toast.show({ text: t("estimates.q.keptAll", { n }), tone: "neutral", action: { label: t("estimates.kb.undoShort"), onClick: undo } }); };
+  /** Scroll to the question's row (its window opens), light it up; `edit` — the cursor into its quantity cell. */
+  const showQuestion = (q: Question, edit = false) => {
+    const row = questionRow(docRef.current, q);
+    const pi = docRef.current.positions.findIndex((p) => p.id === q.positionId);
     if (pi < 0) return;
     setActivePi(pi);
-    document.getElementById(`win-${positionId}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    setCollapsed((s) => { if (!s.has(q.positionId)) return s; const n = new Set(s); n.delete(q.positionId); return n; });
+    if (row?.includes(":e:") || row?.endsWith(":m")) setRailsClosed((s) => { const n = new Set(s); n.delete(q.positionId); return n; });
+    point(row);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = row ? root.current?.querySelector<HTMLElement>(`[data-line-row="${row}"]`) ?? root.current?.querySelector<HTMLElement>(`[data-row="${row}"]`) : null;
+      (el ?? document.getElementById(`win-${q.positionId}`))?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (edit && row) {
+        const cells = [...(root.current?.querySelectorAll<HTMLElement>(`[data-row="${row}"]`) ?? [])];
+        focusCell(cells.find((c) => c.dataset.col === "2") ?? cells.find((c) => c.dataset.col === "3") ?? cells[0] ?? null);
+      }
+    }));
+  };
+  const [qFocus, setQFocus] = useState<string | null>(null);
+  const openQuestions = (row: string | null = null) => { setQFocus(row); setPanel("questions"); };
+
+  // ---------------------------------------------------------------- windows open / closed, «Карниз и монтаж» open / closed, the «Atlaide» column
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [railsClosed, setRailsClosed] = useState<Set<string>>(() => new Set());
+  const [discOn, setDiscOn] = useState<Set<string>>(() => new Set());
+  const showDiscount = (pi: number) => {
+    const p = docRef.current.positions[pi];
+    if (!p) return;
+    setDiscOn((s) => new Set(s).add(p.id));
+    requestAnimationFrame(() => focusCell(root.current?.querySelector<HTMLElement>(`#win-${p.id} [data-col="4"]`) ?? null));
+  };
+  const toggle = (set: React.Dispatch<React.SetStateAction<Set<string>>>, id: string, on: boolean) => set((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
+
+  /** «Сборка»: a suggested block asks the fill again (metres, tape, sewing follow); a typed block takes the ratio itself. */
+  const onFold = (pi: number, bi: number, v: number | null) => {
+    const p = docRef.current.positions[pi];
+    if (!p) return;
+    const item = itemOfBlock(p, bi);
+    if (item !== null) { void suggest(p.id, { key: "ratio", item, value: v === null ? "" : String(v) }); return; }
+    const before = docRef.current;
+    setPos(pi, (x) => { if (x.blocks[bi]) setFold(x.blocks[bi], v, rules); });
+    flashFrom(before, null);
   };
 
   const autoKindAll = r.productType;
@@ -444,10 +557,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const more: MenuItem[] = [
     ...(canWrite ? [{ label: t("estimates.ui.duplicate"), onClick: async () => { const res = await act<{ estimate: { id: string } }>({ action: "duplicate" }, t("estimates.ui.duplicated")); if (res) router.push(`/orders/estimates/${res.estimate.id}`); } }] : []),
     ...(canWrite && meta.orderId ? [{ label: t("estimates.ui.toQuote"), onClick: async () => { const res = await act<{ quoteId: string; orderId: string }>({ action: "to_quote" }, t("estimates.ui.toQuoteDone")); if (res) router.push(`/orders/${res.orderId}/quote?v=${res.quoteId}`); } }] : []),
-    { label: t("estimates.kb.help"), onClick: () => toast.show({ text: t("estimates.kb.helpText"), tone: "neutral", ms: 12000 }) },
+    { label: t("estimates.kb.help"), hint: "?", onClick: () => setKeysOpen(true) },
   ];
   const winWarn = (p: PositionInput) => { const w = r.warnings.find((x) => x.positionId === p.id && x.code === "no_size"); return w ? t("estimates.ui.wNoSize") : null; };
   const nQuestions = openCount(doc, r);
+  const qRows = useMemo(() => questionsByRow(doc), [doc]);
+  const nOpenQ = useMemo(() => doc.positions.reduce((s, p) => s + (p.smart?.assumptions.length ?? 0), 0), [doc]);
+  const allCollapsed = doc.positions.length > 0 && doc.positions.every((p) => collapsed.has(p.id));
   const empty = isEmptyDoc(doc);
   const paid = r.paid;
 
@@ -482,10 +598,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       {/* ---------------- the windows */}
       {doc.positions.map((p, pi) => (
         <WindowBlock key={p.id} p={p} pi={pi} pr={r.positions[pi]} ro={ro} rules={rules} active={pi === activePi && doc.positions.length > 1} sel={sel} recalc={recalc}
-          set={(fn, tag) => setPos(pi, fn, tag)} onResize={() => markResize(p.id)} pickLine={pickLine} menu={winMenu(p, pi)}
+          montageOn={doc.montageMode === "with"} collapsed={collapsed.has(p.id)} onCollapse={(v) => toggle(setCollapsed, p.id, v)}
+          set={(fn, tag) => setPos(pi, fn, tag)} onResize={() => markResize(p.id)} pickLine={pickLine} pickExtra={pickExtra} menu={winMenu(p, pi)}
           select={(tg) => setSel(tg)} onActivate={() => { if (activePi !== pi) setActivePi(pi); }}
-          addExtra={() => addExtra(pi)} addBlock={(k) => addBlock(pi, k)} addBlind={() => openBlinds(pi)} openSupplier={(ei) => setSup({ pi, ei })}
-          blockMenu={(bi) => blockMenu(pi, bi)} warn={winWarn(p)} />
+          addQuick={(i) => addQuick(pi, i)} addExtra={(rail) => (rail ? addRail(pi) : addExtra(pi))} addBlock={(k) => addBlock(pi, k)} addBlind={() => openBlinds(pi)} openSupplier={(ei) => setSup({ pi, ei })}
+          removeExtra={(ei) => doRemove({ pi, ei })} blockMenu={(bi) => blockMenu(pi, bi)} onFold={(bi, v) => onFold(pi, bi, v)} warn={winWarn(p)}
+          showDisc={discOn.has(p.id) || hasRowDiscount(r.positions[pi], p)} extrasOpen={!railsClosed.has(p.id)} onExtrasOpen={(v) => toggle(setRailsClosed, p.id, !v)}
+          flash={flash} hl={hl} qRows={qRows} onQuestions={(row) => openQuestions(row)} busy={suggesting === p.id} />
       ))}
       {doc.positions.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line bg-white px-6 py-10 text-center">
@@ -493,16 +612,18 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           <p className="mt-1 text-small text-muted">{t("estimates.win.noneHint")}</p>
         </div>
       )}
-      {canWrite && (
+      {(canWrite || doc.positions.length > 1) && (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-ghost" onClick={addWindow}>+ {t("estimates.win.add")}</button>
-          {doc.positions.length > 0 && <span className="text-micro text-muted">{t("estimates.kb.hint")}</span>}
+          {canWrite && <button type="button" className="btn-ghost" onClick={addWindow}>+ {t("estimates.win.add")}</button>}
+          {doc.positions.length > 1 && (
+            <button type="button" className="btn-quiet" data-collapse-all="" onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(doc.positions.map((p) => p.id)))}>
+              {allCollapsed ? t("estimates.win.expandAll") : t("estimates.win.collapseAll")}
+            </button>
+          )}
         </div>
       )}
 
-      {doc.positions.length > 0 && (
-        <ExtrasSection doc={doc} r={r} ro={ro} sel={sel} setPos={setPos} setDoc={update} select={setSel} pickExtra={pickExtra} addExtra={addExtra} addRail={addRail} />
-      )}
+      {doc.positions.length > 0 && <ExtrasSection doc={doc} ro={ro} setDoc={update} />}
 
       {/* ---------------- Piezīmes (printed in the PDF) */}
       <section className="rounded-2xl border border-line bg-white px-4 py-3">
@@ -541,17 +662,25 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       <BottomBar doc={doc} r={r} rules={rules} ro={ro} setDoc={update} saveText={saveText} saveBad={save === "error"}
         canUndo={history.current.canUndo} canRedo={history.current.canRedo} onUndo={undo} onRedo={redo}
-        pdfLang={pdfLang} onPdf={(l, dl) => void openPdf(l, dl)} more={more} />
+        pdfLang={pdfLang} onPdf={(l, dl) => void openPdf(l, dl)} more={more} open={nOpenQ} onCheck={() => openQuestions()} />
 
       <Rail panel={panel} onPanel={setPanel} onBlinds={() => openBlinds()} questions={nQuestions} canCost={canCost} canWrite={canWrite} />
       {panel === "assistant" && canWrite && (
         <AssistantPanel estimateId={initial.id} empty={empty} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
-          onApplied={(e) => { adopt(e, true); toast.show({ text: t("estimates.asst.appliedToast"), tone: "ok", action: { label: t("estimates.kb.undoShort"), onClick: undo } }); }}
+          onApplied={(e, pr) => {
+            const before = docRef.current;
+            adopt(e, true); applied.current = e.doc;
+            const n = pr.changes.filter((c) => c.field !== t("estimates.assistant.f.sum")).length;
+            flashFrom(before, null);
+            toast.show({ text: t("estimates.asst.appliedToast", { n }), tone: "ok", ms: 8000, action: { label: t("estimates.kb.undoShort"), onClick: () => void undoApply() } });
+          }}
+          onUndoApply={undoApply}
           onStale={async () => { try { const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`); adopt(res.estimate); setConflict(false); } catch (e) { toast.error(e); } }}
           learned={learned} onReparse={() => void reparse()} />
       )}
       {panel === "questions" && (
-        <QuestionsPanel doc={doc} r={r} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onShow={showWindow} warnText={warnText} />
+        <QuestionsPanel doc={doc} r={r} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onKeepAll={keepAll}
+          onShow={(q) => showQuestion(q)} onEdit={(q) => showQuestion(q, true)} warnText={warnText} focus={qFocus} />
       )}
       {panel === "margin" && canCost && (
         <MarginPanel doc={doc} r={r} ro={ro} onClose={() => setPanel(null)} setCostOther={(v) => update((d) => { d.costOther = v; })} />
@@ -564,18 +693,53 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             onApply={(a) => { applySupplier(sup.pi, sup.ei, a); setSup(null); }} />
         );
       })()}
+      {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
       <span className="sr-only" aria-live="polite">{sel ? t("estimates.kb.selected", { what: sel.ei !== undefined ? t("estimates.kb.kRow") : sel.key ? t("estimates.kb.kRow") : sel.bi !== undefined ? KIND_LV[doc.positions[sel.pi]?.blocks[sel.bi]?.kind ?? "other"] : windowTitle(sel.pi) }) : ""}</span>
     </div>
     </FxContext.Provider>
   );
 }
 
-/** Controlled notes: follows the document (assistant, reload) while not being typed in; commits on leaving the field. */
+/** A value typed into a cell as if by hand (React sees an input event): Ctrl/⌘+D and Delete of the grid. */
+function typeInto(el: HTMLInputElement, v: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+  setter?.call(el, v);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** Controlled notes: follows the document (assistant, reload) while not being typed in; commits on leaving the field. One line, grows with the text. */
 function NotesArea({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
   const [text, setText] = useState(value);
   const focused = useRef(false);
+  const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (!focused.current) setText(value); }, [value]);
-  return <textarea id="est-notes" className={clsx("input mt-2 min-h-[64px]")} disabled={disabled} value={text} onFocus={() => { focused.current = true; }}
+  useEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(400, a.scrollHeight + 2)}px`; } }, [text]);
+  return <textarea ref={area} id="est-notes" rows={1} className={clsx("input mt-2 min-h-[38px] resize-none overflow-hidden")} disabled={disabled} value={text} placeholder={t("estimates.notes.placeholder")} onFocus={() => { focused.current = true; }}
     onChange={(e) => { e.currentTarget.dataset.dirty = "1"; setText(e.target.value); }}
     onBlur={(e) => { focused.current = false; delete e.currentTarget.dataset.dirty; if (text !== value) onChange(text); }} />;
+}
+
+/** «Клавиши»: every key of the editor (also on «?» when not typing). */
+function KeysHelp({ onClose }: { onClose: () => void }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const rows: [string, string][] = [
+    ["Tab / Shift+Tab", t("estimates.keys.tab")], ["Enter / Shift+Enter, ↑ ↓", t("estimates.keys.enter")], ["← →", t("estimates.keys.arrows")],
+    ["Ctrl/⌘+Enter", t("estimates.keys.newRow")], ["Ctrl/⌘+D", t("estimates.keys.fillDown")], ["Delete", t("estimates.keys.clear")],
+    ["=2,4*2+0,3", t("estimates.keys.formula")], ["Shift+Space", t("estimates.keys.selectRow")], ["Ctrl/⌘+C · Ctrl/⌘+V", t("estimates.keys.copy")],
+    ["Delete", t("estimates.keys.remove")], ["Ctrl/⌘+Z · Ctrl/⌘+Shift+Z", t("estimates.keys.undo")], ["Ctrl/⌘+S", t("estimates.keys.save")], ["Esc", t("estimates.keys.esc")], ["?", t("estimates.keys.help")],
+  ];
+  return (
+    <>
+      <span ref={anchor} aria-hidden className="fixed left-1/2 top-1/3" />
+      <Floating anchor={anchor} open onClose={onClose} width={520} label={t("estimates.kb.help")}>
+        <div className="mb-2 flex items-center gap-2">
+          <b className="flex-1 text-body">{t("estimates.kb.help")}</b>
+          <button type="button" autoFocus aria-label={t("estimates.rail.close")} onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full text-h text-muted hover:bg-stone hover:text-ink">×</button>
+        </div>
+        <table className="w-full text-small" data-keys="">
+          <tbody>{rows.map(([k, v], i) => <tr key={i} className="border-t border-line"><td className="whitespace-nowrap py-1.5 pr-3 font-mono text-micro text-ink">{k}</td><td className="py-1.5 text-ink-2">{v}</td></tr>)}</tbody>
+        </table>
+      </Floating>
+    </>
+  );
 }

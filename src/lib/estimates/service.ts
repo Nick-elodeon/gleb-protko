@@ -80,9 +80,12 @@ export function canReadEstimates(s: Session | null | undefined): boolean {
 export function canWriteEstimates(s: Session | null | undefined): boolean {
   return canReadEstimates(s) && (s!.role === "owner" || s!.role === "manager");
 }
-/** «Pašizmaksas aprēķins» (purchase prices, margin): the owner and people with the finance right. */
+/**
+ * «Pašizmaksas aprēķins» (purchase prices, margin): the owner, people with the finance right, and the estimators — whoever may write
+ * estimates (review 16.12: «Маржа» for the owner AND the estimators). Never in the client's PDF.
+ */
 export function canSeeCost(s: Session | null | undefined): boolean {
-  return !!s && (s.role === "owner" || can(s, "finance.read", { business: "homestory" }));
+  return !!s && (s.role === "owner" || can(s, "finance.read", { business: "homestory" }) || canWriteEstimates(s));
 }
 
 export async function estimatesSession(write: boolean): Promise<Session> {

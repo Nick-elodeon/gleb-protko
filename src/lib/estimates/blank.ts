@@ -2,6 +2,9 @@
 import { DEFAULT_RULES } from "./rules";
 import { EstimateDoc, type BlockInput, type BlockKind, type EstimateRules, type ExtraInput, type LineInput, type PositionInput } from "./types";
 
+/** How a deleted suggested «Papildus» row is remembered (`smart.removed`): by its kind (brackets, runners, rails…), a free row by its suggested name. */
+export const extraKey = (sv: { name: string; variant: string; k?: string }) => (sv.k && sv.k !== "extra" ? `k:${sv.k}` : `n:${sv.name}|${sv.variant}`);
+
 export const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 const line = (o: Partial<LineInput> = {}): LineInput => ({ name: "", qty: null, price: null, discount: null, cost: null, snap: null, why: null, needs: null, sv: null, fx: null, qf: null, ...o });

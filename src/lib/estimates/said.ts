@@ -59,7 +59,7 @@ const FABRIC_CTX = /(?:тюл|вуал|ткан|рулон|полотн|плот
 /** Every window width said in words («ширина 3.0», «ширина окна 2.4», «platums 2,4», «окно 2 1.33»); a fabric width is not one. */
 export function widthsOf(text: string): number[] {
   const out: { at: number; v: number }[] = [];
-  const re = new RegExp(String.raw`(?<!\p{L})(?:ширин\p{L}*|platum\p{L}*|width|w)(?!\p{L})(\s+(?:окна|loga|ткани|рулона|полотна|auduma|rullа))?${SEP}${ABOUT}${N}\s*${UNIT}`, "giu");
+  const re = new RegExp(String.raw`(?<!\p{L})(?:ширин\p{L}*|platum\p{L}*|width|w)(?!\p{L})(\s+(?:окна|loga|ткани|рулона|полотна|auduma|rulla))?${SEP}${ABOUT}${N}\s*${UNIT}`, "giu");
   for (const m of text.matchAll(re)) {
     if (m[1] && !/окна|loga/iu.test(m[1])) continue;
     // the clause before («Тюль шириной 330 см», «ткань шириной 2.8») — a fabric width

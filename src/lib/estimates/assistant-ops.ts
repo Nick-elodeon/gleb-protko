@@ -99,10 +99,18 @@ const opSetDiscount = z.object({ op: z.literal("setDiscount"), percent: z.number
 const opSetClient = z.object({ op: z.literal("setClient"), name: z.string().max(160).optional(), phone: z.string().max(60).optional(), address: z.string().max(240).optional() });
 const opSetNotes = z.object({ op: z.literal("setNotes"), text: z.string().max(4000), append: z.boolean().default(false) });
 
+/**
+ * Marks every op may carry: `extra` — the request did not ask for it (the assistant does it on the way: «заодно»), `check` — the request
+ * was ambiguous and this is the most likely reading; the text says what to check (shown as «Проверьте: …», never blocking).
+ */
+const marks = { extra: z.boolean().optional().meta({ description: "true — этого в просьбе не было, делаю заодно (покажется под «Заодно»)" }),
+  check: z.string().max(200).optional().meta({ description: "Просьба неоднозначна и взят самый вероятный вариант: что проверить, одной фразой («взял окно 1 — гостиная»)" }) };
+
 /** What the model may answer with. */
 export const ModelOp = z.discriminatedUnion("op", [
-  opFromDescription, opSetPosition, opRemovePosition, opCopyPosition, opAddItem, opSetItem, opRemoveItem,
-  opSetLine, opRemoveLine, opAddLine, opSetMontage, opSetDelivery, opSetDiscount, opSetNotes,
+  opFromDescription.extend(marks), opSetPosition.extend(marks), opRemovePosition.extend(marks), opCopyPosition.extend(marks), opAddItem.extend(marks),
+  opSetItem.extend(marks), opRemoveItem.extend(marks), opSetLine.extend(marks), opRemoveLine.extend(marks), opAddLine.extend(marks),
+  opSetMontage.extend(marks), opSetDelivery.extend(marks), opSetDiscount.extend(marks), opSetNotes.extend(marks),
 ]);
 export type ModelOp = z.infer<typeof ModelOp>;
 

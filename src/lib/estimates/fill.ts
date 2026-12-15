@@ -11,6 +11,7 @@ import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./t
 import type { EstimateParseOutput } from "./parse";
 import { evalFormula, renderFx, withValues, type Fx } from "./formula";
 import { isRealFact } from "./said";
+import { extraKey } from "./blank";
 
 const BLIND_TYPES: [RegExp, BlindType][] = [[/koka|дерев|wood|bambu|бамбук/iu, "koka"], [/plis|плисс/iu, "plise"], [/kaset|кассет/iu, "kasete"], [/rullo|рулон/iu, "rullo"], [/alu|алюм/iu, "alu"], [/zebra|d\/n|день|зебр/iu, "zebra"], [/vert|вертик/iu, "vert"]];
 export const blindTypeOf = (s: string): BlindType => BLIND_TYPES.find(([re]) => re.test(s))?.[1] ?? "other";
@@ -157,7 +158,8 @@ function syncSupplierBlinds(input: SmartPosition, p: PositionInput): void {
 export function applyChoice(input: SmartPosition, a: { key: string; item?: number }, value: string): SmartPosition {
   const p = structuredClone(input);
   const it = a.item !== undefined ? p.items[a.item] : undefined;
-  if (a.key === "ratio" && it?.type === "curtain") it.ratio = Number(value);
+  // «Сборка» of the editor: a ratio, or "" — back to the fabric's / role's default
+  if (a.key === "ratio" && it?.type === "curtain") { const n = Number(value.replace(",", ".")); if (value.trim() === "" || !(n > 0)) delete it.ratio; else it.ratio = n; }
   else if (a.key === "panels" && it?.type === "curtain") it.panels = value === "1" ? 1 : 2;
   else if (a.key === "cut" && it?.type === "curtain") it.cut = value === "height" ? "height" : "width";
   else if (a.key === "roman_rate" && it?.type === "roman") it.sewingRate = Number(value);
@@ -288,6 +290,24 @@ function reapplyFx(oldQty: number | null, oldFx: Fx | null, freshFx: Fx | null):
   } catch { return null; }
 }
 
+const rowName = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+const ACCESSORY = new Set(["bracket"]);
+
+/**
+ * Suggested rows of a window the person deleted: the remembered ones, and (estimates saved before the list existed, №437) a cornice
+ * accessory missing next to its rail although the fill always makes it with that rail and nothing in the input asked for it.
+ */
+export function removedRowsOf(p: PositionInput): string[] {
+  const out = new Set(p.smart?.removed ?? []);
+  const kinds = new Set(p.extras.map((e) => e.sv?.k).filter(Boolean) as string[]);
+  const input = p.smart?.input as unknown as SmartPosition | undefined;
+  const cornice = input?.items?.find((x) => x.type === "cornice");
+  if (kinds.has("rail") && cornice && cornice.type === "cornice" && cornice.brackets === undefined) {
+    for (const k of ACCESSORY) if (!kinds.has(k) && !p.extras.some((e) => !e.sv && /kronst|кроншт/u.test(rowName(e.name)))) out.add(`k:${k}`);
+  }
+  return [...out];
+}
+
 /**
  * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of the
  * k-th suggested block and of suggested extras (matched by their suggested name + variant), the montage price if typed, and every
@@ -296,10 +316,10 @@ function reapplyFx(oldQty: number | null, oldFx: Fx | null, freshFx: Fx | null):
 export function mergeHandEdits(fresh: PositionInput, old: PositionInput): PositionInput {
   const np = structuredClone(fresh);
   const oldSmart = old.blocks.filter((b) => b.lines.fabric.sv);
+  // the gathering ratio lives in the input (the «Сборка» select answers it): the fresh block's ratio is the truth
   np.blocks.forEach((b, i) => {
     const ob = oldSmart[i];
     if (!ob || ob.kind !== b.kind) return;
-    if (ob.fold !== null && ob.fold !== b.fold) b.fold = ob.fold;
     for (const k of ["fabric", "work", "tape", "hooks"] as const) {
       const o = ob.lines[k], n = b.lines[k];
       if (!o.sv || (n.sv && meaningChanged(o.sv, n.sv))) continue;
@@ -312,6 +332,15 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     }
   });
   np.blocks.push(...old.blocks.filter((b) => !b.lines.fabric.sv).map((b) => structuredClone(b)));
+  // suggested rows the person deleted stay deleted; a row typed by hand under the same name stands for the suggested one (no twins)
+  const removed = new Set(removedRowsOf(old));
+  const handNames = new Set(old.extras.filter((e) => !e.sv).map((e) => rowName(e.name)).filter(Boolean));
+  np.extras = np.extras.filter((e) => !(e.sv && (removed.has(extraKey(e.sv)) || (e.sv.k && removed.has(`k:${e.sv.k}`)) || handNames.has(rowName(e.sv.name)))));
+  if (np.smart) {
+    if (removed.size) np.smart.removed = [...removed].slice(0, 40);
+    // the question about a deleted row goes with it («Кронштейнов 8 шт… Верно?» for brackets nobody wants)
+    if (removed.has("k:bracket") || [...handNames].some((n) => /kronst|кроншт/u.test(n))) np.smart.assumptions = np.smart.assumptions.filter((a) => a.key !== "brackets");
+  }
   const oldBySv = new Map(old.extras.filter((e) => e.sv).map((e) => [`${e.sv!.name}|${e.sv!.variant}`, e]));
   for (const e of np.extras) {
     const o = oldBySv.get(`${e.sv?.name ?? e.name}|${e.sv?.variant ?? e.variant}`);

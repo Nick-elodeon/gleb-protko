@@ -95,9 +95,9 @@ describe("estimate assistant", () => {
     expect(p.totalBefore).toBe(e.totalCents);
     expect(p.totalAfter).toBeGreaterThan(p.totalBefore);
     // the two windows are added (the untouched empty sheet position is not listed as removed)
-    expect(find(p, /^Окно 1 · Virtuve/, /^позиция$/)[0]).toMatchObject({ before: null });
-    expect(find(p, /^Окно 2 · Guļamistaba/, /^позиция$/)).toHaveLength(1);
-    expect(find(p, /^Окно 1/, /^Тюль · ткань$/)[0].after).toMatch(/^Yildiz 102 · /);
+    expect(find(p, /^Logs 1 · Virtuve/, /^позиция$/)[0]).toMatchObject({ before: null });
+    expect(find(p, /^Logs 2 · Guļamistaba/, /^позиция$/)).toHaveLength(1);
+    expect(find(p, /^Logs 1/, /^Tills · ткань$/)[0].after).toMatch(/^Yildiz 102 · /);
     expect(p.changes.some((c) => c.field === "позиция" && c.after === null)).toBe(false);
     // the description went through the same parser a typed description gets, the model saw the current (empty) estimate
     expect(ai.calls.map((c) => c.key)).toEqual(["estimate_assistant", "estimate_parser"]);
@@ -139,7 +139,7 @@ describe("estimate assistant", () => {
   });
 
   let twoId = "";
-  it("«высота первого окна 2.79»: Окно 1 · высота 2,494 → 2,79, the fabric and the sums recomputed like «Подобрать строки»", async () => {
+  it("«высота первого окна 2.79»: Logs 1 · высота 2,494 → 2,79, the fabric and the sums recomputed like «Подобрать строки»", async () => {
     const e = await create(TWO);
     twoId = e.id;
     expect(e.doc.positions[0].height).toBe(2.494);
@@ -147,14 +147,14 @@ describe("estimate assistant", () => {
     const r = await ask(e.id, "высота первого окна 2.79", e.rev);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const p = r.proposal;
-    expect(find(p, /^Окно 1 · Virtuve$/, /^высота$/)).toEqual([{ where: "Окно 1 · Virtuve", field: "высота", before: "2,494", after: "2,79" }]);
+    expect(find(p, /^Logs 1 · Virtuve$/, /^высота$/)).toEqual([{ where: "Logs 1 · Virtuve", field: "высота", before: "2,494", after: "2,79" }]);
     // MV is cut in drops by height: its fabric grows; the work too; the window's sum and the total follow
-    const mv = find(p, /^Окно 1/, /^Штора · ткань$/)[0];
+    const mv = find(p, /^Logs 1/, /^Aizkari · ткань$/)[0];
     expect(mv.before).toMatch(/^MV 12 · 10,776 × /);
     expect(mv.after).toMatch(/^MV 12 · 11,96 × /);
-    expect(find(p, /^Окно 1/, /^Штора · пошив$/)).toHaveLength(1);
-    expect(find(p, /^Окно 1/, /^сумма$/)).toHaveLength(1);
-    expect(find(p, /^Окно 2/, /./)).toEqual([]);
+    expect(find(p, /^Logs 1/, /^Aizkari · пошив$/)).toHaveLength(1);
+    expect(find(p, /^Logs 1/, /^сумма$/)).toHaveLength(1);
+    expect(find(p, /^Logs 2/, /./)).toEqual([]);
     expect(p.totalAfter).toBeGreaterThan(p.totalBefore);
     expect(p.totalBefore).toBe(e.totalCents);
     // the model saw the estimate: positions with items and lines (formula, coefficients), never purchase prices
@@ -186,7 +186,7 @@ describe("estimate assistant", () => {
     const r = await ask(e.id, "убери монтаж", e.rev);
     const p = r.proposal;
     expect(find(p, /^Смета$/, /^монтаж$/)).toEqual([{ where: "Смета", field: "монтаж", before: "с монтажом", after: "без монтажа" }]);
-    expect(find(p, /^Окно 1/, /^монтаж$/)[0].after).toBe("0,00 €");
+    expect(find(p, /^Logs 1/, /^монтаж$/)[0].after).toBe("0,00 €");
     expect(p.totalAfter).toBeLessThan(p.totalBefore);
     // dismissed: stays in the history, cannot be applied
     const d = await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "assistant_dismiss", proposalId: p.id }), ctx(e.id));
@@ -202,12 +202,12 @@ describe("estimate assistant", () => {
     const r = await ask(e.id, "добавь тюль Serim 28 во второе окно", e.rev);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const p = r.proposal;
-    const fab = find(p, /^Окно 2 · Guļamistaba$/, /^Тюль · ткань$/);
+    const fab = find(p, /^Logs 2 · Guļamistaba$/, /^Tills · ткань$/);
     expect(fab).toHaveLength(1);
     expect(fab[0]).toMatchObject({ before: null });
     expect(fab[0].after).toMatch(/^Serim 28 · /);
-    expect(find(p, /^Окно 2/, /^Тюль · пошив$/)[0].before).toBeNull();
-    expect(find(p, /^Окно 1/, /./)).toEqual([]);
+    expect(find(p, /^Logs 2/, /^Tills · пошив$/)[0].before).toBeNull();
+    expect(find(p, /^Logs 1/, /./)).toEqual([]);
     const a = await apply(e.id, p.id, e.rev);
     const pos2 = a.body.estimate.doc.positions[1];
     expect(pos2.blocks.map((b: { kind: string }) => b.kind)).toEqual(["blackout", "tulle"]);
@@ -222,7 +222,7 @@ describe("estimate assistant", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const p = r.proposal;
     expect(p.rule).toEqual({ text: "Бархат MV считать без запаса на низ и верх (только высота × полотна)" });
-    const mv = find(p, /^Окно 1/, /^Штора · ткань$/)[0];
+    const mv = find(p, /^Logs 1/, /^Aizkari · ткань$/)[0];
     expect(mv.after).toMatch(/^MV 12 · 11,16 × /);
     const a = await apply(e.id, p.id, e.rev, true);
     expect(a.status).toBe(200);
@@ -267,7 +267,7 @@ describe("estimate assistant", () => {
     e = await get(twoId);
     ai.by.estimate_assistant = answer({ summary: "Ширина окна 2 → 1.6", ops: [{ op: "setPosition", pos: 2, width: 1.6 }] });
     const r2 = await ask(e.id, "ширина второго окна 1.6", e.rev);
-    expect(find(r2.proposal, /^Окно 2/, /^ширина$/)[0]).toMatchObject({ before: "1,5", after: "1,6" });
+    expect(find(r2.proposal, /^Logs 2/, /^ширина$/)[0]).toMatchObject({ before: "1,5", after: "1,6" });
     const doc2 = structuredClone(e.doc);
     doc2.positions.splice(1, 1);
     const s2 = await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: doc2, rev: e.rev }), ctx(e.id));
@@ -316,7 +316,7 @@ describe("estimate assistant", () => {
     ai.by.estimate_parser = () => ({ mode: "ai", runId: "rp2", output: { clientName: "", clientPhone: "", clientAddress: "", place: "", delivery: null, montage: null, discountPercent: null, notes: "", positions: [{ room: "Bērnu istaba", productType: "curtains", windows: 1, widthM: 1.2, heightM: 1.4, corniceM: null, cornice: false, note: "", toCheck: [], extras: [], blocks: [{ kind: "tulle", fabric: "Yildiz 102", fold: null }] }] } });
     const r = await ask(e.id, "добавь окно с эскиза", e.rev, [img.id]);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(find(r.proposal, /^Окно \d · Bērnu istaba$/, /^позиция$/)).toHaveLength(1);
+    expect(find(r.proposal, /^Logs \d · Bērnu istaba$/, /^позиция$/)).toHaveLength(1);
     const inp = assistantInputs().at(-1)!;
     expect(inp.images).toEqual([img.id]);
     // the agent's context: the photo goes inline (JPEG), HomeStory only
@@ -360,7 +360,7 @@ describe("estimate assistant", () => {
     };
     const r = await ask(e.id, "сделай как в прошлой смете Ramona спальню", e.rev);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(find(r.proposal, /^Окно 1 · Guļamistaba$/, /^позиция$/)).toHaveLength(1);
+    expect(find(r.proposal, /^Logs 1 · Guļamistaba$/, /^позиция$/)).toHaveLength(1);
     const a = await apply(e.id, r.proposal.id, e.rev);
     expect(a.body.estimate.doc.positions).toHaveLength(1);
     expect(a.body.estimate.doc.positions[0].room).toBe("Guļamistaba");

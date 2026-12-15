@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 
-type Place = { left: number; top: number; above: boolean };
+type Place = { left: number; top: number; above: boolean; maxH: number };
 /** Open layers, newest last: Escape closes only the top one (a formula card inside the delivery card closes first). */
 const stack: object[] = [];
 
@@ -28,7 +28,8 @@ export function Floating({ anchor, open, onClose, children, width = 320, classNa
     const left = Math.max(8, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - 8));
     const roomBelow = window.innerHeight - a.bottom, roomAbove = a.top;
     const above = prefer === "above" ? roomAbove > h + 12 || roomAbove > roomBelow : !(roomBelow > h + 12) && roomAbove > roomBelow;
-    setPos({ left, top: above ? a.top - 6 : a.bottom + 6, above });
+    // never clipped: the box scrolls inside the room it has (a card above the bottom bar, a long zone list)
+    setPos({ left, top: above ? a.top - 6 : a.bottom + 6, above, maxH: Math.max(120, (above ? a.top : window.innerHeight - a.bottom) - 14) });
   }, [anchor, width, prefer]);
   useLayoutEffect(() => { if (open) place(); }, [open, place, children]);
   const closeRef = useRef(onClose);
@@ -54,7 +55,7 @@ export function Floating({ anchor, open, onClose, children, width = 320, classNa
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div ref={box} role={role} aria-label={label} data-floating=""
-      style={{ position: "fixed", left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: `min(${width}px, calc(100vw - 16px))`, transform: pos?.above ? "translateY(-100%)" : undefined }}
+      style={{ position: "fixed", left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: `min(${width}px, calc(100vw - 16px))`, transform: pos?.above ? "translateY(-100%)" : undefined, maxHeight: pos?.maxH, overflowY: "auto" }}
       className={clsx("z-menu rounded-xl p-3 text-left text-small leading-snug shadow-pop", dark ? "bg-ink text-white" : "border border-line bg-white text-ink", className)}>
       {children}
     </div>,

@@ -3,15 +3,16 @@
  * The right edge of the estimate: a fixed column of round buttons (always on screen, 52 px, a small label under each) —
  * «Помощник», «Вопросы» (with the number of open questions), «Жалюзи» (supplier price for the active window), «Маржа» (owner
  * only) — and the floating panel each opens (~400 px, stays in view while the estimate scrolls, × or Esc closes it).
- * Also the two simple panels: «Вопросы» (every «взято по умолчанию — проверьте» of every window, answered with one tap) and
- * «Маржа» (the internal cost section «Pašizmaksas aprēķins»).
+ * Also the two simple panels: «Вопросы» (every default the fill took, asked as a question: option chips, or «Верно» / «Изменить…»
+ * which points at the row; «Подтвердить все»; «Всё проверено ✓» when none) and «Маржа» (the internal cost section «Pašizmaksas
+ * aprēķins»: the owner and the estimators, never the client's PDF).
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import clsx from "clsx";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateResult, Warning } from "@/lib/estimates/calc";
 import type { EstimateDoc } from "@/lib/estimates/types";
-import { questionsOf, windowTitle, type Question } from "@/lib/estimates/ui";
+import { questionRow, questionsOf, questionText, windowTitle, type Question } from "@/lib/estimates/ui";
 import { NumCell } from "./fields";
 import { t } from "@/i18n";
 
@@ -36,7 +37,7 @@ export function Rail({ panel, onPanel, onBlinds, questions, canCost, canWrite }:
           className={clsx("relative flex h-[52px] w-[52px] items-center justify-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
             id === "assistant" || on ? "border-ink bg-ink text-white hover:bg-ink-2" : "border-line bg-white text-ink hover:border-ink")}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICON[id]}</svg>
-          {!!badge && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-bad px-1 text-micro font-semibold text-white tabular-nums">{badge}</span>}
+          {!!badge && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-warn px-1 text-micro font-semibold text-ink tabular-nums" data-badge="">{badge}</span>}
         </button>
         <span className="text-micro text-ink-2">{label}</span>
       </div>
@@ -54,7 +55,7 @@ export function Rail({ panel, onPanel, onBlinds, questions, canCost, canWrite }:
 }
 
 /** The floating panel next to the rail: header with ×, scrolling body, optional footer; Esc closes; focus goes in and back. */
-export function Panel({ id, title, onClose, children, footer }: { id: PanelId; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Panel({ id, title, onClose, children, footer, tall }: { id: PanelId; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; /** From under the header down to the bar (the assistant). */ tall?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const opener = document.querySelector<HTMLElement>(`[data-rail="${id}"]`);
@@ -64,7 +65,9 @@ export function Panel({ id, title, onClose, children, footer }: { id: PanelId; t
   return (
     <div ref={box} role="dialog" aria-modal="false" aria-label={typeof title === "string" ? title : undefined} data-panel={id}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}
-      className="fixed right-[84px] top-24 z-sheet flex max-h-[calc(100vh-200px)] w-[min(400px,calc(100vw-108px))] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop print:hidden">
+      className={clsx("fixed right-[84px] top-20 z-sheet flex w-[min(420px,calc(100vw-108px))] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop print:hidden",
+        // never over the bottom bar (its totals and «Скачать PDF» stay visible)
+        tall ? "bottom-[104px]" : "max-h-[calc(100vh-200px)]")}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1 text-body font-semibold">{title}</div>
         <button type="button" aria-label={t("estimates.rail.close")} title={t("estimates.rail.close")} onClick={onClose}
@@ -78,31 +81,24 @@ export function Panel({ id, title, onClose, children, footer }: { id: PanelId; t
 
 // ------------------------------------------------------------------ «Вопросы»
 
-const TOPIC: Record<string, string> = {
-  ratio: "fabric", panels: "fabric", cut: "fabric", fabric_name: "fabric", tape_add: "tape", tape_place: "tape", tape_price: "tape", tape_work: "tape",
-  brackets: "rail", rail_colour: "rail", montage_curtains: "montage", montage_min: "montage", delivery: "delivery", delivery_zone: "delivery",
-  no_size: "size", roman_rate: "roman", unread: "unread",
-};
-const topicOf = (key: string) => {
-  const k = TOPIC[key] ?? "other";
-  return ({ fabric: t("estimates.q.tFabric"), tape: t("estimates.q.tTape"), rail: t("estimates.q.tRail"), montage: t("estimates.q.tMontage"), delivery: t("estimates.q.tDelivery"),
-    size: t("estimates.q.tSize"), roman: t("estimates.q.tRoman"), unread: t("estimates.q.tUnread") } as Record<string, string>)[k] ?? t("estimates.q.tOther");
-};
-
 /** Count shown on the rail: the open questions and the warnings of the calculation. */
 export const openCount = (doc: EstimateDoc, r: EstimateResult) => questionsOf(doc).length + r.warnings.length;
 
-export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, onShow, warnText }: {
+export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, onKeepAll, onShow, onEdit, warnText, focus }: {
   doc: EstimateDoc; r: EstimateResult; ro: boolean; busy: string | null; onClose: () => void;
-  onAnswer: (q: Question, value: string) => void; onKeep: (q: Question) => void; onShow: (positionId: string | undefined) => void; warnText: (w: Warning) => string;
+  onAnswer: (q: Question, value: string) => void; onKeep: (q: Question) => void; onKeepAll: () => void;
+  /** Scroll to the question's row and point at it; `onEdit` also puts the cursor into its cell. */
+  onShow: (q: Question) => void; onEdit: (q: Question) => void;
+  warnText: (w: Warning) => string;
+  /** The row whose questions are asked about (from its amber dot): those first. */ focus?: string | null;
 }) {
-  const qs = questionsOf(doc);
-  const n = qs.length + r.warnings.length;
-  const groups = doc.positions.map((p, pi) => ({ p, pi, qs: qs.filter((q) => q.pi === pi) })).filter((g) => g.qs.length);
+  const all = questionsOf(doc);
+  const qs = focus ? [...all.filter((q) => questionRow(doc, q) === focus), ...all.filter((q) => questionRow(doc, q) !== focus)] : all;
+  const n = all.length + r.warnings.length;
   return (
-    <Panel id="questions" title={n ? t("estimates.q.title", { n }) : t("estimates.q.titleNone")} onClose={onClose}>
-      {n === 0 && <p className="px-4 py-8 text-center text-small text-muted">{t("estimates.q.none")}</p>}
-      {qs.length > 0 && <p className="px-4 pt-3 text-micro text-muted">{t("estimates.ui.assumptions")}</p>}
+    <Panel id="questions" title={n ? t("estimates.q.title", { n }) : t("estimates.q.titleNone")} onClose={onClose}
+      footer={all.length > 1 && !ro ? <div className="flex justify-end px-3 py-2"><button type="button" className="btn-ghost min-h-10" onClick={onKeepAll}>{t("estimates.q.keepAll", { n: all.length })}</button></div> : undefined}>
+      {n === 0 && <p className="px-4 py-10 text-center text-body text-ok-text" data-q-empty="">{t("estimates.q.none")}</p>}
       {r.warnings.length > 0 && (
         <div className="border-b border-line px-4 py-3">
           <div className="text-micro text-muted">{t("estimates.q.warnings")}</div>
@@ -110,28 +106,39 @@ export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, on
             {r.warnings.map((w, i) => (
               <li key={i} className="flex items-start gap-2 text-small">
                 <span className="flex-1 text-warn-text">⚠ {warnText(w)}</span>
-                {w.positionId && <button type="button" className="shrink-0 rounded-md px-1.5 text-micro text-ink-2 underline underline-offset-2 hover:text-ink" onClick={() => onShow(w.positionId)}>{t("estimates.q.show")}</button>}
               </li>
             ))}
           </ul>
         </div>
       )}
-      {groups.map((g) => g.qs.map((q) => (
-        <div key={`${q.positionId}:${q.index}`} className="border-b border-line px-4 py-3 text-small leading-snug">
-          <button type="button" className="text-micro text-muted hover:text-ink hover:underline" onClick={() => onShow(q.positionId)}>{windowTitle(g.pi)}{g.p.room ? ` · ${g.p.room}` : ""} · {topicOf(q.key)}</button>
-          <div className="mb-2 mt-0.5">{q.text}</div>
-          {!ro && (
-            <div className="flex flex-wrap gap-1.5">
-              {q.options.map((o) => (
-                <button key={o.value} type="button" disabled={busy === q.positionId} onClick={() => onAnswer(q, o.value)}
-                  className="min-h-9 rounded-full border border-line bg-white px-3 text-small hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-50">{o.label}</button>
-              ))}
-              <button type="button" disabled={busy === q.positionId} onClick={() => onKeep(q)}
-                className="min-h-9 rounded-full px-3 text-small text-muted hover:bg-stone hover:text-ink disabled:opacity-50">{q.options.length ? t("estimates.q.keep") : t("estimates.q.ok")}</button>
-            </div>
-          )}
-        </div>
-      )))}
+      {qs.map((q) => {
+        const p = doc.positions[q.pi];
+        const row = questionRow(doc, q);
+        const text = questionText(q.text);
+        return (
+          <div key={`${q.positionId}:${q.index}`} className="border-b border-line px-4 py-3 text-small leading-snug" data-question={q.key}>
+            <button type="button" className="block w-full text-left hover:underline" onClick={() => onShow(q)} title={t("estimates.q.showHint")}>
+              <span className="block text-micro text-muted">{windowTitle(q.pi)}{p?.room ? ` · ${p.room}` : ""}</span>
+              <span className="mt-0.5 block text-body text-ink">{text}</span>
+            </button>
+            {!ro && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {q.options.map((o) => (
+                  <button key={o.value} type="button" disabled={busy === q.positionId} onClick={() => onAnswer(q, o.value)}
+                    className="min-h-9 rounded-full border border-line bg-white px-3 text-small hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-50">{o.label}</button>
+                ))}
+                {!q.options.length && (
+                  <button type="button" disabled={busy === q.positionId} onClick={() => onKeep(q)}
+                    className="min-h-9 rounded-full border border-ink bg-ink px-3 text-small text-white hover:bg-ink-2 disabled:opacity-50">{t("estimates.q.yes")}</button>
+                )}
+                {!q.options.length && row && (
+                  <button type="button" onClick={() => onEdit(q)} className="min-h-9 rounded-full border border-line px-3 text-small hover:border-ink">{t("estimates.q.edit")}</button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </Panel>
   );
 }

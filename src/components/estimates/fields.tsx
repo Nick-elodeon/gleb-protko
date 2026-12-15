@@ -1,7 +1,7 @@
 "use client";
 /**
- * Cells of the estimate editor. A number / money cell shows the automatic value greyed as a placeholder, takes a hand override and
- * returns to «auto» with one click (↺). Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»): the
+ * Cells of the estimate editor. A number / money cell shows the automatic value greyed as a placeholder, takes a hand override (then
+ * «изменено · вернуть расчёт» under it returns to «auto» with one click); a computed number has a dotted underline. Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»): the
  * value is recalculated and the formula kept until a plain number is typed. The cell shows only the number; pointing at it or
  * moving to it opens the dark card with the formula and why (fx.tsx). `grid` puts the cell into the keyboard grid of the editor
  * (Tab / Enter / arrows, editor.tsx); `look="sheet"` is the borderless table cell, «box» the bordered field.
@@ -12,10 +12,13 @@ import { parseMoney } from "@/lib/money";
 import { t } from "@/i18n";
 import { evalFormula, FormulaError, isFormula, prettyFormula, type Fx } from "@/lib/estimates/formula";
 import type { CellFormula } from "@/lib/estimates/calc";
+import { qtyText } from "@/lib/estimates/ui";
 import { FxCard, formulaText } from "./fx";
 import { Floating } from "./popover";
 
 const numText = (n: number | null | undefined, digits = 3) => (n === null || n === undefined ? "" : String(Math.round(n * 10 ** digits) / 10 ** digits).replace(".", ","));
+/** «20,79» for metres, «56,7» / «8» for pieces (the document keeps the exact number; the card shows it). */
+const shownText = (n: number | null | undefined, show: "m" | "pcs" | undefined) => (show ? qtyText(n, show === "m") : numText(n));
 const moneyText = (c: number | null | undefined) => (c === null || c === undefined ? "" : (c / 100).toFixed(2).replace(".", ","));
 const parseNum = (s: string): number | null => {
   const v = s.replace(/[\s  ]/g, "").replace(",", ".");
@@ -67,10 +70,20 @@ type CellProps = {
   look?: keyof typeof LOOK;
   /** Bigger, bold text (window sizes). */
   strong?: boolean;
+  /** How a quantity is shown: «m» — 2 decimals (20,79), «pcs» — up to 2 (56,7). Default — up to 3 (window sizes 2,494). */
+  show?: "m" | "pcs";
+  /** The unit after the number, in the cell (м, м строчки, шт., gab.). */
+  unit?: React.ReactNode;
+  /** Words of the plain formula line (fabric / work / tape / hooks / rail / montage). */
+  line?: string;
+  /** No «изменено · вернуть расчёт» (a discount: typing it is the point). */
+  plain?: boolean;
+  /** Just recalculated: highlighted for a moment. */
+  flash?: boolean;
 };
 
-export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong }: CellProps) {
-  const fmt = (v: number | null | undefined) => (money ? moneyText(v) : numText(v));
+export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong, show, unit, line, plain, flash }: CellProps) {
+  const fmt = (v: number | null | undefined) => (money ? moneyText(v) : shownText(v, show));
   const [text, setText] = useState(fmt(value));
   const [bad, setBad] = useState<string | false>(false);
   const focused = useRef(false);
@@ -103,7 +116,9 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
   };
   const cur = shown ?? value ?? auto ?? 0;
   // «вручную» only when the typed value really differs from the automatic / suggested one
-  const manual = value !== null && auto !== undefined && auto !== null && Math.abs(value - auto) > 1e-9;
+  const manual = !plain && value !== null && auto !== undefined && auto !== null && Math.abs(value - auto) > 1e-9;
+  // a computed number (it has a formula or an explanation): dotted underline, the card tells how
+  const computed = !manual && !!(f || why);
 
   // ---- the dark card: on pointing (after a short pause), on keyboard focus; stays while its coefficients are edited
   const hasCard = !!(f || why || note || bad);
@@ -115,17 +130,18 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
   const hide = () => { if (!pinned && !focused.current) later(() => setCard(false), 160); };
 
   return (
-    <span ref={wrap} className={clsx("relative inline-flex w-full items-center", className)} data-fx={f ? (f.hand ? "hand" : "auto") : undefined}
+    <span className={clsx("relative flex w-full flex-col items-stretch", className)}>
+    <span ref={wrap} className="relative inline-flex w-full items-center gap-1" data-fx={f ? (f.hand ? "hand" : "auto") : undefined} data-flash={flash ? "" : undefined}
       onPointerEnter={(e) => { if (e.pointerType === "mouse" && hasCard) later(() => setCard(true), 350); }}
       onPointerLeave={(e) => { if (e.pointerType === "mouse") { if (timer.current) clearTimeout(timer.current); hide(); } }}>
-      {f && <span aria-hidden className={clsx("pointer-events-none absolute left-1 top-0.5 text-micro italic leading-none", f.hand ? "font-semibold text-ink" : "text-muted/70")}>ƒ</span>}
       <input
         {...gridAttrs(grid)}
         aria-label={label} aria-invalid={bad ? true : undefined} aria-describedby={hasCard ? descId : undefined} disabled={disabled} inputMode={onFormula ? "text" : "decimal"} autoComplete="off"
         data-formula={f ? formulaText(f, cur, money) : undefined} data-hand-formula={f?.hand ? "" : undefined}
         className={clsx("w-full scroll-mb-28 scroll-mt-24 rounded-md border px-2 py-1 text-right tabular-nums outline-none transition-colors focus:ring-2 focus:ring-ink/15 disabled:text-muted",
           strong ? "text-body font-semibold" : "text-small", LOOK[look],
-          bad ? "!border-bad" : manual && "!bg-warn/5 ring-1 ring-inset ring-warn/40", note && !bad && "!bg-warn/10", suffix && "pr-7", f?.hand && "font-medium")}
+          computed && "underline decoration-muted decoration-dotted decoration-1 underline-offset-4", hasCard && "cursor-help focus:cursor-text",
+          bad ? "!border-bad" : manual && "!bg-warn/5", note && !bad && "!bg-warn/10", flash && "!bg-warn/20", suffix && "pr-7", f?.hand && "font-medium")}
         value={text} placeholder={auto === undefined || auto === null ? "" : fmt(auto)}
         onFocus={(e) => { focused.current = true; edited.current = false; e.currentTarget.select(); if (hasCard) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
         onChange={(e) => { edited.current = true; e.currentTarget.dataset.dirty = "1"; setText(e.target.value); }}
@@ -142,10 +158,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
         }}
       />
       {suffix && <span className="pointer-events-none absolute right-2 text-micro text-muted">{suffix}</span>}
-      {manual && !disabled && (
-        <button type="button" tabIndex={-1} title={t("estimates.ui.backToAuto")} aria-label={t("estimates.ui.backToAuto")}
-          className="absolute -right-1 -top-2 rounded-full bg-white px-1 text-micro leading-none text-warn-text shadow-sm hover:text-ink" onClick={() => (onReset ? onReset() : set(null, null))}>↺</button>
-      )}
+      {unit && <span className="shrink-0 whitespace-nowrap text-micro text-muted">{unit}</span>}
       {hasCard && (
         <span id={descId} hidden>
           {f && <span data-fx-text="">{formulaText(f, cur, money)}</span>}
@@ -155,10 +168,18 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
       )}
       <Floating anchor={wrap} open={card && hasCard} onClose={() => { setCard(false); setPinned(false); }} dark prefer="above" width={320} label={title ?? label}>
         <div data-fx-card="" onPointerEnter={() => { if (timer.current) clearTimeout(timer.current); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") hide(); }}>
-          <FxCard title={title} f={f} value={cur} eur={money} why={why} note={bad || note} disabled={disabled} editing={focused.current}
+          <FxCard title={title} line={line} f={f} value={cur} eur={money} why={why} note={bad || note} disabled={disabled} editing={focused.current}
             onApply={onFx ? (fx, v) => { onFx(fx, v); setCard(false); setPinned(false); } : undefined} onPin={setPinned} />
         </div>
       </Floating>
+    </span>
+      {/* a hand-typed number says so, with the way back (one pattern for every cell) */}
+      {manual && !disabled && (
+        <button type="button" tabIndex={-1} title={t("estimates.ui.backToAuto")} data-reset=""
+          className="mt-0.5 self-end whitespace-nowrap rounded px-1 text-micro leading-tight text-warn-text hover:bg-stone hover:text-ink" onClick={() => (onReset ? onReset() : set(null, null))}>
+          {t("estimates.ui.changed")} · <span className="underline underline-offset-2">{t("estimates.ui.backToCalc")}</span>
+        </button>
+      )}
     </span>
   );
 }

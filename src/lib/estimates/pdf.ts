@@ -31,7 +31,7 @@ const L = {
     noMontage: "Bez montāžas", withMontage: "Ar montāžu", agree: "Pasūtījums sastādīts pareizi, izmēriem un veidam piekrītu", master: "Uzvārds, meistara paraksts",
     customer: "Uzvārds, pasūtītāja paraksts",
     page: "Lapa", m: "m", floors: "Stāvu skaits",
-    lines: { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra" },
+    lines: { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra" }, hooksKind: "āķi",
   },
   ru: {
     appendix: "Ценовое приложение", spec: "Спецификация заказа №", of: "от", reg: "Регистрационный номер", vat: "Номер плательщика НДС",
@@ -44,7 +44,7 @@ const L = {
     noMontage: "Без монтажа", withMontage: "С монтажом", agree: "Заказ составлен верно, с размерами и видом согласен(-на)", master: "Фамилия, подпись мастера",
     customer: "Фамилия, подпись заказчика",
     page: "Стр.", m: "м", floors: "Количество этажей",
-    lines: { fabric: "Ткань", work: "Работа", tape: "Лента", hooks: "Фурнитура" },
+    lines: { fabric: "Ткань", work: "Работа", tape: "Лента", hooks: "Фурнитура" }, hooksKind: "крючки",
   },
   en: {
     appendix: "Price appendix", spec: "Order specification No.", of: "of", reg: "Registration No.", vat: "VAT No.",
@@ -57,7 +57,7 @@ const L = {
     noMontage: "Without installation", withMontage: "With installation", agree: "The order is drawn up correctly; I agree with the sizes and type", master: "Surname, master's signature",
     customer: "Surname, customer's signature",
     page: "Page", m: "m", floors: "Floors",
-    lines: { fabric: "Fabric", work: "Work", tape: "Tape", hooks: "Hardware" },
+    lines: { fabric: "Fabric", work: "Work", tape: "Tape", hooks: "Hardware" }, hooksKind: "hooks",
   },
 } as const;
 export const PDF_LANGS = Object.keys(L) as EstimateLang[];
@@ -237,7 +237,8 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
       const ls = b.lines.filter((l) => l.qty > 0 || l.total > 0);
       if (!ls.length) return;
       head();
-      for (const l of ls) line(t.lines[l.key], l.name, l.qty, l.price, l.discount, l.total);
+      // «Furnitūra» without a «Veids» says what it is (review 16.12: āķi / крючки / hooks)
+      for (const l of ls) line(t.lines[l.key], l.name || (l.key === "hooks" ? t.hooksKind : ""), l.qty, l.price, l.discount, l.total);
       total(t.kopa, b.total, b.vat);
     });
     const ex = p.extras.map((e, j) => ({ e, x: pr.extras[j] })).filter(({ x }) => x.qty > 0 || x.total > 0);

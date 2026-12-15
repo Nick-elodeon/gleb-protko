@@ -33,7 +33,7 @@ import { clonePosition } from "./blank";
 import { parseToDoc, reasonText, textNumbers } from "./parse";
 import { contextFor, getEstimate, saveEstimate, StaleEstimate } from "./service";
 import { applyOps, compactDoc, diffDocs, itemsOf, ModelOp, OpError, opNumbers, pinOps, usedPosition, type AddPositionsOp, type ApplyEnv, type StoredOp } from "./assistant-ops";
-import { ASSISTANT_HISTORY, ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantHistoryItem, type AssistantImage, type AssistantProposal } from "./assistant-types";
+import { ASSISTANT_HISTORY, ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantChange, type AssistantHistoryItem, type AssistantImage, type AssistantProposal } from "./assistant-types";
 import type { CatalogItem, EstimateDoc, EstimateRules } from "./types";
 import type { Estimate, EstimateAssistantRow } from "../db/schema";
 
@@ -61,7 +61,7 @@ export const AssistantOutput = z.object({
   clientPhone: z.string().max(60).default("").meta({ title: "Телефон клиента", description: "Только если сказано" }),
   clientAddress: z.string().max(240).default("").meta({ title: "Адрес клиента", description: "Только если сказано" }),
   rule: z.string().max(300).nullable().default(null).meta({ title: "Общее правило", description: "Только если просьба — общее правило для всех смет («MV всегда считай без запаса»), а не разовая правка этой сметы: короткое правило по-русски, до 200 знаков, без имён, адресов, телефонов. Иначе null" }),
-  questions: z.array(z.string().max(240)).max(4).default([]).meta({ title: "Вопросы", description: "Что нужно уточнить, если просьбу нельзя выполнить однозначно (тогда правок может не быть)" }),
+  questions: z.array(z.string().max(240)).max(4).default([]).meta({ title: "Вопросы", description: "Только если разумного варианта нет совсем; неоднозначное делай самым вероятным способом с check у правки" }),
 });
 export type AssistantOutput = z.infer<typeof AssistantOutput>;
 
@@ -79,7 +79,8 @@ export const ASSISTANT_RULES = [
   "• «как в прошлой смете …» — facts.other_estimates: скопируй окно copyPosition (estimate — номер сметы, pos — номер окна там; replace — какое окно текущей сметы заменить) или перенеси нужные параметры через setItem / setPosition.",
   "Числа бери только из просьбы, с фото или из facts (не придумывай размеры и цены). Номера pos / item / line — только существующие в facts.estimate.",
   "rule — только если просьба сформулирована как общее правило на будущее (всегда / во всех сметах / «X считай так») — короткое правило по-русски; разовая правка этой сметы (другой размер, клиент передумал, другая ткань) — rule null. Общее правило всё равно примени к текущей смете правками.",
-  "Если просьбу нельзя выполнить однозначно (какое окно? какая ткань?) — задай вопрос в questions и не гадай; то, что понятно, сделай. summary — одна строка: что будет сделано.",
+  "Если просьба неоднозначна (какое окно? какая ткань? куда добавить?) — не останавливайся с вопросом: сделай самый вероятный вариант и у этой правки заполни check — одной фразой, что проверить («взял окно 1 — гостиная, там тюль»). questions — только если разумного варианта нет совсем (тогда правок может не быть). summary — одна строка: что будет сделано.",
+  "Правку, о которой в просьбе не просили (делаешь заодно, потому что иначе смета будет неверной), помечай extra: true — человек увидит её отдельно под «Заодно». Лишнего не делай.",
   "facts.learned_rules — правила владельца из прошлых правок, соблюдай их. facts.examples — прошлые описания и как владелец оформил смету. facts.history — предыдущие сообщения этого чата (контекст: «нет, во второе окно» относится к прошлой просьбе). Если в facts есть repair — исправь именно это.",
 ].join("\n");
 
@@ -341,16 +342,32 @@ export async function proposeAssistant(id: string, req: { text: string; images: 
   }
   const { ops, after } = done;
   const ra = calcEstimate(e.doc, rules, catalog), rb = calcEstimate(after, rules, catalog);
-  const changes = diffDocs(e.doc, after, ra, rb);
+  const changes = await markExtras(e.doc, ops, env, diffDocs(e.doc, after, ra, rb), (d) => calcEstimate(d, rules, catalog), ra);
+  const checks = [...new Set(ops.map((o) => ("check" in o && typeof o.check === "string" ? o.check.replace(/\s+/g, " ").trim() : "")).filter(Boolean))].slice(0, 4);
   const fill = ops.find((o): o is AddPositionsOp => o.op === "addPositions" && !!o.source);
   const summary = (out?.summary.trim() || (fill ? t("estimates.assistant.filled", { n: fill.positions.length }) : changes.length ? t("estimates.assistant.changed", { n: changes.length }) : t("estimates.assistant.nothing"))).replace(/\s+/g, " ").slice(0, 300);
   const rule = out?.rule?.replace(/\s+/g, " ").trim() || null;
   const proposal: Omit<AssistantProposal, "id"> = {
     summary, changes, totalBefore: ra.totalWithDiscount, totalAfter: rb.totalWithDiscount, rule: rule && rule.length >= 4 ? { text: rule.slice(0, 300) } : null,
-    questions: (out?.questions ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 4), rev: e.rev, status: "proposed", at: new Date().toISOString(), note: fill?.note ?? null,
+    questions: (out?.questions ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 4), ...(checks.length ? { checks } : {}), rev: e.rev, status: "proposed", at: new Date().toISOString(), note: fill?.note ?? null,
   };
   const [row] = await db().insert(A()).values({ estimateId: id, createdBy: userId, text: req.text, images: req.images, ops: ops as unknown[], proposal: proposal as unknown as Record<string, unknown>, rev: e.rev }).returning();
   return { proposal: { ...proposal, id: row.id }, history: await assistantHistory(id) };
+}
+
+/**
+ * «Заодно»: the changes only the ops marked `extra` make (the request did not ask for them). The asked ops alone run on another copy; a
+ * change of a window / field they do not touch is an extra one. Without marked ops — nothing is extra.
+ */
+export async function markExtras(doc: EstimateDoc, ops: StoredOp[], env: ApplyEnv, changes: AssistantChange[], calc: (d: EstimateDoc) => ReturnType<typeof calcEstimate>, ra: ReturnType<typeof calcEstimate>): Promise<AssistantChange[]> {
+  const isExtra = (o: StoredOp) => "extra" in o && o.extra === true;
+  if (!ops.some(isExtra)) return changes;
+  let asked: Set<string>;
+  try {
+    const only = await applyOps(doc, ops.filter((o) => !isExtra(o)), env);
+    asked = new Set(diffDocs(doc, only, ra, calc(only), 400).map((c) => `${c.where}|${c.field}`));
+  } catch { return changes; }
+  return changes.map((c) => (asked.has(`${c.where}|${c.field}`) ? c : { ...c, extra: true }));
 }
 
 // ------------------------------------------------------------------ apply / dismiss

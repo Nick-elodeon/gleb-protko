@@ -116,8 +116,8 @@ describe("смета №433 on the database", () => {
     expect(j.estimate.doc.positions.map((p: Est["doc"]["positions"][number]) => p.extras.map((x) => [x.supplier?.product, x.price]))).toEqual([[["16-34-61-0", 9966]], [["16-34-61-0", 9966]]]);
   });
 
-  it("a role without the cost right never sees the purchase", async () => {
-    box.s = sess("manager");
+  it("a role without the cost right (a reader, not an estimator) never sees the purchase", async () => {
+    box.s = sess("viewer");
     const j = await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json();
     const x = j.estimate.doc.positions[0].extras[0];
     expect(x.price).toBe(14951);

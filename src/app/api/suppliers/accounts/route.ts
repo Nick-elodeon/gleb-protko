@@ -25,7 +25,6 @@ export const POST = route(async (req: Request) => {
   const b = await parseBody(req, Body);
   if (b.action === "save") {
     const s = await ownerStepUp(b.stepUpCode);
-    if (b.supplier === "zaluzi" && !(b.company ?? "").trim()) throw new HttpError(422, t("suppliers.err.company"));
     const view = await saveAccount(b.supplier, { company: b.company, login: b.login, password: b.password }, s.userId);
     if (!view.hasPassword) throw new HttpError(422, t("suppliers.err.password"));
     resetClients();

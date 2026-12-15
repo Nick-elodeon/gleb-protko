@@ -15,7 +15,7 @@ import { DexteraClient } from "./dextera";
 const A = () => schema.supplierAccounts;
 
 /** Fields the owner types per supplier (password is always the secret). */
-export const SUPPLIER_FIELDS: Record<SupplierId, readonly ("company" | "login")[]> = { zaluzi: ["company", "login"], dextera: ["login"] };
+export const SUPPLIER_FIELDS: Record<SupplierId, readonly ("company" | "login")[]> = { zaluzi: ["login"], dextera: ["login"] };
 export const SUPPLIER_NAMES: Record<SupplierId, string> = { zaluzi: "ZALUZI.LV", dextera: "Dextera" };
 
 export type AccountView = {
@@ -128,7 +128,10 @@ export async function checkLogin(s: SupplierId): Promise<AccountView> {
   } catch (e) { err = e; }
   if (err instanceof SupplierError && err.code === "off") return toView(s, await accountRow(s));
   if (err && !(err instanceof SupplierError && (err.code === "auth" || err.code === "session"))) {
-    await db().update(A()).set({ lastCheckAt: new Date(), lastError: "network" }).where(eq(A().supplier, s));
+    // keep the reason (owner only, no secrets: our own messages, HTTP status, the network error code) — «сайт не ответил» alone hides bugs
+    const e = err as { code?: string; message?: string; status?: number; cause?: { code?: string; message?: string } };
+    const why = [e instanceof SupplierError ? e.code : (e as Error)?.name, e.status ? `HTTP ${e.status}` : "", e.message ?? "", e.cause?.code ?? e.cause?.message ?? ""].filter(Boolean).join(" · ").slice(0, 280);
+    await db().update(A()).set({ lastCheckAt: new Date(), lastError: `network|${why}` }).where(eq(A().supplier, s));
   } else await markResult(s, err);
   return toView(s, await accountRow(s));
 }

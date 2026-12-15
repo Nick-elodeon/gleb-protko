@@ -170,7 +170,7 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, canCost, onAp
             </button>
           ))}
         </div>
-        {acc && acc.status !== "ok" && <p className="text-warn-text">{t("suppliers.dlg.connectHint")}</p>}
+        {acc && acc.status !== "ok" && <p className="text-warn-text">{t("suppliers.dlg.connectHint")} <a href="/settings/suppliers" className="font-semibold underline">{t("suppliers.dlg.connectLink")}</a></p>}
 
         {/* 2. product */}
         {!product ? (

@@ -82,7 +82,7 @@ describe("supplier logins", () => {
     const v = await connect();
     expect(v.status).toBe("ok");
     expect(v.hasPassword).toBe(true);
-    expect(v.fields).toEqual({ company: "HomeStory", login: "gleb" });
+    expect(v.fields).toEqual({ login: "gleb" });
     const [row] = await D().select().from(S().supplierAccounts).where(eq(S().supplierAccounts.supplier, "zaluzi"));
     expect(row.secretCipher).toBeTruthy();
     expect(row.secretCipher).not.toContain(PASSWORD);

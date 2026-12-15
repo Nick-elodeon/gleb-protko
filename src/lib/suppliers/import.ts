@@ -15,12 +15,12 @@ type Raw = Record<string, unknown>;
 const list = (x: unknown): Raw[] => (Array.isArray(x) ? x as Raw[] : x && typeof x === "object" ? Object.values(x as Raw).filter((v) => v && typeof v === "object") as Raw[] : []);
 
 function sections(json: Raw): { supplier: SupplierId; at: string; products: Raw[] }[] {
-  const at0 = String(json.at ?? json.takenAt ?? json.date ?? new Date().toISOString());
+  const at0 = String(json.at ?? json.takenAt ?? json.crawledAt ?? json.date ?? new Date().toISOString());
   const out: { supplier: SupplierId; at: string; products: Raw[] }[] = [];
   const take = (s: SupplierId, v: unknown) => {
     if (!v) return;
     const sec = (!Array.isArray(v) && typeof v === "object" && "products" in (v as Raw)) ? v as Raw : { products: v };
-    out.push({ supplier: s, at: String(sec.at ?? at0), products: list(sec.products) });
+    out.push({ supplier: s, at: String(sec.at ?? sec.crawledAt ?? at0), products: list(sec.products) });
   };
   if (json.supplier === "zaluzi" || json.supplier === "dborders") take("zaluzi", json);
   else if (json.supplier === "dextera") take("dextera", json);

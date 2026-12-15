@@ -15,7 +15,36 @@ const URL_API = "/api/suppliers/accounts";
 
 /** One card per supplier: status, the owner's fields (password write-only), «Сохранить и проверить» / «Проверить вход». */
 export function SuppliersPanel({ accounts }: { accounts: Account[] }) {
-  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}</div>;
+  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}<SnapshotCard /></div>;
+}
+
+/** «Запасные цены»: a price snapshot file (JSON) → fallback prices when the supplier does not answer. Live prices always win. */
+function SnapshotCard() {
+  const router = useRouter(); const toast = useToast(); const [pending, start] = useTransition();
+  const upload = (files: FileList | null) => {
+    if (!files?.length) return;
+    start(async () => {
+      let n = 0;
+      for (const f of Array.from(files)) {
+        const r = await fetch("/api/suppliers/snapshot", { method: "POST", headers: { "content-type": "application/json" }, body: await f.text() });
+        const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string; report?: { products: number }[] };
+        if (!r.ok || j.ok === false) { toast.show({ text: `${f.name}: ${j.error ?? j.message ?? t("suppliers.snap.fail")}`, tone: "bad" }); continue; }
+        n += (j.report ?? []).reduce((a, x) => a + x.products, 0);
+      }
+      if (n) toast.ok(t("suppliers.snap.done", { n }));
+      router.refresh();
+    });
+  };
+  return (
+    <section className="card space-y-2 p-4" aria-labelledby="sup-snap-h" data-testid="supplier-snapshot">
+      <h2 id="sup-snap-h" className="text-lg font-semibold">{t("suppliers.snap.title")}</h2>
+      <p className="text-sm text-muted">{t("suppliers.snap.lead")}</p>
+      <label className={`btn min-h-[44px] inline-flex cursor-pointer items-center ${pending ? "pointer-events-none opacity-60" : ""}`}>
+        {pending ? t("suppliers.snap.loading") : t("suppliers.snap.pick")}
+        <input type="file" accept="application/json,.json" multiple className="sr-only" disabled={pending} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+      </label>
+    </section>
+  );
 }
 
 function SupplierCard({ a }: { a: Account }) {
@@ -23,7 +52,8 @@ function SupplierCard({ a }: { a: Account }) {
   const [company, setCompany] = useState(a.fields.company ?? "");
   const [login, setLogin] = useState(a.fields.login ?? "");
   const [pass, setPass] = useState("");
-  const needsCompany = a.supplier === "zaluzi";
+  // owner 15.12: the ZALUZI.LV portal logs in with e-mail and password only — no company field
+  const needsCompany = false;
   async function post(body: object) {
     const r = await fetch(URL_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { ok: r.ok, status: r.status, j: (await r.json().catch(() => ({}))) as Json };
@@ -49,14 +79,10 @@ function SupplierCard({ a }: { a: Account }) {
         {a.lastCheckAt && <span className="text-xs text-muted">{t("suppliers.st.checked", { at: a.lastCheckAt })}</span>}
       </div>
       {a.status === "error" && <p role="status" className="text-sm text-bad-text">{t("suppliers.st.errorText")}</p>}
-      {a.status !== "error" && a.lastError === "network" && <p role="status" className="text-sm text-warn-text">{t("suppliers.st.network")}</p>}
+      {a.status !== "error" && a.lastError?.startsWith("network") && <p role="status" className="text-sm text-warn-text">{t("suppliers.st.network")}{a.lastError.includes("|") && <span className="block text-xs text-muted">{t("suppliers.st.why", { why: a.lastError.split("|").slice(1).join("|") })}</span>}</p>}
       <form className="space-y-2" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
-        {needsCompany && (<>
-          <label className="block text-xs text-muted" htmlFor={id("company")}>{t("suppliers.f.company")}</label>
-          <input id={id("company")} className="input w-full" autoComplete="off" value={company} onChange={(e) => setCompany(e.target.value)} required />
-        </>)}
-        <label className="block text-xs text-muted" htmlFor={id("login")}>{a.supplier === "dextera" ? t("suppliers.f.email") : t("suppliers.f.login")}</label>
-        <input id={id("login")} className="input w-full" autoComplete="off" inputMode={a.supplier === "dextera" ? "email" : undefined} value={login} onChange={(e) => setLogin(e.target.value)} required />
+        <label className="block text-xs text-muted" htmlFor={id("login")}>{t("suppliers.f.email")}</label>
+        <input id={id("login")} className="input w-full" autoComplete="off" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} required />
         <label className="block text-xs text-muted" htmlFor={id("pass")}>{t("suppliers.f.password")}</label>
         <input id={id("pass")} className="input w-full" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={a.hasPassword ? "••••••••" : ""} />
         {a.hasPassword && <p className="text-xs text-muted">{t("suppliers.f.passwordSaved")}</p>}

@@ -47,5 +47,6 @@ export async function politeFetch(s: SupplierId, url: string, init: RequestInit)
     if (attempt < LIMITS.retries) await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
   }
   if (last instanceof SupplierError) throw last;
-  throw new SupplierError("network", last instanceof Error ? last.message : "network");
+  const c = (last as { cause?: { code?: string; message?: string } } | null)?.cause;
+  throw new SupplierError("network", `${last instanceof Error ? `${last.name}: ${last.message}` : "network"}${c ? ` (${c.code ?? c.message ?? ""})` : ""}`);
 }

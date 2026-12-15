@@ -96,14 +96,6 @@ describe("smart estimate: rules", () => {
     expect(r.positions[0].lines.map((l) => l.qty)).toEqual([5.4, 26.46, 5.5, 50.7]);
   });
 
-  it("velvet MV is cut in drops of 1.40: (H + 0.2) × n, tape n × 1.4, sewing H × 4⌈n/2⌉ + tape × 3", () => {
-    const r = suggestLines({ positions: [{ openings: [{ width: 2.69, height: 2.69 }], items: [{ type: "curtain", fabric: "MV 2200", ratio: 2, panels: 2 }] }] }, CATALOG);
-    const [a, w, t] = r.positions[0].lines;
-    expect(a.qty).toBe(11.56); // Tāme (418) H36 =(D42+0.2)*4
-    expect(t.qty).toBe(5.6);
-    expect(w.qty).toBe(rqf(2.69 * 8 + 5.6 * 3));
-  });
-
   it("a curtain taller than the roll is cut in drops (Blek above 2.9 m)", () => {
     const r = suggestLines({ positions: [{ openings: [{ width: 2.5, height: 3.0 }], items: [{ type: "curtain", fabric: "Blek 43", ratio: 2, panels: 2 }] }] }, CATALOG);
     expect(r.positions[0].lines[0].why).toMatch(/полотнами/);

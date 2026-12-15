@@ -6,9 +6,10 @@
  *  - the smart result → editor positions with «why» on every line, «needs price» marks and the assumptions kept per position.
  * Pure (no DB): the same on the server and in tests.
  */
-import { suggestLines, zoneOf, type BlindItem, type BlindType, type RomanItem, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
+import { suggestLines, zoneOf, type BlindItem, type BlindType, type Opening, type RomanItem, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
+import { evalFormula, renderFx, withValues, type Fx } from "./formula";
 
 const BLIND_TYPES: [RegExp, BlindType][] = [[/koka|дерев|wood|bambu|бамбук/iu, "koka"], [/plis|плисс/iu, "plise"], [/kaset|кассет/iu, "kasete"], [/rullo|рулон/iu, "rullo"], [/alu|алюм/iu, "alu"], [/zebra|d\/n|день|зебр/iu, "zebra"], [/vert|вертик/iu, "vert"]];
 export const blindTypeOf = (s: string): BlindType => BLIND_TYPES.find(([re]) => re.test(s))?.[1] ?? "other";
@@ -68,15 +69,44 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
   };
 }
 
-/** An editor position → the smart input for «Подобрать строки» (the stored input when the position came from a fill). */
-export function smartPositionOf(p: PositionInput): SmartPosition {
-  // the opening is the window (finished width); a longer cornice is its own item length
-  const w = p.width ?? p.cornice;
-  const base: SmartPosition = p.smart?.input ? (structuredClone(p.smart.input) as unknown as SmartPosition) : { openings: [], items: [] };
-  if (w && p.height) base.openings = [{ width: w, height: p.height }, ...base.openings.slice(1)];
+/**
+ * The window size typed in the editor («Loga platums / augstums», «Karniz, m», «Logu skaits») is the source of truth: the stored
+ * input follows it (owner 15.12, смета №437). The MAIN opening (the first) takes the window width / height; a sub-opening keeps its
+ * own stated width («0.715 + 0.715» panels), and follows only the HEIGHT when it was the same as the main one (a window height is
+ * one for the whole window). The cornice item is the editor's «Karniz, m»: typed → its length, empty → follows the openings.
+ * `before` — the openings as they were stored (what the lines were computed for): a supplier blind priced for that size is re-priced.
+ */
+export function resizeInput(input: SmartPosition, p: PositionInput): { input: SmartPosition; before: Opening[] } {
+  const base = structuredClone(input);
+  base.openings = base.openings ?? [];
+  base.items = base.items ?? [];
+  const before = base.openings.map((o) => ({ ...o }));
+  const o0 = base.openings[0];
+  if (o0) {
+    const W = p.width && p.width > 0 ? p.width : o0.width, H = p.height && p.height > 0 ? p.height : o0.height;
+    for (let i = 1; i < base.openings.length; i++) if (Math.abs(base.openings[i].height - o0.height) < 1e-9) base.openings[i].height = H;
+    o0.width = W; o0.height = H;
+  } else {
+    // nothing stored yet (typed by hand): the window; «Karniz» stands in for a width that was not typed
+    const w = p.width ?? p.cornice;
+    if (w && p.height) base.openings = [{ width: w, height: p.height }];
+  }
   base.title = p.room || base.title;
   base.windows = p.windows;
-  if (p.smart?.input) { syncSupplierBlinds(base, p); return base; }
+  for (const it of base.items) {
+    if (it.type !== "cornice") continue;
+    if (p.cornice && p.cornice > 0) it.length = p.cornice; else delete it.length;
+  }
+  return { input: base, before };
+}
+
+/** An editor position → the smart input for «Подобрать строки» (the stored input when the position came from a fill). */
+export function smartPositionOf(p: PositionInput): SmartPosition { return smartPositionWithSize(p).input; }
+
+/** `smartPositionOf` and the openings as they were stored before the editor's size was applied (for re-pricing supplier blinds). */
+export function smartPositionWithSize(p: PositionInput): { input: SmartPosition; before: Opening[] } {
+  const { input: base, before } = resizeInput(p.smart?.input ? (p.smart.input as unknown as SmartPosition) : { openings: [], items: [] }, p);
+  if (p.smart?.input) { syncSupplierBlinds(base, p); return { input: base, before }; }
   const items: SmartItem[] = [];
   for (const b of p.blocks) {
     const fabric = b.lines.fabric.name.trim();
@@ -94,7 +124,7 @@ export function smartPositionOf(p: PositionInput): SmartPosition {
   }
   base.items = items;
   if (p.montage.kind === "none") base.montage = { price: 0 };
-  return base;
+  return { input: base, before };
 }
 
 /**
@@ -230,6 +260,23 @@ const differs = (a: number | null | undefined, b: number) => a !== null && a !==
 const meaningChanged = (a: { name: string; k?: string }, b: { name: string; k?: string }) => (a.k && b.k ? a.k !== b.k : a.name !== b.name);
 
 /**
+ * A quantity whose coefficient was edited by hand (`fx.o` holds the suggested numbers): the edited coefficients stay, every other
+ * number (the window's W / H…) is the fresh one — so a changed window size reaches a quantity the person tuned (owner 15.12, №437).
+ * null = the old formula no longer describes the quantity (a plain number typed over it), or the template changed.
+ */
+function reapplyFx(oldQty: number | null, oldFx: Fx | null, freshFx: Fx | null): { fx: Fx; qty: number } | null {
+  if (!oldFx?.o || !freshFx || freshFx.t !== oldFx.t) return null;
+  try {
+    if (oldQty === null || Math.abs(evalFormula(renderFx(oldFx)) - oldQty) > 0.0051) return null;
+    const edited: Record<string, number> = {};
+    for (const k of Object.keys(oldFx.o)) if (k in oldFx.v && Math.abs(oldFx.v[k] - oldFx.o[k]) > 1e-9) edited[k] = oldFx.v[k];
+    if (!Object.keys(edited).length) return null;
+    const fx = withValues(freshFx, edited);
+    return { fx, qty: evalFormula(renderFx(fx)) };
+  } catch { return null; }
+}
+
+/**
  * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of the
  * k-th suggested block and of suggested extras (matched by their suggested name + variant), the montage price if typed, and every
  * block / extra line added by hand. Only automatic values are recalculated.
@@ -245,7 +292,7 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
       const o = ob.lines[k], n = b.lines[k];
       if (!o.sv || (n.sv && meaningChanged(o.sv, n.sv))) continue;
       if (o.name !== o.sv.name) n.name = o.name;
-      if (differs(o.qty, o.sv.qty)) { n.qty = o.qty; n.fx = o.fx; } // a typed number / an edited coefficient stays
+      if (differs(o.qty, o.sv.qty)) { const re = reapplyFx(o.qty, o.fx, n.fx); if (re) { n.qty = re.qty; n.fx = re.fx; } else { n.qty = o.qty; n.fx = o.fx; } } // a typed number stays; an edited coefficient stays, the size is the fresh one
       if (o.qf) { n.qf = o.qf; n.qty = o.qty; } // a formula typed by hand stays (with its value)
       if (differs(o.price, o.sv.price)) { n.price = o.price; n.needs = null; }
       if (differs(o.discount, o.sv.discount)) n.discount = o.discount;
@@ -259,7 +306,7 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     if (!o?.sv) continue;
     if (o.name !== o.sv.name) e.name = o.name;
     if (o.variant !== o.sv.variant) e.variant = o.variant;
-    if (differs(o.qty, o.sv.qty)) { e.qty = o.qty; e.fx = o.fx; }
+    if (differs(o.qty, o.sv.qty)) { const re = reapplyFx(o.qty, o.fx, e.fx); if (re) { e.qty = re.qty; e.fx = re.fx; } else { e.qty = o.qty; e.fx = o.fx; } }
     if (o.qf) { e.qf = o.qf; e.qty = o.qty; }
     if (differs(o.price, o.sv.price)) { e.price = o.price; e.needs = null; }
     if (differs(o.discount, o.sv.discount)) e.discount = o.discount;

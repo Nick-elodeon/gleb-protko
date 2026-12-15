@@ -94,6 +94,20 @@ describe("смета №433 on the database", () => {
     expect(e.doc.positions[1].extras.map((x) => [x.supplier?.product, x.price])).toEqual([["16-34-61-0", 9966]]);
   });
 
+  it("the window width typed in the editor re-prices the supplier blind for the new size («Подобрать строки», resize) (смета №437)", async () => {
+    const doc = structuredClone(e.doc) as unknown as { positions: { width: number }[] };
+    doc.positions[1].width = 1.62;
+    const patched = await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id))).json();
+    e = patched.estimate;
+    asked.length = 0;
+    const r = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", rev: e.rev, positionId: e.doc.positions[1].id, resize: true }), ctx(e.id))).json();
+    expect(asked.map((a) => [a.key, a.w, a.h])).toEqual([["16-34-61-0", 1.62, 1.93]]);
+    e = r.estimate;
+    expect(e.doc.positions[1].extras[0].supplier).toMatchObject({ product: "16-34-61-0", w: 1.62, h: 1.93 });
+    expect((e.doc.positions[1] as unknown as { smart: { input: { openings: { width: number }[] } } }).smart.input.openings[0].width).toBe(1.62);
+    expect(e.doc.positions[0].extras[0].supplier).toMatchObject({ w: 0.708 });
+  });
+
   it("the simple parser (no model) gives the same lines", async () => {
     ai.next = null;
     asked.length = 0;

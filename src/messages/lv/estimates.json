@@ -236,6 +236,7 @@
   "estimates.ui.suggest": "Piemeklēt rindas",
   "estimates.ui.suggestHint": "Aprēķināt šīs pozīcijas rindas kā Glebs: metri, darbs, lente, āķi, karnīze, montāža. Pozīcijas rindas tiks aizstātas.",
   "estimates.ui.suggested": "Rindas piemeklētas",
+  "estimates.ui.recalc": "Pārrēķinu rindas jaunajam izmēram…",
   "estimates.ui.title": "Tāmju aprēķins",
   "estimates.ui.toQuote": "Izveidot piedāvājumu",
   "estimates.ui.toQuoteDone": "Rindas pārnestas uz pasūtījuma piedāvājumu",

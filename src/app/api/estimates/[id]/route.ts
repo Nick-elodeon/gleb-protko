@@ -56,7 +56,8 @@ const Action = z.discriminatedUnion("action", [
   // «Что не так? Напишите — система запомнит» and «Пересчитать по тексту заново»
   z.object({ action: z.literal("teach"), text: z.string().trim().min(4).max(300), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("reparse"), rev: z.number().int().min(1) }),
-  z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40),
+  // `resize`: the editor's own call after the window size / cornice / windows were typed (not a learning signal)
+  z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40), resize: z.boolean().optional(),
     choice: z.object({ key: z.string().max(40), item: z.number().int().min(0).optional(), value: z.string().max(40) }).optional() }),
 ]);
 
@@ -93,7 +94,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     case "suggest": {
       try {
         const r = await suggestPosition(id, b.rev, b.positionId, b.choice);
-        await learnLater(id);
+        if (!b.resize) await learnLater(id);
         return json({ ...r, estimate: view(s, r.estimate) });
       } catch (err) { return stale(s, err); }
     }

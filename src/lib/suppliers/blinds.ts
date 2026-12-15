@@ -70,3 +70,50 @@ export async function resolveBlinds(positions: SmartPosition[], o: { rules: Esti
     it.veids = `${c.title}, ${colour}`.slice(0, 160);
   }
 }
+
+/**
+ * The window size was changed in the editor (owner 15.12, смета №437): a blind linked to a supplier and priced FOR THE WINDOW'S SIZE
+ * (its link size = the opening it covered before) is asked again for the new size — the line takes the new price, the link its new
+ * size / source / formula. A link with a size of its own (typed in the dialog), a price typed by hand over the supplier's, and a
+ * size the supplier refuses stay as they were (the last one gets the question «size not produced»). In place, like `resolveBlinds`.
+ * `before` — the openings as they were stored when the lines were computed.
+ */
+export async function repriceBlinds(input: SmartPosition, before: readonly { width: number; height: number }[], o: { rules: EstimateRules; priceFn?: PriceFn }): Promise<number> {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.0005;
+  let n = 0;
+  for (const it of input.items) {
+    if (it.type !== "blind" || !it.supplier) continue;
+    const s = it.supplier;
+    const idx = it.openings?.[0] ?? 0;
+    const now = input.openings[idx], was = before[idx];
+    if (!now || !was || (near(now.width, was.width) && near(now.height, was.height))) continue;
+    // a size of its own stays (typed in the dialog); a link left behind by a size the supplier refused still follows the window
+    const refused = it.match?.status === "not_allowed" || it.match?.status === "no_price";
+    if (!refused && (!near(s.w, was.width) || !near(s.h, was.height))) continue;
+    if (near(s.w, now.width) && near(s.h, now.height)) continue;
+    if (s.supplier === "anwis") {
+      const { anwisListPrice, anwisList } = await import("./anwis/pricelist");
+      const { anwisFx, anwisPurchase, anwisRulesOf, anwisSell } = await import("./anwis/formula");
+      const r = anwisRulesOf(o.rules.anwis);
+      const a = anwisListPrice(s.product, s.choices, Math.round(now.width * 1000), Math.round(now.height * 1000));
+      if (typeof it.price === "number" && s.list != null && it.price !== anwisSell(s.list, r)) continue; // a price typed by hand
+      if (!a.allowed || a.list === null) { it.match = { status: "not_allowed", query: it.fabric ?? "", taken: s.title }; continue; }
+      const l = anwisList();
+      it.supplier = { ...s, w: now.width, h: now.height, purchase: anwisPurchase(a.list, r), list: a.list, source: "pricelist", at: l.validFrom, edition: l.edition, fx: anwisFx(a.list, r) };
+      it.price = anwisSell(a.list, r);
+      delete it.match; n++;
+      continue;
+    }
+    const rules = supplierRulesFor(o.rules, s.supplier);
+    if (typeof it.price === "number" && s.purchase !== null && it.price !== sellCents(s.purchase, rules)) continue; // a price typed by hand
+    let a: Awaited<ReturnType<PriceFn>>;
+    try { a = await (o.priceFn ?? price)(s.supplier as SupplierId, s.product, s.choices, now.width, now.height); } catch { it.match = { status: "no_price", query: it.fabric ?? "", taken: s.title }; continue; }
+    if (!a.allowed) { it.match = { status: "not_allowed", query: it.fabric ?? "", taken: s.title }; continue; }
+    if (a.purchase === null) { it.match = { status: "no_price", query: it.fabric ?? "", taken: s.title }; continue; }
+    const { sell, fx } = supplierSell(s.supplier, a.purchase, o.rules);
+    it.supplier = { ...s, w: now.width, h: now.height, purchase: a.purchase, list: a.list ?? null, source: a.source, at: a.at, choices: a.choices, fx };
+    it.price = sell;
+    delete it.match; n++;
+  }
+  return n;
+}

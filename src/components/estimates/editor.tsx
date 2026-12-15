@@ -185,6 +185,43 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     } catch (e) { toast.error(e); } finally { setSuggesting(null); }
   };
 
+  // ---------------------------------------------------------------- the window size is the truth (owner 15.12, смета №437)
+  // «Loga platums / augstums», «Karniz, m», «Logu skaits» typed in a position that came from the smart fill: the stored input follows
+  // them and the lines are recomputed on the server (hand edits kept), debounced like the autosave.
+  const resizeIds = useRef(new Set<string>());
+  const [resizeTick, setResizeTick] = useState(0);
+  const [recalc, setRecalc] = useState(false);
+  const resizing = useRef(false);
+  const markResize = useCallback((id: string) => { resizeIds.current.add(id); setResizeTick((n) => n + 1); }, []);
+  const runResize = useCallback(async () => {
+    if (resizing.current || conflict) return;
+    const ids = [...resizeIds.current].filter((id) => docRef.current.positions.some((p) => p.id === id && p.smart?.input));
+    resizeIds.current.clear();
+    if (!ids.length) return;
+    resizing.current = true; setRecalc(true);
+    try {
+      for (const id of ids) {
+        await flush();
+        const mine = JSON.stringify(docRef.current.positions.find((p) => p.id === id));
+        const res = await api<{ estimate: { doc: EstimateDoc; rev: number } }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId: id, rev: revRef.current, resize: true } });
+        revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
+        if (!dirty.current) { setDoc(res.estimate.doc); setSave("saved"); continue; }
+        // typed meanwhile: only the position that was recomputed from exactly what was sent is replaced; otherwise it is asked again
+        const server = res.estimate.doc.positions.find((p) => p.id === id);
+        if (server && JSON.stringify(docRef.current.positions.find((p) => p.id === id)) === mine) setDoc((d) => ({ ...d, positions: d.positions.map((p) => (p.id === id ? server : p)) }));
+        else resizeIds.current.add(id);
+      }
+    } catch (e) { toast.error(e); } finally {
+      resizing.current = false; setRecalc(false);
+      if (resizeIds.current.size) setResizeTick((n) => n + 1);
+    }
+  }, [conflict, flush, initial.id, toast]);
+  useEffect(() => {
+    if (!resizeTick || resizeIds.current.size === 0) return;
+    const h = setTimeout(() => void runResize(), 500);
+    return () => clearTimeout(h);
+  }, [resizeTick, doc, runResize]);
+
   // ---------------------------------------------------------------- catalog helpers
   const fabrics = useMemo(() => catalog.filter((c) => c.kind === "fabric"), [catalog]);
   const tapes = useMemo(() => catalog.filter((c) => c.kind === "tape"), [catalog]);
@@ -329,7 +366,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           move={(dir) => update((d) => { const [x] = d.positions.splice(pi, 1); d.positions.splice(pi + dir, 0, x); })}
           remove={() => update((d) => { d.positions.splice(pi, 1); })}
           duplicate={() => update((d) => { d.positions.splice(pi + 1, 0, clonePosition(d.positions[pi])); })}
-          pickExtra={pickExtra} pickLine={pickLine} suggest={(choice) => void suggest(p.id, choice)} busy={suggesting === p.id}
+          pickExtra={pickExtra} pickLine={pickLine} suggest={(choice) => void suggest(p.id, choice)} busy={suggesting === p.id} onResize={() => markResize(p.id)}
         />
       ))}
       {doc.positions.length === 0 && <div className="card p-6 text-center text-small text-muted">{t("estimates.ui.noPositions")}</div>}
@@ -446,7 +483,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           </div>
           <div className="text-small text-muted tabular-nums">{t("estimates.ui.vatShort")} {eur(r.vat)}{r.discount ? ` · −${eur(r.discount)}` : ""}</div>
           <div className="text-micro text-muted" aria-live="polite">
-            {save === "saving" ? t("estimates.ui.saving") : save === "dirty" ? t("estimates.ui.unsaved") : save === "error" ? <span className="text-bad-text">{t("estimates.ui.saveError")}</span> : t("estimates.ui.saved")}
+            {recalc ? t("estimates.ui.recalc") : save === "saving" ? t("estimates.ui.saving") : save === "dirty" ? t("estimates.ui.unsaved") : save === "error" ? <span className="text-bad-text">{t("estimates.ui.saveError")}</span> : t("estimates.ui.saved")}
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <select aria-label={t("estimates.ui.pdfLang")} className="input w-auto py-1.5 text-small" value={pdfLang} onChange={(e) => setPdfLang(e.target.value as EstimateLang)}>
@@ -522,11 +559,11 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 }
 
 
-function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, duplicate, pickExtra, pickLine, suggest, busy }: {
+function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, duplicate, pickExtra, pickLine, suggest, busy, onResize }: {
   p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules; canCost: boolean;
   set: (fn: (p: PositionInput) => void) => void; move: (dir: 1 | -1) => void; remove: () => void; duplicate: () => void; pickExtra: (e: ExtraInput, name: string) => void;
   pickLine: (l: LineInput, kind: "fabric" | "tape", name: string) => void;
-  suggest: (choice?: { key: string; item?: number; value: string }) => void; busy: boolean;
+  suggest: (choice?: { key: string; item?: number; value: string }) => void; busy: boolean; onResize: () => void;
 }) {
   const pr = r.positions[pi];
   const [open, setOpen] = useState(true);
@@ -582,10 +619,10 @@ function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, 
             </div>
           )}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            <Field label="Logu skaits"><NumCell label={t("estimates.ui.windows")} disabled={ro} value={p.windows} required={1} min={1} max={200} onChange={(v) => set((x) => { x.windows = Math.max(1, Math.round(v ?? 1)); })} /></Field>
-            <Field label="Loga platums, m"><NumCell label={t("estimates.ui.width")} disabled={ro} value={p.width} max={30} onChange={(v) => set((x) => { x.width = v; })} suffix="m" /></Field>
-            <Field label="Loga augstums, m"><NumCell label={t("estimates.ui.height")} disabled={ro} value={p.height} max={30} onChange={(v) => set((x) => { x.height = v; })} suffix="m" /></Field>
-            <Field label={t("estimates.ui.cornice")}><NumCell label={t("estimates.ui.cornice")} disabled={ro} value={p.cornice} auto={p.width} max={30} onChange={(v) => set((x) => { x.cornice = v; })} suffix="m" /></Field>
+            <Field label="Logu skaits"><NumCell label={t("estimates.ui.windows")} disabled={ro} value={p.windows} required={1} min={1} max={200} onChange={(v) => { set((x) => { x.windows = Math.max(1, Math.round(v ?? 1)); }); onResize(); }} /></Field>
+            <Field label="Loga platums, m"><NumCell label={t("estimates.ui.width")} disabled={ro} value={p.width} max={30} onChange={(v) => { set((x) => { x.width = v; }); onResize(); }} suffix="m" /></Field>
+            <Field label="Loga augstums, m"><NumCell label={t("estimates.ui.height")} disabled={ro} value={p.height} max={30} onChange={(v) => { set((x) => { x.height = v; }); onResize(); }} suffix="m" /></Field>
+            <Field label={t("estimates.ui.cornice")}><NumCell label={t("estimates.ui.cornice")} disabled={ro} value={p.cornice} auto={p.width} max={30} onChange={(v) => { set((x) => { x.cornice = v; }); onResize(); }} suffix="m" /></Field>
             <Field label="Montāža">
               <select aria-label={t("estimates.ui.montageKind")} className="input py-1 text-small" disabled={ro} value={p.montage.kind} onChange={(e) => set((x) => { x.montage.kind = e.target.value as PositionInput["montage"]["kind"]; x.montage.price = null; })}>
                 <option value="curtain">{t("estimates.ui.montageCurtain")}</option><option value="blinds">{t("estimates.ui.montageBlinds")}</option><option value="none">{t("estimates.ui.montageNone")}</option>

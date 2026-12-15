@@ -553,14 +553,17 @@ export async function createCatalogItem(i: { kind: CatalogItem["kind"]; name: st
 export async function suggestPosition(id: string, rev: number, positionId: string, choice?: { key: string; item?: number; value: string }): Promise<{ estimate: Estimate; assumptions: string[] }> {
   const e = await getEstimate(id);
   if (e.rev !== rev) throw new StaleEstimate(e);
-  const { smartPositionOf, applyChoice, refillPosition } = await import("./fill");
+  const { smartPositionWithSize, applyChoice, refillPosition } = await import("./fill");
   const doc = structuredClone(e.doc);
   const i = doc.positions.findIndex((p) => p.id === positionId);
   if (i < 0) throw new HttpError(404, t("estimates.api.positionNotFound"));
   const p = doc.positions[i];
-  let input = smartPositionOf(p);
+  // the window size typed in the editor is the truth (owner 15.12, №437): the stored openings follow it, a supplier blind is re-priced for it
+  const sized = smartPositionWithSize(p);
+  let input = sized.input;
   if (choice) input = applyChoice(input, choice, choice.value);
   const { rules, catalog } = await contextFor(e);
+  if (p.smart?.input) { const { repriceBlinds } = await import("../suppliers/blinds"); await repriceBlinds(input, sized.before, { rules }).catch(() => undefined); }
   // a blind said in words without its supplier price (a colour / system chip, or never priced): looked up and priced again
   if (input.items.some((it) => it.type === "blind" && it.fabric !== undefined && !it.supplier)) {
     const { resolveBlinds } = await import("../suppliers/blinds");

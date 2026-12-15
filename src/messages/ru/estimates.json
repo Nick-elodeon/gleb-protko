@@ -236,6 +236,7 @@
   "estimates.ui.suggest": "Подобрать строки",
   "estimates.ui.suggestHint": "Посчитать строки этой позиции как Глеб: метры, работа, лента, крючки, карниз, монтаж. Строки позиции заменятся.",
   "estimates.ui.suggested": "Строки подобраны",
+  "estimates.ui.recalc": "Пересчитываю строки под новый размер…",
   "estimates.ui.title": "Расчёт смет",
   "estimates.ui.toQuote": "Сделать КП",
   "estimates.ui.toQuoteDone": "Строки перенесены в КП заказа",

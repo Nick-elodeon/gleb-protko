@@ -4,7 +4,7 @@
  * owner per night) and the login-failure status with one notification. fetch is mocked: no supplier is ever called.
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
 
 useTestEnv();
@@ -195,26 +195,124 @@ describe("catalog sync", () => {
 });
 
 describe("nightly price watch", () => {
-  it("a changed price is recorded and the owner gets ONE short summary per night", async () => {
+  const night = new Date("2026-12-15T01:20:00Z");
+  async function owner() { const [u] = await D().insert(S().users).values({ email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner" }).returning(); return u; }
+  const notesOf = async (id: string) => D().select().from(S().notifications).where(eq(S().notifications.userId, id));
+
+  it("the first live check silently stores the baseline; a real change is recorded and told ONCE per night", async () => {
     await connect();
-    const [u] = await D().insert(S().users).values({ email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner" }).returning();
+    const u = await owner();
     const r0 = await imp.importSnapshot(SNAP as never);
     expect(r0[0]).toMatchObject({ supplier: "zaluzi", products: 1, watch: 2 });
-    const night = new Date("2026-12-15T01:20:00Z");
-    state.price = 61.78; // group 1 unchanged (61.78 at 100 × 160); group 2 was 80 → 61.78
+    expect((await D().select().from(S().supplierPriceWatch)).every((w) => w.lastCents === null)).toBe(true); // a snapshot price is no baseline
+    state.price = 61.78;
     const r1 = await watch.runNightly(night, { sync: false });
-    expect(r1.checked).toBe(2);
-    expect(r1.changes).toHaveLength(1);
-    expect(r1.changes[0]).toMatchObject({ old: 8000, new: 6178 });
-    expect(r1.notified).toBe(true);
+    expect(r1).toMatchObject({ checked: 2, failed: 0, notified: false });
+    expect(r1.changes).toHaveLength(0);
+    expect((await D().select().from(S().supplierPriceWatch)).map((w) => w.lastCents)).toEqual([6178, 6178]);
+    expect(await D().select().from(S().supplierPriceCache)).toHaveLength(2);
+    expect(await notesOf(u.id)).toHaveLength(0);
     state.price = 65;
-    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false }); // same night again: recorded, not told twice
+    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false });
     expect(r2.changes).toHaveLength(2);
-    const notes = await D().select().from(S().notifications).where(eq(S().notifications.userId, u.id));
+    expect(r2.changes[0]).toMatchObject({ old: 6178, new: 6500 });
+    expect(r2.notified).toBe(true);
+    state.price = 66;
+    await watch.runNightly(new Date(night.getTime() + 7200_000), { sync: false }); // same night again: recorded, not told twice
+    const notes = await notesOf(u.id);
     expect(notes.filter((n) => n.kind === "digest")).toHaveLength(1);
     expect(notes[0].body).toContain("61,78");
-    expect(await D().select().from(S().supplierPriceChanges)).toHaveLength(3);
-    const cache = await D().select().from(S().supplierPriceCache);
-    expect(cache.some((c) => c.purchaseCents === 6500)).toBe(true);
+    expect(await D().select().from(S().supplierPriceChanges)).toHaveLength(4);
+  });
+
+  it("labels are the product title + size + colour (never the price group)", async () => {
+    await connect();
+    await imp.importSnapshot(SNAP as never);
+    const labels = (await D().select().from(S().supplierPriceWatch)).map((w) => w.label).sort();
+    expect(labels).toEqual(["Mini · Стандарт · Цепочка · 100×160 · 50-0001", "Mini · Стандарт · Цепочка · 100×160 · 50-0002"]);
+    const r = (await (await import("@/lib/suppliers/catalog")).productRow("zaluzi", "1-2-3-4"))!;
+    expect(price.watchLabel(r, { "6": "500", "8": "80" }, 1000, 1500)).toBe("Mini · Стандарт · Цепочка · 100×150 · 50-0001");
+    await D().delete(S().supplierPriceWatch);
+    await price.price("zaluzi", "1-2-3-4", { "6": "501" }, 0.5, 0.5, { now: night });
+    const added = (await D().select().from(S().supplierPriceWatch)).find((w) => w.wMm === 500);
+    expect(added?.label).toBe("Mini · Стандарт · Цепочка · 50×50 · 50-0002");
+  });
+
+  it("a colour-less choice set has no price: no calculate call, no cache, no watch point; the watch counts it as failed", async () => {
+    await connect();
+    await imp.importSnapshot(SNAP as never);
+    const calcs = state.calcs;
+    const a = await price.price("zaluzi", "1-2-3-4", { "6": "" }, 1, 1.6, { now: night });
+    expect(a).toMatchObject({ purchase: null, allowed: false, missing: ["Цвет"] });
+    expect(state.calcs).toBe(calcs);
+    expect(await D().select().from(S().supplierPriceCache)).toHaveLength(0);
+    // a watch point whose colour is gone from the colour list
+    await D().update(S().supplierPriceWatch).set({ choices: { "6": "999" }, lastCents: 6178 }).where(eq(S().supplierPriceWatch.groupKey, "1"));
+    const r = await watch.runPriceWatch(night);
+    expect(r.failed).toBe(1);
+    expect(state.calcs).toBe(calcs + 1); // only the intact point was asked
+    const [w] = await D().select().from(S().supplierPriceWatch).where(eq(S().supplierPriceWatch.groupKey, "1"));
+    expect(w.lastCents).toBe(6178);
+  });
+
+  it("no price (size refused / null) is a failed check, not a change: lastCents and the cache stay", async () => {
+    await connect();
+    await owner();
+    await imp.importSnapshot(SNAP as never);
+    await watch.runNightly(night, { sync: false });
+    const before = await D().select().from(S().supplierPriceCache);
+    state.price = 0;
+    const r = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false });
+    expect(r).toMatchObject({ checked: 0, failed: 2, notified: false });
+    expect(r.changes).toHaveLength(0);
+    expect((await D().select().from(S().supplierPriceWatch)).map((w) => w.lastCents)).toEqual([6178, 6178]);
+    expect((await D().select().from(S().supplierPriceCache)).map((c) => [c.purchaseCents, c.fetchedAt.getTime()]).sort()).toEqual(before.map((c) => [c.purchaseCents, c.fetchedAt.getTime()]).sort());
+    expect(await D().select().from(S().supplierPriceChanges)).toHaveLength(0);
+  });
+
+  it("more than 20 % of the points changing in one run is suspicious: nothing written, no «изменились», one alert per day", async () => {
+    await connect();
+    const u = await owner();
+    await imp.importSnapshot(SNAP as never);
+    await D().delete(S().supplierPriceWatch);
+    const [p] = await D().select().from(S().supplierProducts);
+    for (let i = 0; i < 10; i++) await D().insert(S().supplierPriceWatch).values({ supplier: "zaluzi", productKey: p.key, groupKey: `g${i}`, label: `p${i}`, choices: { "6": "500" }, wMm: 1000 + i * 10, hMm: 1600, lastCents: 6178, lastAt: new Date("2026-12-14T01:00:00Z") });
+    state.price = 44.3; // the colour-less price the portal answered
+    const r1 = await watch.runNightly(night, { sync: false });
+    expect(r1.suspicious).toEqual([{ supplier: "zaluzi", changed: 10, total: 10 }]);
+    expect(r1.changes).toHaveLength(0);
+    expect(r1.notified).toBe(false);
+    expect((await D().select().from(S().supplierPriceWatch)).every((w) => w.lastCents === 6178)).toBe(true);
+    expect(await D().select().from(S().supplierPriceCache)).toHaveLength(0);
+    expect(await D().select().from(S().supplierPriceChanges)).toHaveLength(0);
+    await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false });
+    const notes = await notesOf(u.id);
+    expect(notes.filter((n) => n.kind === "digest")).toHaveLength(0);
+    const alerts = notes.filter((n) => n.kind === "ops_alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].title).toBe("Проверка цен ZALUZI.LV выглядит неверной: изменились 10 из 10 точек, цены не обновлены");
+    // 1 of 10 is a normal change
+    state.price = 61.78;
+    await D().update(S().supplierPriceWatch).set({ lastCents: 6178 });
+    await D().update(S().supplierPriceWatch).set({ lastCents: 6000 }).where(eq(S().supplierPriceWatch.groupKey, "g3"));
+    const r3 = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false });
+    expect(r3.suspicious).toHaveLength(0);
+    expect(r3.changes).toEqual([expect.objectContaining({ label: "p3", old: 6000, new: 6178 })]);
+  });
+
+  it("migration 0052: wrong prices of 15.12 are cleared and labels rebuilt from the product title", async () => {
+    await connect();
+    await imp.importSnapshot(SNAP as never);
+    const [w1, w2] = await D().select().from(S().supplierPriceWatch).orderBy(S().supplierPriceWatch.groupKey);
+    await D().update(S().supplierPriceWatch).set({ label: "Mini (1)", lastCents: 4412, lastAt: new Date("2026-12-15T11:56:00Z") }).where(eq(S().supplierPriceWatch.id, w1.id));
+    await D().update(S().supplierPriceWatch).set({ label: "Mini (2)", lastCents: 7000, lastAt: new Date("2026-12-14T03:00:00Z") }).where(eq(S().supplierPriceWatch.id, w2.id));
+    await D().insert(S().supplierPriceChanges).values([{ watchId: w1.id, supplier: "zaluzi", productKey: "1-2-3-4", oldCents: 1, newCents: 4412, at: new Date("2026-12-15T11:56:00Z") }, { watchId: w1.id, supplier: "zaluzi", productKey: "1-2-3-4", oldCents: 1, newCents: 2, at: new Date("2026-12-14T11:56:00Z") }]);
+    await D().insert(S().supplierPriceCache).values([{ supplier: "zaluzi", productKey: "x", configHash: "a", wMm: 1, hMm: 1, purchaseCents: 4412, fetchedAt: new Date("2026-12-15T11:56:00Z") }, { supplier: "zaluzi", productKey: "x", configHash: "b", wMm: 1, hMm: 1, purchaseCents: 6178, fetchedAt: new Date("2026-12-14T11:56:00Z") }, { supplier: "dextera", productKey: "y", configHash: "c", wMm: 1, hMm: 1, purchaseCents: 100, fetchedAt: new Date("2026-12-15T11:56:00Z") }]);
+    const { readFileSync } = await import("node:fs");
+    for (const stmt of readFileSync("drizzle/0052_price_watch_fix.sql", "utf8").split("--> statement-breakpoint")) await D().execute(sql.raw(stmt));
+    const ws = await D().select().from(S().supplierPriceWatch).orderBy(S().supplierPriceWatch.groupKey);
+    expect(ws.map((w) => [w.label, w.lastCents])).toEqual([["Mini · Стандарт · Цепочка · 100×160 · 50-0001", null], ["Mini · Стандарт · Цепочка · 100×160 · 50-0002", 7000]]);
+    expect((await D().select().from(S().supplierPriceChanges)).map((c) => c.newCents)).toEqual([2]);
+    expect((await D().select().from(S().supplierPriceCache)).map((c) => c.purchaseCents).sort()).toEqual([100, 6178]);
   });
 });

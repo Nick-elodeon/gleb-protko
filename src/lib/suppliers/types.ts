@@ -46,6 +46,8 @@ export type PriceAnswer = {
   at: string;
   /** Why it is not live («поставщик не ответил»), a supplier warning. */
   note?: string;
+  /** Required choices that are missing (colour, fabric…): there is NO price until they are chosen (never a cache / snapshot price). */
+  missing?: string[];
 };
 
 /** dborders configuration field (as /api/finishedGood/configuration returns it). */

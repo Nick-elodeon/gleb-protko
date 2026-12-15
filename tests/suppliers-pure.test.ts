@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sellCents, supplierFx, supplierRulesOf } from "@/lib/suppliers/formula";
 import { renderFx, evalFormula } from "@/lib/estimates/formula";
-import { calculatePositions, jwtExp, ZaluziClient, assertSafePath as zSafe } from "@/lib/suppliers/zaluzi";
+import { calculatePositions, missingRequired, jwtExp, ZaluziClient, assertSafePath as zSafe } from "@/lib/suppliers/zaluzi";
 import { combinationParams, DexteraClient, fabricGroup, parseOptionSelects, parseProductPage, sizeRefused, assertSafePath as dSafe } from "@/lib/suppliers/dextera";
 import { LIMITS, SupplierError } from "@/lib/suppliers/http";
 import { groupPrice, normalizeZaluzi, snapshotPrice } from "@/lib/suppliers/snapshot";
@@ -80,6 +80,21 @@ describe("dborders calculate body", () => {
     expect(chosen.find((p) => p.fieldId === 9)).toEqual({ fieldId: 9, valueId: 90, value: "Somfy" });
     expect(chosen.find((p) => p.fieldId === 6)).toEqual({ fieldId: 6, valueId: null, value: null });
   });
+  it("a required colour that is not chosen / not found is missing: no price is asked (the portal would answer a cheaper wrong one)", async () => {
+    expect(missingRequired(CFG, { "6": "501" })).toEqual([]);
+    expect(missingRequired(CFG, {})).toEqual(["Цвет"]);
+    expect(missingRequired(CFG, { "6": "999" })).toEqual(["Цвет"]); // not in the colour list of the chosen «выполнение»
+    expect(missingRequired(CFG, { "6": "501", "8": "" })).toEqual(["Управление"]); // a required select explicitly emptied
+    expect(missingRequired({ ...CFG, colors: {} }, {})).toEqual([]); // the product has no colours at all
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/calculate")) calls++;
+      return new Response(JSON.stringify({ responseCode: 3000, responseData: { token: "h.e30.s", activeCompanyId: 1, clientPrice: 44.3 } }), { status: 200 });
+    }));
+    const c = new ZaluziClient(memStore(), "https://dborders.test", `t-${Math.random()}`);
+    await expect(c.calculate(CFG, {}, 100, 150)).rejects.toMatchObject({ code: "choice", message: expect.stringContaining("Цвет") });
+    expect(calls).toBe(0);
+  });
   it("never reaches the cart / order / claim / settlement endpoints", () => {
     for (const p of ["/api/cart/add", "/api/order/create", "/api/claim/list", "/api/settlement/x"]) expect(() => zSafe(p)).toThrow(SupplierError);
     expect(() => zSafe("/api/finishedGood/configuration/calculate")).not.toThrow();
@@ -108,7 +123,7 @@ describe("dborders session", () => {
       return new Response("{}", { status: 404 });
     }));
     const c = new ZaluziClient(store, "https://dborders.test", `t-${Math.random()}`);
-    const r = await c.calculate(CFG, {}, 100, 160);
+    const r = await c.calculate(CFG, { "6": "500" }, 100, 160);
     expect(r.purchase).toBe(6178);
     expect(logins).toBe(2);
     const calc = calls.filter((x) => x.url.endsWith("/calculate"));
@@ -133,7 +148,7 @@ describe("dborders session", () => {
   });
   it("clientPrice ≤ 0 → the size is not allowed", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/login") ? ok({ token: jwt(Math.floor(Date.now() / 1000) + 86400) }) : url.endsWith("/data") ? ok({ activeCompanyId: 1 }) : ok({ clientPrice: 0, errorProdParam: "w" }))));
-    const r = await new ZaluziClient(memStore(), "https://dborders.test", `t-${Math.random()}`).calculate(CFG, {}, 900, 900);
+    const r = await new ZaluziClient(memStore(), "https://dborders.test", `t-${Math.random()}`).calculate(CFG, { "6": "500" }, 900, 900);
     expect(r.purchase).toBeNull();
   });
 });

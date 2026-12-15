@@ -19,7 +19,7 @@ import { t } from "@/i18n";
 type SupplierId = "zaluzi" | "dextera";
 type Account = { supplier: SupplierId; name: string; status: "off" | "ok" | "error" };
 type Item = { key: string; kind: string; path: string[]; title: string };
-type Answer = { purchase: number | null; list?: number | null; allowed: boolean; source: "live" | "cache" | "snapshot"; at: string; note?: string; choices: Record<string, string>; sell: number | null; fx: Fx | null };
+type Answer = { purchase: number | null; list?: number | null; allowed: boolean; source: "live" | "cache" | "snapshot"; at: string; note?: string; missing?: string[]; choices: Record<string, string>; sell: number | null; fx: Fx | null };
 
 export type SupplierApply = { link: SupplierLink; sell: number; purchase: number | null; name: string; variant: string };
 
@@ -216,6 +216,7 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, canCost, onAp
               {asking ? <p className="text-muted">{t("suppliers.dlg.loading")}</p>
                 : err ? <p className="text-bad-text">{err}</p>
                   : !answer ? <p className="text-muted">{t("suppliers.dlg.pickAll")}</p>
+                    : answer.missing?.length ? <p role="alert" className="font-semibold text-bad-text">{t("suppliers.dlg.pickRequired", { names: answer.missing.join(", ") })}</p>
                     : !answer.allowed ? <p role="alert" className="font-semibold text-bad-text">{t("suppliers.dlg.notAllowed")}</p>
                       : (
                         <div className="space-y-1">

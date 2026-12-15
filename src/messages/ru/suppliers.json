@@ -1,6 +1,8 @@
 {
   "suppliers.alert.loginBody": "Сметы берут цены жалюзи из сохранённых. Введите логин заново: Настройки → Поставщики.",
   "suppliers.alert.loginTitle": "{name}: ошибка входа",
+  "suppliers.alert.suspiciousBody": "Скорее всего, портал ответил неполной ценой. В каталог и кеш ничего не записано, проверка повторится следующей ночью.",
+  "suppliers.alert.suspiciousTitle": "Проверка цен {name} выглядит неверной: изменились {n} из {m} точек, цены не обновлены",
   "suppliers.btn.check": "Проверить вход",
   "suppliers.btn.clear": "Отключить",
   "suppliers.btn.save": "Сохранить и проверить",
@@ -23,6 +25,7 @@
   "suppliers.dlg.nothing": "Ничего не найдено",
   "suppliers.dlg.open": "Цена от поставщика",
   "suppliers.dlg.pickAll": "Выберите товар и размер.",
+  "suppliers.dlg.pickRequired": "Выберите: {names}",
   "suppliers.dlg.purchase": "Закупка",
   "suppliers.dlg.search": "Найти товар",
   "suppliers.dlg.searchOption": "Найти",

@@ -365,6 +365,13 @@
       "when": 1797283934040,
       "tag": "0051_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797370334040,
+      "tag": "0052_price_watch_fix",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import type { SupplierId, SupplierProduct } from "@/lib/db/schema/suppliers";
 import { dextera, markResult, zaluzi } from "./accounts";
 import { productRow, productView } from "./catalog";
 import { fabricGroup, sizeRefused } from "./dextera";
+import { missingRequired } from "./zaluzi";
 import { SupplierError } from "./http";
 import { snapshotPrice, type Snapshot } from "./snapshot";
 import type { DConfig, PriceAnswer, ZConfig } from "./types";
@@ -47,8 +48,23 @@ export async function storeCache(s: SupplierId, key: string, hash: string, wMm: 
     .onConflictDoUpdate({ target: [C().supplier, C().productKey, C().configHash, C().wMm, C().hMm], set: { purchaseCents: purchase, listCents: list, allowed, fetchedAt: at } });
 }
 
-/** One live price (no cache). Throws SupplierError when the supplier cannot be asked. */
+/** Required choices of a product that the set does not have (dborders colour / required selects, Dextera fabric); [] = complete. */
+export function missingChoices(r: SupplierProduct, choices: Record<string, string>): string[] {
+  if (r.supplier === "zaluzi") {
+    const cfg = r.config as unknown as Partial<ZConfig>;
+    return cfg.fields?.length ? missingRequired({ fields: cfg.fields, colors: cfg.colors }, choices) : [];
+  }
+  const cfg = r.config as unknown as Partial<DConfig>;
+  const sel = cfg.fabricSelect ? cfg.selects?.find((s) => s.name === cfg.fabricSelect) : undefined;
+  if (!sel) return [];
+  const id = choices[sel.name];
+  return id && (!sel.options.length || sel.options.some((o) => o.id === id)) ? [] : [sel.label || "ткань"];
+}
+
+/** One live price (no cache). Throws SupplierError when the supplier cannot be asked, SupplierError("choice") when a required choice is missing. */
 export async function livePrice(r: SupplierProduct, choices: Record<string, string>, wM: number, hM: number): Promise<{ purchase: number | null; list: number | null; allowed: boolean; note?: string }> {
+  const missing = missingChoices(r, choices);
+  if (missing.length) throw new SupplierError("choice", `выберите: ${missing.join(", ")}`);
   if (r.supplier === "zaluzi") {
     const cfg = r.config as unknown as ZConfig;
     if (!cfg.configurationId || !cfg.fields?.length) throw new SupplierError("bad", "no configuration");
@@ -86,6 +102,9 @@ export async function price(s: SupplierId, productKey: string, choices: Record<s
   const hash = configHash(all);
   const wMm = mmOf(wM), hMm = mmOf(hM);
   const now = opts.now ?? new Date();
+  // a required choice (colour, fabric) is missing: no price at all — the portal would answer a cheaper, wrong one, and a cache / snapshot hit would hide it
+  const missing = missingChoices(r, all);
+  if (missing.length) return { purchase: null, list: null, allowed: false, source: "live", at: now.toISOString(), missing, choices: all };
   const hit = await cached(s, productKey, hash, wMm, hMm);
   if (hit && !opts.skipFresh && now.getTime() - hit.fetchedAt.getTime() < FRESH_MS) {
     return { purchase: hit.purchaseCents, list: hit.listCents, allowed: hit.allowed, source: "live", at: hit.fetchedAt.toISOString(), choices: all };
@@ -113,10 +132,31 @@ export async function price(s: SupplierId, productKey: string, choices: Record<s
   throw failure instanceof SupplierError ? failure : new SupplierError("network", "no price");
 }
 
+/** Text of the chosen colour (dborders) / fabric (Dextera) of a choice set; "" = none. */
+export function colourTextOf(r: SupplierProduct, choices: Record<string, string>): string {
+  if (r.supplier === "dextera") {
+    const cfg = r.config as unknown as Partial<DConfig>;
+    const id = cfg.fabricSelect ? choices[cfg.fabricSelect] : undefined;
+    return id ? fabricTextOf(r)(id) ?? "" : "";
+  }
+  const cfg = r.config as unknown as Partial<ZConfig>;
+  const colour = cfg.fields?.find((f) => f.type === "Color");
+  const want = colour ? choices[String(colour.fieldId)] : undefined;
+  if (!want) return "";
+  for (const list of Object.values(cfg.colors ?? {})) { const c = list.find((x) => String(x.id) === want); if (c) return c.text; }
+  return "";
+}
+
+const cmText = (mm: number) => String(Math.round(mm) / 10).replace(".", ",");
+/** «Alu 50 мм, лесенка · 100×150 · 50-0001»: the product's title, the size in cm and the colour / fabric text. */
+export function watchLabel(r: Pick<SupplierProduct, "title" | "key" | "supplier" | "config">, choices: Record<string, string>, wMm: number, hMm: number): string {
+  return [r.title || r.key, `${cmText(wMm)}×${cmText(hMm)}`, colourTextOf(r as SupplierProduct, choices)].filter(Boolean).join(" · ");
+}
+
 /** A product priced from an estimate becomes a reference point of the nightly price watch (one per product × colour / fabric group). */
 export async function ensureWatch(r: SupplierProduct, choices: Record<string, string>, wMm: number, hMm: number, cents: number | null): Promise<void> {
   if (cents === null) return;
   const group = groupKeyOf(r, choices);
-  const label = [r.title || r.key, group ? `(${group})` : ""].filter(Boolean).join(" ");
+  const label = watchLabel(r, choices, wMm, hMm);
   await db().insert(schema.supplierPriceWatch).values({ supplier: r.supplier, productKey: r.key, groupKey: group, label, choices, wMm, hMm, lastCents: cents, lastAt: new Date() }).onConflictDoNothing();
 }

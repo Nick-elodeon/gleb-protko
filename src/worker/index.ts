@@ -370,7 +370,7 @@ async function main() {
   await b.work(Q.suppliersNightly, { localConcurrency: 1 }, async () => {
     const { runNightly } = await import("@/lib/suppliers/watch");
     const r = await runNightly();
-    console.log("[suppliers]", JSON.stringify({ syncs: r.syncs, checked: r.checked, changes: r.changes.length, failed: r.failed, loginFailed: r.loginFailed }));
+    console.log("[suppliers]", JSON.stringify({ syncs: r.syncs, checked: r.checked, changes: r.changes.length, failed: r.failed, loginFailed: r.loginFailed, suspicious: r.suspicious }));
   });
   await b.schedule(Q.suppliersNightly, "20 3 * * *", null, { tz, retryLimit: 0, expireInSeconds: 60 * 60 });
 

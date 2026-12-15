@@ -122,6 +122,9 @@ export class ZaluziClient {
 
   /** The price: clientPrice in EUR (net purchase). ≤ 0 → the size is not allowed. */
   async calculate(cfg: Pick<ZConfig, "configurationId" | "fields" | "colors">, choices: Record<string, string>, wCm: number, hCm: number): Promise<{ purchase: number | null; info?: string | null; error?: unknown }> {
+    // 15.12 live: the portal prices a missing colour as a (cheaper) valid price, so a required choice is never sent empty
+    const missing = missingRequired(cfg, choices);
+    if (missing.length) throw new SupplierError("choice", `выберите: ${missing.join(", ")}`);
     const body = { languageId: LANG, configurationId: cfg.configurationId, companyId: await this.company(), configurationPositions: calculatePositions(cfg, choices, wCm, hCm) };
     const d = await this.call<{ clientPrice?: number; clientCurrency?: string; info?: string | null; errorProdParam?: unknown }>("/api/finishedGood/configuration/calculate", body);
     const p = typeof d?.clientPrice === "number" ? d.clientPrice : 0;
@@ -165,6 +168,27 @@ export function calculatePositions(cfg: Pick<ZConfig, "fields" | "colors">, choi
     // checkbox field made /calculate answer HTTP 500. Nothing chosen → null, exactly as the portal's own form sends it.
     const v = choices[String(id)] ?? null;
     out.push({ fieldId: id, valueId: null, value: v });
+  }
+  return out;
+}
+
+/**
+ * Labels of the required fields that would go to /calculate empty: a Color field (always needed when the product has colours for
+ * the chosen «выполнение»), a required select / text whose chosen option is not found. [] = nothing missing.
+ */
+export function missingRequired(cfg: Pick<ZConfig, "fields" | "colors">, choices: Record<string, string>): string[] {
+  const pos = calculatePositions(cfg, choices, 1, 1);
+  const out: string[] = [];
+  for (const f of cfg.fields) {
+    if (f.visible === false || f.fieldId === 1 || f.fieldId === 2) continue;
+    const p = pos.find((x) => x.fieldId === f.fieldId);
+    if (!p || (p.valueId !== null && p.valueId !== undefined) || (p.value !== null && p.value !== "")) continue;
+    if (f.type === "Color") {
+      const fulfillment = cfg.fields.find((x) => x.type === "Fulfillment");
+      const fulOpt = fulfillment ? chosenOption(fulfillment, choices) : null;
+      const list = (fulOpt && cfg.colors?.[String(fulOpt.id)]) || Object.values(cfg.colors ?? {})[0] || [];
+      if (list.length) out.push(f.fieldName || "цвет");
+    } else if (f.isRequired || f.type === "Fulfillment") out.push(f.fieldName || String(f.fieldId));
   }
   return out;
 }

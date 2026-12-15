@@ -118,3 +118,91 @@ describe("смета №432: всё сказанное о пошиве идёт 
     expect(two.positions[0].unread).toEqual(["ширина ткани 3.3"]);
   });
 });
+
+// The owner, 15.12: «the fix is about understanding requests in general». Every phrasing, RU and LV, every fabric kind.
+describe("sewing facts in many phrasings (RU / LV), tulle and dense", () => {
+  it.each([
+    ["ширина ткани 280", { key: "roll", value: 2.8 }],
+    ["тюль 3,2 м шириной", { key: "roll", value: 3.2, kind: "tulle" }],
+    ["auduma platums 300 cm", { key: "roll", value: 3 }],
+    ["audums 280 cm platumā", { key: "roll", value: 2.8 }],
+    ["плотные Blek шириной 2.95", { key: "roll", value: 2.95, kind: "blackout" }],
+    ["ткань не поворачиваем", { key: "cut", value: "height" }],
+    ["audumu nepagriezt", { key: "cut", value: "height" }],
+    ["тюль переворачиваем", { key: "cut", value: "width", kind: "tulle" }],
+    ["audumu pagriezt", { key: "cut", value: "width" }],
+    ["5 швов по горизонтали", { key: "passes", value: 5 }],
+    ["швов по горизонтали — 4", { key: "passes", value: 4 }],
+    ["šuves 5", { key: "passes", value: 5 }],
+    ["5 horizontālās šuves", { key: "passes", value: 5 }],
+    ["двойной подгиб 10см", { key: "hem", value: 0.1 }],
+    ["низ подгиб 8 см", { key: "hem", value: 0.08 }],
+    ["dubultā apmale", { key: "hem", value: 0.1 }],
+    ["apakšmala 12 cm", { key: "hem", value: 0.12 }],
+  ])("«%s»", (text, want) => {
+    expect(sewingFactsOf(text)).toEqual([expect.objectContaining(want)]);
+  });
+
+  it.each(["окно шириной 2.4", "плотные на окно шириной 2.4", "кухня, окно 2.4 шириной и 2.6 высотой, тюль", "лента по бокам, шов 2"])("not a sewing fact: «%s»", (text) => {
+    expect(sewingFactsOf(text)).toEqual([]);
+  });
+
+  it("blackout (BO) curtain: «плотные Blek 24, ширина ткани 2.8, не переворачиваем, двойной подгиб 10 см» → drops of 2.8, 5 seams, top + hem", () => {
+    const input = smartInputFromParse(roughParse("плотные Blek 24 на ленте 1:2, ширина ткани 2.8, не переворачиваем, двойной подгиб 10 см"));
+    expect(input.positions[0].items[0]).toMatchObject({ type: "curtain", role: "blackout", rollWidth: 2.8, cut: "height", hem: 0.1 });
+    const l = suggestLines({ positions: [{ ...input.positions[0], openings: [{ width: 2.4, height: 2.6 }] }] }, CATALOG).positions[0].lines;
+    // 2.4 × 2 = 4.8 / 2.8 → 2 drops (a pair: 4 edges)
+    expect(renderFx(l.find((x) => x.kind === "tape")!.fx!)).toBe("2 × 2.8");
+    expect(renderFx(l.find((x) => x.kind === "work")!.fx!)).toBe("2.6 × 4 + 5.6 × 5");
+    expect(l.find((x) => x.kind === "work")!.why).toContain("5 горизонтальных швов: лента 2 + двойной подгиб снизу 3");
+    expect(renderFx(l.find((x) => x.kind === "fabric")!.fx!)).toBe("(2.6 + 0.1 + 2 × 0.1) × 2");
+  });
+
+  it("LV: «aizkari, auduma platums 300 cm, nepagriezt, 5 horizontālās šuves» → the same facts on the item", () => {
+    const facts = sewingFactsOf("aizkari, auduma platums 300 cm, nepagriezt, 5 horizontālās šuves, dubultā apmale 10 cm");
+    expect(facts.map((f) => [f.key, f.value])).toEqual([["roll", 3], ["cut", "height"], ["passes", 5], ["hem", 0.1]]);
+  });
+});
+
+/**
+ * The guard as a property: any sewing / size / fabric fact the parser recognises must change the numbers or become a question.
+ * A note holding a parsed fact while the calculation ignores it fails this test.
+ */
+describe("guard: a recognised fact changes the numbers or is asked — never only a note", () => {
+  const BASES = ["тюль Telamor на ленте 1:2", "плотные Blek 24 на ленте 1:2", "портьеры бархат на ленте 1:2", "деревянные жалюзи", "римская штора Dessi 12"];
+  const FACTS = ["ширина ткани 3.3", "тюль 3,2 м шириной", "ткань не переворачиваем", "ткань переворачиваем", "горизонтальных швов 5", "двойной подгиб 10 см", "низ подгиб 8 см", "šuves 4"];
+  const sig = (r: ReturnType<typeof suggestLines>) => JSON.stringify(r.positions[0].lines.map((l) => [l.kind, l.qty, l.fx ? renderFx(l.fx) : ""]));
+  const calcOf = (text: string) => {
+    const input = smartInputFromParse(roughParse(text));
+    // a size the facts can matter at: tall enough that the cut and the drops show
+    const pos = { ...input.positions[0], openings: [{ width: 2.5, height: 3.05 }] };
+    return { input, r: suggestLines({ positions: [pos] }, CATALOG) };
+  };
+  for (const base of BASES) for (const fact of FACTS) {
+    it(`«${base}» + «${fact}»`, () => {
+      const plain = calcOf(base).r;
+      const { r, input } = calcOf(`${base}, ${fact}`);
+      const changed = sig(r) !== sig(plain);
+      const asked = r.assumptions.some((a) => a.key === "unread" && a.text.includes(fact.split(" ")[0]));
+      // the cut said as the one the model would have taken anyway changes nothing: it must at least be on the item
+      const onItem = input.positions[0].items.some((i) => i.type === "curtain" && (i.cut !== undefined || i.passes !== undefined || i.hem !== undefined || i.rollWidth !== undefined))
+        || input.positions[0].items.some((i) => i.type === "roman" && i.rollWidth !== undefined);
+      expect(changed || asked || onItem, `«${fact}» on «${base}»: neither used nor asked`).toBe(true);
+      // and when nothing took it, it is asked
+      if (!changed && !onItem) expect(asked).toBe(true);
+    });
+  }
+
+  it("the model's note with facts (AI path) never stays the only place they live", () => {
+    const note = "ширина ткани 2.8; не переворачиваем; горизонтальных швов 5; двойной подгиб 10 см";
+    const out = EstimateParseOutput.parse({ positions: [{ productType: "curtains", widthM: 2.4, heightM: 2.6, blocks: [{ kind: "blackout", fabric: "Blek 24", fold: 2 }], note }] });
+    const fixed = applyTextFacts(`кухня 2.4×2.6 плотные Blek 24 1:2, ${note}`, out);
+    const facts = sewingFactsOf(fixed.positions[0].note);
+    expect(facts.length).toBe(4);
+    const item = smartInputFromParse(fixed).positions[0].items[0] as CurtainItem;
+    for (const f of facts) {
+      const used = f.key === "roll" ? item.rollWidth === f.value : f.key === "cut" ? item.cut === f.value : f.key === "passes" ? item.passes === f.value : item.hem === f.value;
+      expect(used || (fixed.positions[0].unread ?? []).includes(f.said), `${f.key} «${f.said}» only in the note`).toBe(true);
+    }
+  });
+});

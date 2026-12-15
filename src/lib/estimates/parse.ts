@@ -221,7 +221,6 @@ export type SewingFact =
 
 const KIND_OF_WORD: [RegExp, BlockKind][] = [[/^(?:тюл|вуал|tills|aizkar.*viegl)/iu, "tulle"], [/^(?:плотн|блэкаут|затемн|blackout|aptumš)/iu, "blackout"], [/^(?:портьер|бархат|samt)/iu, "curtain"]];
 const kindOfWord = (w: string | undefined): BlockKind | null => (w ? KIND_OF_WORD.find(([re]) => re.test(w))?.[1] ?? null : null);
-const NUMX = String.raw`(\d+(?:[.,]\d+)?)\s*(см|cm|мм|mm|м|m)?(?!\p{L})`;
 /** «330 см» → 3.3, «3.3 м» → 3.3, «330» → 3.3 (a fabric width in cm), «1.4» → 1.4. */
 const widthM = (v: string, unit?: string) => { const n = Number(v.replace(",", ".")); return unit && /^(?:см|cm)$/iu.test(unit) ? n / 100 : unit && /^(?:мм|mm)$/iu.test(unit) ? n / 1000 : unit ? n : n >= 20 ? n / 100 : n; };
 /** «10 см» → 0.1, «10» → 0.1 (a hem is said in cm), «0.1 м» → 0.1. */
@@ -235,33 +234,60 @@ const hemM = (v: string, unit?: string) => { const n = Number(v.replace(",", "."
 export function sewingFactsOf(text: string): SewingFact[] {
   const out: SewingFact[] = [];
   const t = text.replace(/\s+/g, " ");
-  // the fabric width: «тюль шириной 330 см», «ширина ткани 3.3», «рулон 280», «auduma platums 330»
-  const roll = new RegExp(String.raw`(?<!\p{L})(тюл\p{L}*|вуал\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*|портьер\p{L}*|блэкаут\p{L}*)\s+(?:[\p{L}\d-]+\s+){0,2}?(?:шириной|ширина|ширины)\s*(?:[—:–-]\s*)?${NUMX}|ширин\p{L}*\s+(ткан\p{L}*|тюл\p{L}*|рулон\p{L}*|полотн\p{L}*)\s*(?:[—:–-]\s*)?${NUMX}|(?<!\p{L})рулон\p{L}*\s*(?:[—:–-]\s*)?${NUMX}|(?:auduma|audums|rull\p{L}*)\s+platum\p{L}*\s*(?:[—:–-]\s*)?${NUMX}|platum\p{L}*\s+(?:audum\p{L}*|rull\p{L}*)\s*(?:[—:–-]\s*)?${NUMX}`, "giu");
-  for (const m of t.matchAll(roll)) {
-    const [v, u] = m[2] !== undefined ? [m[2], m[3]] : m[5] !== undefined ? [m[5], m[6]] : m[7] !== undefined ? [m[7], m[8]] : m[9] !== undefined ? [m[9], m[10]] : [m[11], m[12]];
-    const value = Math.round(widthM(v, u) * 1000) / 1000;
-    if (value >= 0.9 && value <= 5) out.push({ key: "roll", value, kind: kindOfWord(m[1] ?? m[4]), said: m[0].trim() });
+  const first = (list: RegExp[]) => { for (const re of list) { const m = re.exec(t); if (m) return m; } return null; };
+  const KIND = String.raw`(?<k>тюл\p{L}*|вуал\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*|портьер\p{L}*|блэкаут\p{L}*|затемн\p{L}*|бархат\p{L}*|audum\p{L}*|tills\p{L}*)`;
+  const V = String.raw`(?<v>\d+(?:[.,]\d+)?)\s*(?<u>см|cm|мм|mm|м|m)?(?!\p{L})`;
+  const SEP = String.raw`\s*(?:[—:–-]\s*)?`;
+  const R = (src: string) => new RegExp(src, "giu");
+  // the fabric width: «тюль шириной 330 см», «тюль 3,2 м шириной», «ширина ткани 280», «рулон 280», «auduma platums 300 cm»
+  const rolls = [
+    R(String.raw`(?<!\p{L})${KIND}\s+(?:(?!(?:окн|окон|карниз|шин|log|на\s)\p{L}*)[\p{L}\d-]+\s+){0,2}?(?:шириной|ширина|ширины)${SEP}${V}`),
+    R(String.raw`(?<!\p{L})${KIND}\s+(?:(?!(?:окн|окон|карниз|шин|log|на\s)\p{L}*)[\p{L}\d-]+\s+){0,2}?${V}\s+(?:шириной|в\s+ширину|ширины|platumā)`),
+    R(String.raw`ширин\p{L}*\s+(?<k>ткан\p{L}*|тюл\p{L}*|рулон\p{L}*|полотн\p{L}*|плотн\p{L}*)${SEP}${V}`),
+    R(String.raw`(?<!\p{L})рулон\p{L}*${SEP}${V}`),
+    R(String.raw`(?:audum\p{L}*|rull\p{L}*)\s+platum\p{L}*${SEP}${V}`),
+    R(String.raw`platum\p{L}*\s+(?:audum\p{L}*|rull\p{L}*)${SEP}${V}`),
+  ];
+  const seen = new Set<number>();
+  for (const re of rolls) for (const m of t.matchAll(re)) {
+    if (seen.has(m.index ?? -1)) continue;
+    const g = m.groups!;
+    const value = Math.round(widthM(g.v, g.u) * 1000) / 1000;
+    if (value >= 0.9 && value <= 5) { out.push({ key: "roll", value, kind: kindOfWord(g.k), said: m[0].trim() }); seen.add(m.index ?? -1); }
   }
   // the cut: «ткань не переворачиваем» / «не поворачивать» / «по высоте» → by height; «переворачиваем» / railroad → by width
-  const noTurn = /(?:(тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*)\s+)?(?:не\s+(?:перевора\p{L}*|повора\p{L}*|поворач\p{L}*|разворач\p{L}*)|без\s+поворот\p{L}*|nepagriez\p{L}*|negriez\p{L}*|(?:кро\p{L}*\s+)?(?:полотнами\s+)?по\s+высоте(?!\s*(?:[—:–-]\s*)?\d))/iu.exec(t);
-  const turn = noTurn ? null : /(?:(тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*)\s+)?(?<!не\s)(?:перевора\p{L}*|поворач\p{L}*|разворач\p{L}*|railroad\p{L}*|pagriez\p{L}*)/iu.exec(t);
-  if (noTurn) out.push({ key: "cut", value: "height", kind: kindOfWord(noTurn[1]), said: noTurn[0].trim() });
-  else if (turn) out.push({ key: "cut", value: "width", kind: kindOfWord(turn[1]), said: turn[0].trim() });
-  // horizontal seams: «горизонтальных швов — 5», «5 горизонтальных швов», «пять горизонтальных швов», «horizontālās šuves 5»
-  const words = Object.keys(NUM_WORDS).join("|");
-  const pm = new RegExp(String.raw`горизонтальн\p{L}*\s+шв\p{L}*\s*(?:[—:–-]\s*)?(\d+|${words})(?!\p{L})|(?<!\p{L})(\d+|${words})\s+горизонтальн\p{L}*\s+шв|horizontāl\p{L}*\s+šuv\p{L}*\s*(?:[—:–-]\s*)?(\d+)|(\d+)\s+horizontāl\p{L}*\s+šuv`, "iu").exec(t);
+  const noTurn = first([/(?:(?<k>тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*|audum\p{L}*)\s+)?(?:не\s+(?:перевора\p{L}*|повора\p{L}*|поворач\p{L}*|разворач\p{L}*)|без\s+поворот\p{L}*|nepagriez\p{L}*|negriez\p{L}*|(?:кро\p{L}*\s+)?(?:полотнами\s+)?по\s+высоте(?!\s*(?:[—:–-]\s*)?\d))/iu]);
+  const turn = noTurn ? null : first([/(?:(?<k>тюл\p{L}*|ткан\p{L}*|полотн\p{L}*|плотн\p{L}*|audum\p{L}*)\s+)?(?<!не\s)(?:перевора\p{L}*|поворач\p{L}*|разворач\p{L}*|railroad\p{L}*|pagriez\p{L}*)/iu]);
+  if (noTurn) out.push({ key: "cut", value: "height", kind: kindOfWord(noTurn.groups?.k), said: noTurn[0].trim() });
+  else if (turn) out.push({ key: "cut", value: "width", kind: kindOfWord(turn.groups?.k), said: turn[0].trim() });
+  // horizontal seams: «горизонтальных швов — 5», «5 горизонтальных швов», «пять швов по горизонтали», «šuves 5», «5 horizontālās šuves»
+  const N = String.raw`(?<n>\d+|${Object.keys(NUM_WORDS).join("|")})(?!\p{L})`;
+  const pm = first([
+    new RegExp(String.raw`горизонтальн\p{L}*\s+шв\p{L}*${SEP}${N}`, "iu"),
+    new RegExp(String.raw`(?<!\p{L})${N}\s+горизонтальн\p{L}*\s+шв`, "iu"),
+    new RegExp(String.raw`(?<!\p{L})${N}\s+шв\p{L}*\s+по\s+горизонтал`, "iu"),
+    new RegExp(String.raw`шв\p{L}*\s+по\s+горизонтал\p{L}*${SEP}${N}`, "iu"),
+    new RegExp(String.raw`(?:horizontāl\p{L}*\s+)?šuv\p{L}*${SEP}${N}`, "iu"),
+    new RegExp(String.raw`(?<!\p{L})${N}\s+(?:horizontāl\p{L}*\s+)?šuv`, "iu"),
+  ]);
   if (pm) {
-    const w = (pm[1] ?? pm[2] ?? pm[3] ?? pm[4]).toLowerCase();
+    const w = pm.groups!.n.toLowerCase();
     const n = /^\d+$/.test(w) ? Number(w) : NUM_WORDS[w];
     if (n >= 1 && n <= 12) out.push({ key: "passes", value: n, kind: null, said: pm[0].trim() });
   }
-  // a bottom double hem: «низ: двойной подгиб 10 см», «подгиб двойной 10», «dubultā vīle 10 cm»
-  const hm = new RegExp(String.raw`двойн\p{L}*\s+подгиб\p{L}*\s*(?:[—:–-]\s*)?(?:на\s+|по\s+)?(?:${NUMX})?|подгиб\p{L}*\s+двойн\p{L}*\s*(?:[—:–-]\s*)?(?:на\s+|по\s+)?(?:${NUMX})?|dubult\p{L}*\s+(?:ielocījum|vīl|apmal)\p{L}*\s*(?:[—:–-]\s*)?(?:${NUMX})?`, "iu").exec(t);
+  // the bottom hem: «низ: двойной подгиб 10 см», «подгиб двойной 8», «низ подгиб 8 см», «dubultā apmale», «apakšmala 10 cm»
+  const hm = first([
+    new RegExp(String.raw`двойн\p{L}*\s+подгиб\p{L}*${SEP}(?:на\s+|по\s+)?(?:${V})?`, "iu"),
+    new RegExp(String.raw`подгиб\p{L}*\s+двойн\p{L}*${SEP}(?:на\s+|по\s+)?(?:${V})?`, "iu"),
+    new RegExp(String.raw`(?:низ\p{L}*|снизу)${SEP}(?:\p{L}+\s+)?подгиб\p{L}*${SEP}(?:на\s+|по\s+)?${V}`, "iu"),
+    new RegExp(String.raw`подгиб\p{L}*\s+(?:низа|снизу|внизу)${SEP}(?:на\s+|по\s+)?${V}`, "iu"),
+    new RegExp(String.raw`dubult\p{L}*\s+(?:ielocījum|vīl|apmal|apakšmal)\p{L}*${SEP}(?:${V})?`, "iu"),
+    new RegExp(String.raw`apakš(?:mal|vīl)\p{L}*${SEP}${V}`, "iu"),
+  ]);
   if (hm) {
-    const v = hm[1] ?? hm[3] ?? hm[5];
-    const u = hm[2] ?? hm[4] ?? hm[6];
-    const value = v ? Math.round(hemM(v, u) * 1000) / 1000 : 0.1;
-    if (value > 0 && value <= 0.5) out.push({ key: "hem", value, kind: null, said: hm[0].trim() + (v ? "" : " (глубина не названа — взято 10 см)") });
+    const g = hm.groups ?? {};
+    const value = g.v ? Math.round(hemM(g.v, g.u) * 1000) / 1000 : 0.1;
+    if (value > 0 && value <= 0.5) out.push({ key: "hem", value, kind: null, said: hm[0].trim() + (g.v ? "" : " (глубина не названа — взято 10 см)") });
   }
   return out;
 }

@@ -193,6 +193,8 @@ export type LessonDTO = {
   id: string; rule: string; business: string | null; status: string; ownerDirect: boolean; hard: boolean;
   /** Где правило реально учитывается (только подключённые помощники); пусто — запомнено, но пока не применяется. */
   usedBy: string[]; createdAt: string; hits: number;
+  /** Область правила: «estimates» — правила разбора смет (свой раздел «Сметы»). */
+  area?: string;
   /** Правило предложил менеджер (его комментарий): действует только после «Принять» владельца. */
   proposedBy?: string | null;
 };
@@ -209,7 +211,9 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
   }
   const fromManager = lessons.filter((l) => l.status === "candidate" && l.proposedBy);
   const ask = lessons.filter((l) => l.status === "candidate" && !l.proposedBy);
-  const active = lessons.filter((l) => l.status === "active");
+  const active = lessons.filter((l) => l.status === "active" && l.area !== "estimates");
+  // правила смет (выучены на правках владельца и из «Что не так?») — свой раздел
+  const estimates = lessons.filter((l) => l.status === "active" && l.area === "estimates");
   if (!lessons.length) {
     return (
       <section aria-label={t("autopilot.aiTabs.chemuNauchilsyaIi")} className="card px-4 py-6 text-body">
@@ -250,6 +254,12 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
         <div>
           <h2 className="text-h">{t("autopilot.aiTabs.deystvuyutSeychas", { length: active.length })}</h2>
           <ul className="card mt-2 divide-y divide-line">{active.map(row)}</ul>
+        </div>
+      )}
+      {estimates.length > 0 && (
+        <div>
+          <h2 className="text-h">{t("autopilot.aiTabs.smety", { length: estimates.length })} <InfoTip text={t("autopilot.aiTabs.smetyHint")} /></h2>
+          <ul className="card mt-2 divide-y divide-line">{estimates.map(row)}</ul>
         </div>
       )}
     </section>

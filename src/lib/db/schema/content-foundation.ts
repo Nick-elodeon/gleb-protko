@@ -70,7 +70,7 @@ export type LessonConstraint =
   | { type: "banned_words"; words: string[] }
   | { type: "quiet_hours"; from?: number; to?: number; weekdays?: number[] }
   | { type: "require_review"; fn: string };
-export const LESSON_AREAS = ["design", "caption", "ads", "reply", "video", "plan", "leads", "finance", "brief"] as const;
+export const LESSON_AREAS = ["design", "caption", "ads", "reply", "video", "plan", "leads", "finance", "brief", "estimates"] as const;
 export type LessonArea = (typeof LESSON_AREAS)[number];
 
 /**
@@ -83,7 +83,7 @@ export const designLessons = pgTable("design_lessons", {
   business: businessEnum("business"),
   /** brand | shared */
   scope: text("scope").notNull().default("brand"),
-  /** design | caption | ads | reply | video | plan | leads | finance | brief */
+  /** design | caption | ads | reply | video | plan | leads | finance | brief | estimates */
   area: text("area").notNull().default("design"),
   rule: text("rule").notNull(),
   evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),

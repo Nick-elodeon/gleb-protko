@@ -3,6 +3,7 @@
  * mechanisms) and the calculation rules. The editable document lives in `estimates.doc` (src/lib/estimates/types.ts).
  */
 import { pgTable, uuid, text, integer, jsonb, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { ts } from "./_helpers";
 import { contacts, orders } from "./crm";
 import type { EstimateDoc, EstimateStatus } from "../../estimates/types";
@@ -64,3 +65,28 @@ export const estimateRules = pgTable("estimate_rules", {
   note: text("note").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/**
+ * 0053: estimates learn from the owner's corrections (src/lib/estimates/learn.ts). One row per estimate made from a description:
+ * the parser's first result (`draft`, a LearnShape), the shape the next diff starts from (`base`, the last learned one; null = draft),
+ * the final estimate as a worked example for similar descriptions (`example`), the lessons the parser had (`lesson_ids`) and when the
+ * edits of one session are learned (`due_at`: 2 minutes after the last edit).
+ */
+export const estimateLearning = pgTable("estimate_learning", {
+  estimateId: uuid("estimate_id").primaryKey().references(() => estimates.id, { onDelete: "cascade" }),
+  sourceText: text("source_text").notNull().default(""),
+  /** The estimate's notes before the description was parsed (a re-parse puts them back, without the parser's own notes). */
+  preNotes: text("pre_notes").notNull().default(""),
+  draft: jsonb("draft").$type<Record<string, unknown>>().notNull(),
+  base: jsonb("base").$type<Record<string, unknown>>(),
+  example: jsonb("example").$type<{ text: string; result: string; kinds: string[] }>(),
+  lessonIds: text("lesson_ids").array().notNull().default(sql`'{}'::text[]`),
+  edits: integer("edits").notNull().default(0),
+  events: integer("events").notNull().default(0),
+  dueAt: ts("due_at"),
+  learnedAt: ts("learned_at"),
+  lastResult: jsonb("last_result").$type<Record<string, unknown>>(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [index("estimate_learning_due_idx").on(t.dueAt)]);
+export type EstimateLearning = typeof estimateLearning.$inferSelect;

@@ -99,6 +99,9 @@ export const Q = {
   seriesExtend: "series-extend",
   // HomeStory blinds: daily 03:20 Riga — supplier catalogs (ZALUZI.LV, Dextera) + the price watch; one summary to the owner (src/lib/suppliers/watch.ts)
   suppliersNightly: "suppliers-nightly",
+  // Estimates learn from the owner's corrections: { estimateId? } learns every estimate whose edits are due (2 min after the last edit;
+  // also every 5 min as a sweep). Claimed once, never retried (a model call; the next session learns what was missed).
+  estimateLearn: "estimate-learn",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */
@@ -148,6 +151,7 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   if (name === Q.transcribeAsset) return b.send(name, data, { retryLimit: 1, retryDelay: 120, expireInSeconds: 4 * 3600, ...opts });
   // the proxy of a big video at low priority: it waits and pauses for every montage / caption job, so it may take hours on a busy day
   if (name === Q.proxyAsset) return b.send(name, data, { retryLimit: 1, retryDelay: 300, expireInSeconds: 4 * 3600, ...opts });
+  if (name === Q.estimateLearn) return b.send(name, data, { retryLimit: 0, expireInSeconds: 10 * 60, ...opts });
   if (name === Q.adsOffice) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });
   // AI calls per idea: a cut-off job leaves the «разбираем» mark to expire (30 min), the person presses again; no paid retry
   if (name === Q.ideaAnalyse) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });

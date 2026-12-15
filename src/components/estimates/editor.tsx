@@ -35,7 +35,10 @@ const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"),
 const STATUS_TONE: Record<EstimateStatus, "neutral" | "info" | "ok" | "warn"> = { draft: "neutral", ready: "info", sent: "info", accepted: "ok", archived: "warn" };
 const LANGS: EstimateLang[] = ["lv", "ru", "en"];
 
-export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, requisites }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string }) {
+/** Learning: the rules the last parse of the description had, and whether there is a description to parse again. */
+type Learned = { rules: string[]; hasText: boolean };
+
+export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, requisites, learned: learned0 = { rules: [], hasText: false } }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned }) {
   const router = useRouter();
   const toast = useToast();
   // «ƒ Показать формулы»: remembered in this browser
@@ -133,12 +136,40 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     setFilling(true);
     await flush();
     try {
-      const res = await api<{ estimate: { doc: EstimateDoc; rev: number }; parse: { mode: string; reasonText: string | null; positions: number } }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "parse", text: fillText, mode: fillMode, rev: revRef.current } });
+      const res = await api<{ estimate: { doc: EstimateDoc; rev: number }; parse: { mode: string; reasonText: string | null; positions: number }; learned?: Learned }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "parse", text: fillText, mode: fillMode, rev: revRef.current } });
       setDoc(res.estimate.doc); revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
+      if (res.learned) { setLearned(res.learned); setTaught(null); }
       dirty.current = false; setSave("saved"); setFillText("");
       if (res.parse.mode === "simple") toast.show({ text: `${res.parse.reasonText ?? ""} ${t("estimates.ui.simpleFilled", { n: res.parse.positions })}`.trim(), tone: "neutral", ms: 9000 });
       else toast.ok(t("estimates.ui.filled", { n: res.parse.positions }));
     } catch (e) { toast.error(e); } finally { setFilling(false); }
+  };
+
+  // ---------------------------------------------------------------- learning: «Что не так?» → a rule at once; «Пересчитать по тексту заново»
+  const [learned, setLearned] = useState<Learned>(learned0);
+  const [taught, setTaught] = useState<{ rule: string; reparsed: boolean; offer: boolean } | null>(null);
+  const [teaching, setTeaching] = useState(false);
+  const teach = async (text: string): Promise<boolean> => {
+    setTeaching(true);
+    await flush();
+    try {
+      const res = await api<{ lesson: { rule: string }; reparsed: boolean; canReparse: boolean; estimate: { doc: EstimateDoc; rev: number } | null; learned: Learned }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "teach", text, rev: revRef.current } });
+      if (res.estimate) adopt(res.estimate);
+      setLearned(res.learned);
+      setTaught({ rule: res.lesson.rule, reparsed: res.reparsed, offer: !res.reparsed && res.canReparse });
+      return true;
+    } catch (e) { toast.error(e); return false; } finally { setTeaching(false); }
+  };
+  const reparse = async () => {
+    if (!window.confirm(t("estimates.learn.reparseConfirm"))) return;
+    setTeaching(true);
+    await flush();
+    try {
+      const res = await api<{ estimate: { doc: EstimateDoc; rev: number }; learned: Learned }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "reparse", rev: revRef.current } });
+      adopt(res.estimate); setLearned(res.learned);
+      setTaught((x) => (x ? { ...x, reparsed: true, offer: false } : x));
+      toast.ok(t("estimates.learn.reparsed"));
+    } catch (e) { toast.error(e); } finally { setTeaching(false); }
   };
 
   // ---------------------------------------------------------------- «Подобрать строки» and assumption chips (smart fill on the server)
@@ -257,6 +288,10 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             <label className="flex items-center gap-1.5 text-small"><input type="radio" checked={fillMode === "replace"} onChange={() => setFillMode("replace")} />{t("estimates.ui.fillReplace")}</label>
           </div>
         </section>
+      )}
+
+      {canWrite && (
+        <LearnBox learned={learned} taught={taught} busy={teaching} onTeach={teach} onReparse={() => void reparse()} />
       )}
 
       {/* ---------------- Pasūtījuma parametri (C11..J15) */}
@@ -428,6 +463,43 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       </div>
     </div>
     </FxContext.Provider>
+  );
+}
+
+/**
+ * «Что не так? Напишите — система запомнит»: one line and a button; the rule is shown back («Запомнил: …»). «Учтено правил: N» opens
+ * the list of the rules the description was parsed with.
+ */
+function LearnBox({ learned, taught, busy, onTeach, onReparse }: { learned: Learned; taught: { rule: string; reparsed: boolean; offer: boolean } | null; busy: boolean; onTeach: (text: string) => Promise<boolean>; onReparse: () => void }) {
+  const [text, setText] = useState("");
+  const send = async () => { if (text.trim().length >= 4 && !busy && (await onTeach(text.trim()))) setText(""); };
+  return (
+    <section className="card p-4" aria-label={t("estimates.learn.title")}>
+      <label className="block text-small font-semibold text-ink" htmlFor="est-teach">{t("estimates.learn.title")}</label>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input id="est-teach" className="input min-w-[16rem] flex-1" value={text} maxLength={300} placeholder={t("estimates.learn.placeholder")}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send(); } }} />
+        <button type="button" className="btn-primary" disabled={busy || text.trim().length < 4} onClick={() => void send()}>{busy ? t("estimates.learn.busy") : t("estimates.learn.remember")}</button>
+      </div>
+      {taught && (
+        <p className="mt-2 text-small" role="status">
+          <span className="text-ok-text">{t("estimates.learn.remembered", { rule: taught.rule })}</span>
+          {taught.reparsed && <span className="text-muted"> {t("estimates.learn.reparsedToo")}</span>}
+        </p>
+      )}
+      {taught?.offer && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-small">
+          <span className="text-muted">{t("estimates.learn.offerHint")}</span>
+          <button type="button" className="btn-ghost" disabled={busy} onClick={onReparse}>{t("estimates.learn.reparse")}</button>
+        </div>
+      )}
+      {learned.rules.length > 0 && (
+        <details className="mt-2 text-micro text-muted">
+          <summary className="cursor-pointer" title={learned.rules.map((r) => `• ${r}`).join("\n")}>{t("estimates.learn.applied", { n: learned.rules.length })}</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{learned.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>
+        </details>
+      )}
+    </section>
   );
 }
 

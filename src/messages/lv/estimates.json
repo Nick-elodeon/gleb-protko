@@ -255,5 +255,18 @@
   "estimates.ui.why": "Kāpēc tā",
   "estimates.ui.width": "Loga platums",
   "estimates.ui.windows": "Logu skaits",
-  "estimates.ui.zone": "Piegādes zona"
+  "estimates.ui.zone": "Piegādes zona",
+  "estimates.learn.title": "Kas nav pareizi? Uzrakstiet — sistēma atcerēsies",
+  "estimates.learn.placeholder": "Piemēram: karnīzes garums vienmēr ir loga platums",
+  "estimates.learn.remember": "Atcerēties",
+  "estimates.learn.busy": "Atceros…",
+  "estimates.learn.remembered": "Atcerējos: «{rule}»",
+  "estimates.learn.reparsedToo": "Tāme pārrēķināta pēc teksta ar šo noteikumu.",
+  "estimates.learn.offerHint": "Tāme jau labota ar roku, tāpēc pozīcijas nav aiztiktas.",
+  "estimates.learn.reparse": "Pārrēķināt pēc teksta no jauna",
+  "estimates.learn.reparseConfirm": "Pozīcijas tiks saliktas no jauna pēc apraksta teksta, ņemot vērā visus noteikumus. Jūsu labojumi pozīcijās pazudīs. Turpināt?",
+  "estimates.learn.reparsed": "Pozīcijas saliktas no jauna pēc teksta",
+  "estimates.learn.applied": "Ņemti vērā noteikumi: {n}",
+  "estimates.learn.noText": "Šai tāmei nav apraksta teksta — nav no kā pārrēķināt.",
+  "estimates.learn.tooShort": "Uzrakstiet noteikumu nedaudz sīkāk."
 }

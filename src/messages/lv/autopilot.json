@@ -189,5 +189,8 @@
   "autopilot.runError.toPerson": "solis nodots cilvēkam.",
   "autopilot.runError.toRules": "parādīts aprēķins bez MI.",
   "autopilot.taskId.etotShagNaznachenDrugomu": "Šis solis ir uzdots citam darbiniekam — varat tikai apskatīt.",
-  "autopilot.taskId.resheniya": "← Lēmumi"
+  "autopilot.taskId.resheniya": "← Lēmumi",
+  "autopilot.aiTabs.smety": "Tāmes ({length})",
+  "autopilot.aiTabs.smetyHint": "Tāmes apraksta noteikumi: iemācīti no jūsu labojumiem tāmēs un no lauka «Kas nav pareizi?». Darbojas jau nākamajai tāmei; ✕ — noteikums vairs netiek ņemts vērā.",
+  "autopilot.autopilot.smety": "Tāmes"
 }

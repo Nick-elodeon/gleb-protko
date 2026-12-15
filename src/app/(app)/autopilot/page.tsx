@@ -76,7 +76,7 @@ async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; no
     body = <AutoTab d={d} processes={procs.map((p) => ({ key: p.key, title: p.title, group: p.group, levelWord: p.enabled ? levelWord(p.level) : tl("autopilot.common.vyklyuchen") }))} />;
   } else if (t === "lessons") {
     const rows = await listLessons(businesses);
-    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits, proposedBy: l.proposedBy }))} />;
+    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits, proposedBy: l.proposedBy, area: l.area }))} />;
   } else if (t === "limits") {
     const [stop, ai, agents] = await Promise.all([getStopState(), getAiStatus(now), agentBudgets(now).catch(() => [])]);
     const { getAgent } = await import("@/lib/ai");
@@ -110,6 +110,8 @@ const SUBTITLE: Record<string, string> = {
 const AGENT_WORD: Record<string, string> = { get daily_brief() { return tl("autopilot.autopilot.utrennyayaSvodka"); }, get carousel_composer() { return tl("autopilot.autopilot.posty"); }, get content_plan_writer() { return tl("autopilot.autopilot.kontentPlan"); }, get marketing_insights() { return tl("autopilot.autopilot.analizReklamy"); } };
 const AREA_AGENT: Record<string, string> = { brief: "daily_brief", caption: "carousel_composer", plan: "content_plan_writer", ads: "marketing_insights" };
 function usedBy(l: { area: string; agentKeys: string[] }): string[] {
+  // правила смет подключены к разбору описания сметы (src/lib/estimates/learn.ts), не через общий контур
+  if (l.area === "estimates") return [tl("autopilot.autopilot.smety")];
   const keys = l.agentKeys.length ? l.agentKeys : [AREA_AGENT[l.area]].filter(Boolean);
   return [...new Set(keys)].filter((k) => lessonsWired(k)).map((k) => AGENT_WORD[k]);
 }

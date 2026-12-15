@@ -189,5 +189,8 @@
   "autopilot.runError.toPerson": "шаг передан человеку.",
   "autopilot.runError.toRules": "показан расчёт без ИИ.",
   "autopilot.taskId.etotShagNaznachenDrugomu": "Этот шаг назначен другому сотруднику — вы можете только посмотреть.",
-  "autopilot.taskId.resheniya": "← Ждут вас"
+  "autopilot.taskId.resheniya": "← Ждут вас",
+  "autopilot.aiTabs.smety": "Сметы ({length})",
+  "autopilot.aiTabs.smetyHint": "Правила разбора описания сметы: выучены на ваших правках смет и из поля «Что не так?». Действуют на следующую смету сразу; ✕ — правило больше не учитывается.",
+  "autopilot.autopilot.smety": "Сметы"
 }

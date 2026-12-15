@@ -37,6 +37,8 @@ export async function estimateFromBot(o: { user: User; session: Session; text: s
   const { rules, catalog } = await calcContext();
   const p = await parseToDoc(body, { rules, catalog, actor: userActor(o.user.id) });
   const e = await createEstimate({ doc: p.doc, source: o.via === "voice" ? "voice" : "telegram", sourceText: body }, { id: o.user.id });
+  const { captureDraft } = await import("./learn");
+  await captureDraft(e.id, { sourceText: body, doc: e.doc, lessonIds: p.lessonIds }).catch((err) => console.error("[estimate-learn] capture", (err as Error).message));
   const r = calcEstimate(e.doc, rules, catalog);
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const lines = e.doc.positions.slice(0, 8).map((pos, i) => {

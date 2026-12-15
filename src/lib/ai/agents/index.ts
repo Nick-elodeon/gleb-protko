@@ -17,3 +17,5 @@ export { videoEdlAgent, VideoEdlInput, VIDEO_EDL_RULES } from "@/lib/video-edito
 export { unsubscribeIntentAgent } from "@/lib/messaging/unsubscribe-gray";
 // «Расчёт смет» HomeStory: описание (текст / голосовое из бота) → черновик сметы.
 export { estimateParserAgent } from "@/lib/estimates/parse";
+// … and learns from the owner's corrections of those drafts (rules for the parser).
+export { estimateLearnerAgent } from "@/lib/estimates/learn";

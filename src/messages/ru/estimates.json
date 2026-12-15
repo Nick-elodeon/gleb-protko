@@ -255,5 +255,18 @@
   "estimates.ui.why": "Почему так",
   "estimates.ui.width": "Ширина окна",
   "estimates.ui.windows": "Количество окон",
-  "estimates.ui.zone": "Зона доставки"
+  "estimates.ui.zone": "Зона доставки",
+  "estimates.learn.title": "Что не так? Напишите — система запомнит",
+  "estimates.learn.placeholder": "Например: ширина карниза — это всегда ширина окна",
+  "estimates.learn.remember": "Запомнить",
+  "estimates.learn.busy": "Запоминаю…",
+  "estimates.learn.remembered": "Запомнил: «{rule}»",
+  "estimates.learn.reparsedToo": "Смета пересчитана по тексту с этим правилом.",
+  "estimates.learn.offerHint": "Смету уже правили вручную, поэтому позиции не тронуты.",
+  "estimates.learn.reparse": "Пересчитать по тексту заново",
+  "estimates.learn.reparseConfirm": "Позиции будут собраны заново из текста описания с учётом всех правил. Ваши правки в позициях пропадут. Продолжить?",
+  "estimates.learn.reparsed": "Позиции собраны заново по тексту",
+  "estimates.learn.applied": "Учтено правил: {n}",
+  "estimates.learn.noText": "У этой сметы нет текста описания — пересчитывать не из чего.",
+  "estimates.learn.tooShort": "Напишите правило чуть подробнее."
 }

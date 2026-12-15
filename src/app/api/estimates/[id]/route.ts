@@ -7,6 +7,7 @@ import {
   getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
+import { captureDraft, learnedInfo, noteEdit, reparseEstimate, teachFromWords } from "@/lib/estimates/learn";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
 import type { Estimate } from "@/lib/db/schema";
 
@@ -16,6 +17,8 @@ const idOf = async (c: Ctx) => uuidParam((await c.params).id, "Смета");
 
 /** Every estimate in a response goes through `estimateFor`: purchase prices only for those who see the cost section. */
 const view = (s: Session, e: Estimate) => estimateFor(s, e);
+/** Learning: an edit of an estimate made from a description is learned 2 minutes after the last one (never blocks the edit). */
+const learnLater = (id: string, final = false) => noteEdit(id, { final }).catch((err) => console.error("[estimate-learn] note", (err as Error).message));
 const stale = (s: Session, err: unknown) => {
   if (err instanceof StaleEstimate) return json({ error: err.message, estimate: view(s, err.current) }, 409);
   throw err;
@@ -34,9 +37,14 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   const id = await idOf(ctx);
   const b = await parseBody(req, Save);
   try {
-    return json({ estimate: view(s, await saveEstimate(id, b.doc, b.rev, { status: b.status, keepCost: !canSeeCost(s) })) });
+    const saved = await saveEstimate(id, b.doc, b.rev, { status: b.status, keepCost: !canSeeCost(s) });
+    await learnLater(id, !!b.status && FINAL.has(b.status));
+    return json({ estimate: view(s, saved) });
   } catch (e) { return stale(s, e); }
 });
+
+/** «Готова» / «Отправлена» / «Принята»: the estimate is final — learned right away. */
+const FINAL = new Set<string>(["ready", "sent", "accepted"]);
 
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("duplicate") }),
@@ -45,6 +53,9 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("link_order"), orderId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("to_quote") }),
   z.object({ action: z.literal("refresh_prices"), rev: z.number().int().min(1) }),
+  // «Что не так? Напишите — система запомнит» and «Пересчитать по тексту заново»
+  z.object({ action: z.literal("teach"), text: z.string().trim().min(4).max(300), rev: z.number().int().min(1) }),
+  z.object({ action: z.literal("reparse"), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40),
     choice: z.object({ key: z.string().max(40), item: z.number().int().min(0).optional(), value: z.string().max(40) }).optional() }),
 ]);
@@ -57,7 +68,23 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   await assertEstimateLinks(s, { orderId: e.orderId });
   switch (b.action) {
     case "duplicate": return json({ estimate: view(s, await duplicateEstimate(id, { id: s.userId })) }, 201);
-    case "status": return json({ estimate: view(s, await setStatus(id, b.status)) });
+    case "status": {
+      const saved = await setStatus(id, b.status);
+      if (FINAL.has(b.status)) await learnLater(id, true);
+      return json({ estimate: view(s, saved) });
+    }
+    case "teach": {
+      try {
+        const r = await teachFromWords(id, b.text, b.rev, s.userId);
+        return json({ lesson: r.lesson, reparsed: r.reparsed, canReparse: r.canReparse, parse: r.parse, estimate: r.estimate ? view(s, r.estimate) : null, learned: await learnedInfo(id) });
+      } catch (err) { return stale(s, err); }
+    }
+    case "reparse": {
+      try {
+        const r = await reparseEstimate(id, b.rev, userActor(s.userId));
+        return json({ estimate: view(s, r.estimate), parse: r.parse, learned: await learnedInfo(id) });
+      } catch (err) { return stale(s, err); }
+    }
     case "link_order": {
       await assertEstimateLinks(s, { orderId: b.orderId });
       return json({ estimate: view(s, await linkOrder(id, b.orderId)) });
@@ -66,6 +93,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     case "suggest": {
       try {
         const r = await suggestPosition(id, b.rev, b.positionId, b.choice);
+        await learnLater(id);
         return json({ ...r, estimate: view(s, r.estimate) });
       } catch (err) { return stale(s, err); }
     }
@@ -84,7 +112,9 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       const base = { ...e.doc, positions: b.mode === "append" ? e.doc.positions.filter(used) : [] };
       const r = await parseToDoc(b.text, { rules, catalog, actor: userActor(s.userId), entityId: id, base });
       const saved = await saveEstimate(id, r.doc, e.rev);
-      return json({ estimate: view(s, saved), parse: { mode: r.mode, reasonText: r.reasonText, positions: r.positions } });
+      await captureDraft(id, { sourceText: b.text, doc: saved.doc, preNotes: e.doc.notes, lessonIds: r.lessonIds, append: b.mode === "append" && base.positions.length > 0 })
+        .catch((err) => console.error("[estimate-learn] capture", (err as Error).message));
+      return json({ estimate: view(s, saved), parse: { mode: r.mode, reasonText: r.reasonText, positions: r.positions }, learned: await learnedInfo(id) });
     }
   }
 });

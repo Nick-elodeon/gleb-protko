@@ -374,6 +374,14 @@ async function main() {
   });
   await b.schedule(Q.suppliersNightly, "20 3 * * *", null, { tz, retryLimit: 0, expireInSeconds: 60 * 60 });
 
+  // Estimates learn from the owner's corrections (src/lib/estimates/learn.ts): due sessions 2 min after the last edit, a 5-minute sweep.
+  await b.work(Q.estimateLearn, { localConcurrency: 1 }, async () => {
+    const { runDueLearning } = await import("@/lib/estimates/learn");
+    const r = await runDueLearning();
+    if (r.estimates) console.log("[estimate-learn]", JSON.stringify(r));
+  });
+  await b.schedule(Q.estimateLearn, "*/5 * * * *", null, { tz, retryLimit: 0, expireInSeconds: 10 * 60, singletonKey: "estimate-learn-sweep" });
+
   // M1-2: Meta read-only sync. One queue, a keyed schedule per job kind (hours are cabinet time inside the job; cron is Riga time).
   await b.work<{ job: string; accountId?: string }>(Q.adsSyncMeta, { localConcurrency: 1 }, async (jobs: Job<{ job: string; accountId?: string }>[]) => {
     const { runMetaSync, SYNC_JOBS } = await import("@/lib/ads/sync");

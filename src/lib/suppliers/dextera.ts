@@ -13,7 +13,7 @@ import type { DConfig, DMeasure, DSelect, SessionStore } from "./types";
 
 export const DEXTERA_BASE = "https://didmena.dextera.lt";
 
-const ALLOWED = /^\/(web\/login$|en\/?$|en\/shop(\/category\/[\w-]+(\/page\/\d+)?|\/product\/[\w-]+|\/page\/\d+)?$|sale_product_configurator\/adjust_selections_website$|sale\/get_combination_info_website$)/;
+const ALLOWED = /^\/(([a-z]{2}(_[A-Z]{2})?\/)?web\/login(\?[^#]*)?$|en\/?$|en\/shop(\/category\/[\w-]+(\/page\/\d+)?|\/product\/[\w-]+|\/page\/\d+)?$|sale_product_configurator\/adjust_selections_website$|sale\/get_combination_info_website$)/;
 export function assertSafePath(path: string) {
   if (/\/shop\/(cart|change_pricelist|checkout|address|payment|confirm)/i.test(path) || !ALLOWED.test(path)) throw new SupplierError("bad", `forbidden path ${path}`);
 }
@@ -40,12 +40,25 @@ export class DexteraClient {
   /** The login form flow. Throws SupplierError("auth") when Odoo shows the login page again. */
   async login(): Promise<string> {
     const c = await this.store.creds();
-    const page = await this.get("/web/login", null);
+    // 15.12 live: GET /web/login answers 302 (language prefix, e.g. /lt/web/login or /en/web/login): follow the redirects on the
+    // same site (max 5), keeping the session cookie each answer sets; the form is posted to the path that showed it
+    let path = "/en/web/login";
+    let pre: string | null = null;
+    let page = await this.get(path, null);
+    for (let hop = 0; hop < 5 && page.status >= 300 && page.status < 400; hop++) {
+      pre = sessionFrom(page) ?? pre;
+      const loc = page.headers.get("location") ?? "";
+      let next: URL;
+      try { next = new URL(loc, `${this.base}${path}`); } catch { break; }
+      if (next.origin !== new URL(this.base).origin) break;
+      path = `${next.pathname}${next.search}`;
+      page = await this.get(path, pre);
+    }
     const html = await page.text();
     const csrf = inputs(html).find((i) => i.name === "csrf_token")?.value;
-    const pre = sessionFrom(page);
-    if (!csrf) throw new SupplierError(page.status >= 500 ? "network" : "bad", "csrf_token not found", page.status);
-    const res = await politeFetch("dextera", `${this.base}/web/login`, {
+    pre = sessionFrom(page) ?? pre;
+    if (!csrf) throw new SupplierError(page.status >= 500 ? "network" : "bad", `csrf_token not found (${path})`, page.status);
+    const res = await politeFetch("dextera", `${this.base}${path.split("?")[0]}`, {
       method: "POST", redirect: "manual",
       headers: { "Content-Type": "application/x-www-form-urlencoded", ...(pre ? { Cookie: `session_id=${pre}` } : {}) },
       body: new URLSearchParams({ csrf_token: csrf, login: c.login, password: c.password, redirect: "/" }).toString(),

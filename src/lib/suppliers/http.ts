@@ -3,6 +3,7 @@
  * starts, 8 s timeout, 2 retries on a network error / timeout / 5xx (never on 4xx). `fetch` is the global one (mocked in tests).
  */
 import type { SupplierId } from "../db/schema/suppliers";
+import { agentFor, chainErrorOf, knownAgent, requestVia } from "./tls";
 
 export class SupplierError extends Error {
   /** auth — login refused; session — the session ended; size — size not allowed; network — no answer; bad — unexpected answer. */
@@ -36,7 +37,19 @@ export async function politeFetch(s: SupplierId, url: string, init: RequestInit)
   for (let attempt = 0; attempt <= LIMITS.retries; attempt++) {
     const release = await acquire(s);
     try {
-      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(LIMITS.timeoutMs) });
+      const host = new URL(url).hostname;
+      const via = url.startsWith("https:") ? knownAgent(host) : null;
+      let res: Response;
+      if (via) res = await requestVia(via, url, init, LIMITS.timeoutMs);
+      else {
+        try { res = await fetch(url, { ...init, signal: AbortSignal.timeout(LIMITS.timeoutMs) }); }
+        catch (e) {
+          // the server's certificate chain is incomplete (dborders.com): fetch the intermediate like a browser does, then verify fully
+          const agent = chainErrorOf(e) ? await agentFor(host).catch(() => null) : null;
+          if (!agent) throw e;
+          res = await requestVia(agent, url, init, LIMITS.timeoutMs);
+        }
+      }
       if (res.status >= 500 && attempt < LIMITS.retries) { last = new SupplierError("network", `HTTP ${res.status}`, res.status); continue; }
       return res;
     } catch (e) {

@@ -15,7 +15,22 @@ const URL_API = "/api/suppliers/accounts";
 
 /** One card per supplier: status, the owner's fields (password write-only), «Сохранить и проверить» / «Проверить вход». */
 export function SuppliersPanel({ accounts }: { accounts: Account[] }) {
-  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}<SnapshotCard /></div>;
+  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}{accounts.some((a) => a.status === "ok") && <SyncNow />}<SnapshotCard /></div>;
+}
+
+/** «Обновить каталог сейчас»: the nightly sync (catalog of every connected supplier + price check) started now. */
+function SyncNow() {
+  const toast = useToast(); const [pending, start] = useTransition();
+  const run = () => start(async () => {
+    const r = await fetch(URL_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "syncNow" }) });
+    if (r.ok) toast.ok(t("suppliers.sync.started")); else toast.show({ text: t("suppliers.toast.fail"), tone: "bad" });
+  });
+  return (
+    <section className="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="supplier-sync">
+      <p className="text-sm text-muted">{t("suppliers.sync.lead")}</p>
+      <button type="button" className="btn min-h-[44px]" disabled={pending} onClick={run}>{t("suppliers.sync.btn")}</button>
+    </section>
+  );
 }
 
 /** «Запасные цены»: a price snapshot file (JSON) → fallback prices when the supplier does not answer. Live prices always win. */

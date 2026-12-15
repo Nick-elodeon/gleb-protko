@@ -42,7 +42,8 @@ async function upsert(s: SupplierId, key: string, v: { kind: string; path: strin
   const [cur] = await db().select().from(P).where(and(eq(P.supplier, s), eq(P.key, key)));
   if (cur) {
     const has = Object.keys(cur.config ?? {}).length > 0;
-    await db().update(P).set({ snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at, config: has ? mergeConfig(cur.config) : v.config, ...(cur.title && cur.kind ? {} : { title: cur.title || v.title, path: cur.title ? cur.path : v.path, kind: cur.kind || v.kind }), updatedAt: new Date() }).where(eq(P.id, cur.id));
+    // a product the live catalog has not synced yet takes the snapshot's configuration as is (an earlier import may have left it unusable)
+    await db().update(P).set({ snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at, config: has && cur.syncedAt ? mergeConfig(cur.config) : v.config, ...(cur.title && cur.kind ? {} : { title: cur.title || v.title, path: cur.title ? cur.path : v.path, kind: cur.kind || v.kind }), updatedAt: new Date() }).where(eq(P.id, cur.id));
   } else {
     await db().insert(P).values({ supplier: s, key, kind: v.kind, path: v.path, title: v.title, config: v.config, snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at });
   }
@@ -65,7 +66,9 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
         const n = normalizeZaluzi(raw, sec.at);
         if (n.key === "0-0-0-0") continue;
         const fields = n.fields as ZField[];
-        const colors: Record<string, { id: number; text: string; g?: string }[]> = n.colors.length ? { "*": n.colors } : {};
+        // the crawl took the colours of the default «выполнение»: key them by that option (the dialog looks colours up by it), «*» = any
+        const fulId = (raw.fulfillment as Raw | undefined)?.id;
+        const colors: Record<string, { id: number; text: string; g?: string }[]> = n.colors.length ? { "*": n.colors, ...(fulId !== undefined && fulId !== null ? { [String(fulId)]: n.colors } : {}) } : {};
         const config: ZConfig = { configurationId: n.configurationId ?? 0, fields, colors, priceFields: n.priceFields, ids: n.ids };
         await upsert("zaluzi", n.key, { kind: n.kind, path: n.path, title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot, at }, (old) => {
           const o = old as unknown as ZConfig;
@@ -93,8 +96,9 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
           return { name: String(o.name ?? o.n ?? ""), id: String(o.id ?? o.v ?? o.value ?? ""), variable: String(o.variable ?? o.var ?? o.value_name ?? ""), attributeId: o.attributeId !== undefined || o.attribute_id !== undefined ? String(o.attributeId ?? o.attribute_id) : null };
         });
         const selects: DSelect[] = n.sels.map((s) => ({
-          name: String(s.name ?? s.n ?? ""), attributeId: String(s.attributeId ?? s.attribute_id ?? s.a ?? ""), label: String(s.label ?? s.l ?? s.name ?? ""),
-          options: (Array.isArray(s.options ?? s.o) ? (s.options ?? s.o) as unknown[] : []).map((o) => (Array.isArray(o) ? { id: String(o[0]), text: String(o[1] ?? "") } : { id: String((o as Raw).id ?? (o as Raw).v), text: String((o as Raw).text ?? (o as Raw).t ?? ""), ...((o as Raw).selected ? { selected: true } : {}) })),
+          name: String(s.name ?? s.n ?? ""), attributeId: String(s.attributeId ?? s.attribute_id ?? s.attr ?? s.a ?? ""), label: String(s.label ?? s.l ?? s.name ?? ""),
+          // the 14.12 crawl keeps options as `opts: [{v, t}]` and the default as `def`
+          options: (Array.isArray(s.options ?? s.o ?? s.opts) ? (s.options ?? s.o ?? s.opts) as unknown[] : []).map((o) => (Array.isArray(o) ? { id: String(o[0]), text: String(o[1] ?? "") } : { id: String((o as Raw).id ?? (o as Raw).v), text: String((o as Raw).text ?? (o as Raw).t ?? ""), ...((o as Raw).selected || (s.def !== undefined && String(s.def) === String((o as Raw).id ?? (o as Raw).v)) ? { selected: true } : {}) })),
         }));
         // the fabric select's options: the snapshot fabrics when the crawl kept them per group only
         const fab = selects.find(isFabricSelect) ?? selects.find((s) => s.name === n.snapshot.fabricSelect);

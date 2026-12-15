@@ -82,6 +82,14 @@ function gridOf(raw: unknown, ws: number[], hs: number[]): (number | null)[][] |
 }
 
 /** dborders product of the crawl → { key, ids, path, config fields, snapshot }. Sizes in cm. */
+/** A crawl field `{id, name, type, req, opts:[{id, t, d}]}` (14.12) or a portal field as is → ZField. */
+function zFieldOf(f: unknown): Raw {
+  const x = (f ?? {}) as Raw;
+  if (x.fieldId !== undefined) return x;
+  const opts = arr(x.opts ?? x.options).map((o) => { const y = o as Raw; return { id: Number(y.id), text: String(y.t ?? y.text ?? ""), isDefault: !!(y.d ?? y.isDefault), visible: true }; });
+  return { fieldId: Number(x.id), fieldName: String(x.name ?? ""), type: String(x.type ?? "Text"), isRequired: x.req === true || x.req === "true", visible: true, options: opts };
+}
+
 export function normalizeZaluzi(p: Raw, at: string) {
   const t = (p.t ?? {}) as Raw;
   const ids = { rwg: idOf(t.rwg) ?? 0, swg: idOf(t.swg) ?? 0, type: idOf(t.type) ?? 0, subtype: idOf(t.sub ?? t.subtype) ?? 0 };
@@ -106,7 +114,7 @@ export function normalizeZaluzi(p: Raw, at: string) {
   const snapshot: Snapshot = { at, groups, colourGroup, options, defaultGroup: Object.keys(groups)[0] };
   return {
     key: `${ids.rwg}-${ids.swg}-${ids.type}-${ids.subtype}`, kind: names[0], path: names.filter(Boolean), title: names.slice(1).filter(Boolean).join(" · "),
-    configurationId: numOr(p.cfgId), fields: arr(p.fields), colors, priceFields: [...priceFields], ids, snapshot,
+    configurationId: numOr(p.cfgId), fields: arr(p.fields).map(zFieldOf), colors, priceFields: [...priceFields], ids, snapshot,
   };
 }
 

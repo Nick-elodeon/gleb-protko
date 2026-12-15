@@ -9,7 +9,7 @@ import { can, seesMoney } from "../auth/can";
 import { assertOrderId, assertContactBiz } from "../auth/biz-guard";
 import { t } from "@/i18n";
 import { ymd } from "../time";
-import { calcEstimate, findItem, livePrices, snapValid, type EstimateResult } from "./calc";
+import { calcEstimate, findItem, livePrices, settleLive, snapValid, type EstimateResult } from "./calc";
 import { DEFAULT_RULES, mergeRules } from "./rules";
 import { cloneDoc, newDoc } from "./blank";
 import { EstimateDoc, LINE_KEYS, type CatalogItem, type EstimateRules, type EstimateStatus } from "./types";
@@ -84,6 +84,13 @@ export function canWriteEstimates(s: Session | null | undefined): boolean {
  * «Pašizmaksas aprēķins» (purchase prices, margin): the owner, people with the finance right, and the estimators — whoever may write
  * estimates (review 16.12: «Маржа» for the owner AND the estimators). Never in the client's PDF.
  */
+/**
+ * Who may change a rule for new estimates from a formula card («Правило для новых смет…»): the owner AND the estimators — whoever
+ * writes estimates (owner 15.12). A reader, staff and a manager of another business may not.
+ */
+export function canEditRules(s: Session | null | undefined): boolean {
+  return !!s && (s.role === "owner" || canWriteEstimates(s));
+}
 export function canSeeCost(s: Session | null | undefined): boolean {
   return !!s && (s.role === "owner" || can(s, "finance.read", { business: "homestory" }) || canWriteEstimates(s));
 }
@@ -377,6 +384,8 @@ export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, pa
   // A person without the cost right got the document with purchase prices stripped: never let their save wipe them.
   if (patch.keepCost) restoreCost(parsed, cur.doc);
   const { rules, catalog } = patch.rulesSnap ? { rules: patch.rulesSnap, catalog: await loadCatalog() } : await contextFor(cur);
+  // hand formulas with words follow the sizes in the stored numbers too (the list, the bot, the learning read them)
+  for (const p of parsed.positions) settleLive(p, parsed, rules, catalog);
   snapshotDoc(parsed, rules, catalog, patch.refresh ? null : cur.doc);
   const total = calcEstimate(parsed, rules, catalog).totalWithDiscount;
   const [r] = await db().update(schema.estimates).set({

@@ -358,13 +358,40 @@ describe("estimates API", () => {
     const again = (await (await one.GET(req(`/api/estimates/${old.id}`), ctx(old.id))).json()).estimate;
     expect(again.doc.positions[0].blocks[1].lines.fabric.qf).toBe("2.4 × 2 + 0.8");
 
-    // only owner / manager
+    // only the owner and the estimators (owner 15.12): a manager who writes HomeStory estimates may; a reader, staff, a Polar-only manager may not
     box.s = sess("viewer", ["homestory"]);
     expect((await def("smart:allowance.light", 0.18)).status).toBe(403);
+    box.s = sess("staff", ["homestory"]);
+    expect((await def("smart:allowance.light", 0.18)).status).toBe(403);
+    box.s = sess("manager", ["polar"]);
+    expect((await def("smart:allowance.light", 0.18)).status).toBe(403);
+    box.s = sess("manager", ["homestory"]);
+    expect((await def("smart:allowance.light", 0.31)).status).toBe(200);
+    expect((await (await cat.GET()).json()).rules.smart.allowance.light).toBe(0.31);
+    const svc = await import("@/lib/estimates/service");
+    expect(svc.canEditRules(sess("manager", ["homestory"]) as never)).toBe(true);
+    expect(svc.canEditRules(sess("owner") as never)).toBe(true);
+    expect(svc.canEditRules(sess("viewer", ["homestory"]) as never)).toBe(false);
     box.s = sess("owner");
     const { DEFAULT_SMART_RULES } = await import("@/lib/estimates/smart");
     await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, kinds: { ...rules.kinds, tulle: { ...rules.kinds.tulle, allowance: 0.18 } }, smart: DEFAULT_SMART_RULES } }));
     await def("price:montage:rail_m", 16);
+  });
+
+  it("a hand formula with words is live: saved with a stale number, stored with the row's value; a new height on the next save follows", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const doc = structuredClone(e.doc);
+    const w = doc.positions[0].blocks[1].lines.work;
+    w.qty = 1; w.qf = "высота × 12 + лента × 3";
+    const s1 = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id))).json()).estimate;
+    const tape1 = s1.doc.positions[0].blocks[1].lines.tape.qty ?? 0;
+    expect(s1.doc.positions[0].blocks[1].lines.work).toMatchObject({ qf: "высота × 12 + лента × 3" });
+    expect(s1.doc.positions[0].blocks[1].lines.work.qty).toBeCloseTo(2.6 * 12 + tape1 * 3, 2);
+    const doc2 = structuredClone(s1.doc); doc2.positions[0].height = 2.8;
+    const s2 = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: doc2, rev: s1.rev }), ctx(e.id))).json()).estimate;
+    expect(s2.doc.positions[0].blocks[1].lines.work.qty).toBeCloseTo(2.8 * 12 + tape1 * 3, 2);
   });
 
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {

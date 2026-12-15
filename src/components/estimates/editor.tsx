@@ -46,13 +46,15 @@ type Saved = { doc: EstimateDoc; rev: number };
 type Learned = { rules: string[]; hasText: boolean };
 const sameDoc = (a: EstimateDoc, b: EstimateDoc) => JSON.stringify(a) === JSON.stringify(b);
 
-export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, requisites, learned: learned0 = { rules: [], hasText: false } }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned }) {
+export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false } }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
+  /** «Правило для новых смет…» of a formula card: the owner and the estimators (service.canEditRules). */ canRules?: boolean;
+  /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned }) {
   const router = useRouter();
   const toast = useToast();
   const saveDefault = useCallback(async (key: string, value: number) => {
     try { await api("/api/estimates/catalog", { method: "POST", body: { op: "default", key, value } }); toast.ok(t("estimates.fx.savedDefault")); return true; } catch (e) { toast.error(e); return false; }
   }, [toast]);
-  const fxCtx = useMemo<FxCtx>(() => ({ canDefault: canWrite, saveDefault }), [canWrite, saveDefault]);
+  const fxCtx = useMemo<FxCtx>(() => ({ canDefault: canRules, saveDefault }), [canRules, saveDefault]);
   const [doc, setDocState] = useState<EstimateDoc>(initial.doc);
   /** The estimate's frozen rules (rates, montage, delivery); replaced by «Обновить цены из прайса». */
   const [rules, setRules] = useState<EstimateRules>(rules0);

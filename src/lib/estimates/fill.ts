@@ -10,6 +10,7 @@ import { suggestLines, zoneOf, type BlindItem, type BlindType, type Opening, typ
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
 import { evalFormula, renderFx, withValues, type Fx } from "./formula";
+import { settleLive } from "./calc";
 import { isRealFact } from "./said";
 import { extraKey } from "./blank";
 
@@ -374,5 +375,7 @@ export function refillPosition(p: PositionInput, input: SmartPosition, rules: Es
   if (p.productType && !np.productType) np.productType = p.productType;
   np.note = p.note || np.note;
   if (!np.cornice && p.cornice) np.cornice = p.cornice;
+  // hand formulas with words («высота × 12 + лента × 3») follow the new sizes
+  settleLive(np, { montageMode: montage ? "with" : "without" }, rules, catalog);
   return { position: np, result };
 }

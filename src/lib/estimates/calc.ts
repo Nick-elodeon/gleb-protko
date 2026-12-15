@@ -10,7 +10,8 @@
 import { lineTotal, percentOf, roundDiv, type Cents } from "../money";
 import type { BlockInput, BlockKind, CatalogItem, EstimateDoc, EstimateRules, ExtraInput, LineKey, PositionInput } from "./types";
 import { LINE_KEYS } from "./types";
-import { evalFormula, prettyFormula, renderFx, subStep, type Fx } from "./formula";
+import { evalFormula, hasRefs, prettyFormula, renderFx, subStep, substFormula, type Fx, type FxVars, type RefName } from "./formula";
+import { foldOf, panelsOf } from "./ui";
 
 export type LineResult = {
   key: LineKey; name: string;
@@ -26,8 +27,11 @@ export type LineResult = {
  * Formula of a cell: `fx` — automatic, with its coefficients (the «?» popover edits them); `hand` — typed by a person
  * («=2.4*2+0.3»), kept until they type a plain number. `text` is ready to show (no «= value»). null — a plain number.
  */
-export type CellFormula = { text: string; hand: boolean; fx: Fx | null } | null;
-export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents };
+export type CellFormula = { text: string; hand: boolean; fx: Fx | null;
+  /** A hand formula with words («высота × 12 + лента × 3»): the same with the row's current numbers («2.5 × 12 + 5.1 × 3»). */
+  subst?: string } | null;
+/** The sizes the words of a formula read in a block row: the window's (H, W, B, N), the block's ratio (k), panels (n), fabric (A), tape (L). */
+export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents; vars: FxVars };
 export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents; f: CellFormula;
   /** Price formula (euros) of a supplier blind: «61.78 × 1.21 × 2»; null when the price was typed by hand. */
   priceF: CellFormula };
@@ -38,6 +42,8 @@ export type PositionResult = {
   montageAuto: Cents; montage: Cents; montageManual: boolean;
   /** Formula of the montage sum, in euros. */
   montageF: CellFormula;
+  /** What the words of a formula read in a row of «Карниз и монтаж» / the montage: the window, fabric and tape of all its products. */
+  vars: FxVars;
   /** (blocks + extras + montage) per window. */
   perWindow: Cents;
   /** perWindow × windows (Kopējā summa of the position). */
@@ -106,11 +112,11 @@ function discounted(total: Cents, discount: number): Cents {
  * The formula of a value: a hand formula wins while the value is the one it gives; an automatic formula shows only while
  * it still gives the value (a typed number drops it). `eur`: value in cents, formulas in euros.
  */
-export function formulaOf(value: number, opts: { qf?: string | null; fx?: Fx | null; auto?: Fx | null; eur?: boolean }): CellFormula {
+export function formulaOf(value: number, opts: { qf?: string | null; fx?: Fx | null; auto?: Fx | null; eur?: boolean; vars?: FxVars }): CellFormula {
   const v = opts.eur ? value / 100 : value;
   const near = (x: number) => Math.abs(x - v) < 0.0051;
-  const ok = (src: string) => { try { return near(evalFormula(src)); } catch { return false; } };
-  if (opts.qf && ok(opts.qf)) return { text: prettyFormula(opts.qf), hand: true, fx: null };
+  const ok = (src: string, vars?: FxVars) => { try { return near(evalFormula(src, vars)); } catch { return false; } };
+  if (opts.qf && ok(opts.qf, opts.vars)) return hasRefs(opts.qf) ? { text: prettyFormula(opts.qf), hand: true, fx: null, subst: substFormula(opts.qf, opts.vars ?? {}) } : { text: prettyFormula(opts.qf), hand: true, fx: null };
   for (const fx of [opts.fx, opts.auto]) if (fx && ok(renderFx(fx))) return { text: renderFx(fx), hand: false, fx };
   return null;
 }
@@ -210,13 +216,47 @@ function autoPricesLive(b: BlockInput, rules: EstimateRules, catalog: readonly C
   };
 }
 
-export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules, catalog: readonly CatalogItem[]): BlockResult {
-  const q = autoQuantities(b, p, rules, b.lines.fabric.qty);
+/** The window's sizes a formula reads: высота, ширина (окна), карниз (= ширина без карниза), окна. */
+export function windowVars(p: Pick<PositionInput, "cornice" | "width" | "height" | "windows">): FxVars {
+  const v: FxVars = { N: Math.max(1, Math.round(p.windows || 1)) };
+  if (pos(p.height)) v.H = pos(p.height);
+  if (pos(p.width)) v.W = pos(p.width);
+  if (baseOf(p)) v.B = baseOf(p);
+  return v;
+}
+
+/** A hand formula with words, evaluated with the row's sizes; null — not live or it does not read here (the stored number stays). */
+export function liveValue(qf: string | null | undefined, vars: FxVars): number | null {
+  if (!qf || !hasRefs(qf)) return null;
+  try { const x = evalFormula(qf, vars); return x >= 0 ? r3(x) : null; } catch { return null; }
+}
+/** The row's own reference is not known in it («лента» in the tape row, «ткань» in the fabric row): no circles. */
+export const SELF_REF: Partial<Record<LineKey, RefName>> = { fabric: "A", tape: "L" };
+export const withoutSelf = (vars: FxVars, key: string): FxVars => { const r = SELF_REF[key as LineKey]; if (!r) return vars; const v = { ...vars }; delete v[r]; return v; };
+
+export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules, catalog: readonly CatalogItem[], bi?: number): BlockResult {
+  // owner 15.12: words of a hand formula are live — fabric first (the sewing and the tape grow from it), then tape, then the rest
+  const i = bi ?? Math.max(0, p.blocks.indexOf(b));
+  const curtain = b.kind !== "roman" && b.kind !== "other";
+  const pn = p.blocks[i] === b ? panelsOf(p, i) : { panels: null, drops: null, roll: null };
+  const vars: FxVars = { ...windowVars(p), k: p.blocks[i] === b ? foldOf(p, i, rules).value : (b.fold ?? rules.kinds[b.kind].fold) };
+  const nPanels = pn.drops ?? pn.panels ?? (curtain ? (b.kind === "tulle" ? 1 : 2) : null);
+  if (nPanels) vars.n = nPanels;
+  const live: Partial<Record<LineKey, number>> = {};
+  const fabLive = b.lines.fabric.qty !== null ? liveValue(b.lines.fabric.qf, withoutSelf(vars, "fabric")) : null;
+  if (fabLive !== null) live.fabric = fabLive;
+  const fabricQty = live.fabric ?? b.lines.fabric.qty;
+  const q = autoQuantities(b, p, rules, fabricQty);
+  vars.A = fabricQty ?? q.fabric;
+  const tapeLive = b.lines.tape.qty !== null ? liveValue(b.lines.tape.qf, withoutSelf(vars, "tape")) : null;
+  if (tapeLive !== null) live.tape = tapeLive;
+  vars.L = live.tape ?? b.lines.tape.qty ?? q.tape;
+  for (const key of ["work", "hooks"] as const) { const x = b.lines[key].qty !== null ? liveValue(b.lines[key].qf, vars) : null; if (x !== null) live[key] = x; }
   const pr = autoPrices(b, rules, catalog);
-  const af = autoFormulas(b, p, rules, b.lines.fabric.qty);
+  const af = autoFormulas(b, p, rules, fabricQty);
   const lines: LineResult[] = LINE_KEYS.map((key) => {
     const l = b.lines[key];
-    const qty = l.qty ?? q[key];
+    const qty = live[key] ?? l.qty ?? q[key];
     // a 0 written by the smart fill when it had no price (`needs: "price"`) means «unknown», not «0 €»: once the «Veids» is a
     // catalog item with a price, that price applies (owner 13.12: fabric picked later, metres known, sum stayed 0)
     const unknownZero = l.price === 0 && l.needs === "price" && pr[key].price > 0;
@@ -227,11 +267,11 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
     return {
       key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null && !unknownZero,
       discount, discountManual: l.discount !== null, total, costUnit, cost: costUnit === null ? 0 : lineTotal(qty, costUnit),
-      f: formulaOf(qty, { qf: l.qty !== null ? l.qf : null, fx: l.fx, auto: af[key] }),
+      f: formulaOf(qty, { qf: l.qty !== null ? l.qf : null, fx: l.fx, auto: af[key], vars: withoutSelf(vars, key) }),
     };
   });
   const total = lines.reduce((s, l) => s + l.total, 0);
-  return { id: b.id, kind: b.kind, fold: q.fold, base: baseOf(p), lines, total, vat: vatInside(total, rules.vatRate), cost: lines.reduce((s, l) => s + l.cost, 0) };
+  return { id: b.id, kind: b.kind, fold: q.fold, base: baseOf(p), lines, total, vat: vatInside(total, rules.vatRate), cost: lines.reduce((s, l) => s + l.cost, 0), vars };
 }
 
 /** A unit counted in whole pieces (gab., шт., kompl.): its automatic quantity is rounded up. */
@@ -246,13 +286,17 @@ export function extraAutoQty(e: Pick<ExtraInput, "auto"> & { unit?: string }, p:
 }
 
 export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMode">, rules: EstimateRules, catalog: readonly CatalogItem[]): PositionResult {
-  const blocks = p.blocks.map((b) => calcBlock(b, p, rules, catalog));
+  const blocks = p.blocks.map((b, bi) => calcBlock(b, p, rules, catalog, bi));
+  // a row of «Карниз и монтаж»: the window, the fabric and tape of all its products, the first curtain's ratio and panels
+  const cur = blocks.find((b) => b.kind !== "roman" && b.kind !== "other");
+  const vars: FxVars = { ...windowVars(p), ...(cur?.vars.k !== undefined ? { k: cur.vars.k } : {}), ...(cur?.vars.n !== undefined ? { n: cur.vars.n } : {}) };
+  if (blocks.length) { vars.A = r3(blocks.reduce((s, b) => s + b.lines[0].qty, 0)); vars.L = r3(blocks.reduce((s, b) => s + (b.lines.find((l) => l.key === "tape")?.qty ?? 0), 0)); }
   const extras: ExtraResult[] = p.extras.map((e) => {
     const qtyAuto = extraAutoQty(e, p);
-    const qty = e.qty ?? qtyAuto ?? 0;
+    const qty = (e.qty !== null ? liveValue(e.qf, vars) : null) ?? e.qty ?? qtyAuto ?? 0;
     const auto: Fx | null = e.auto && qtyAuto !== null ? { t: isPieceUnit(e.unit) ? "⌈{B} × {k} + {c}⌉" : "{B} × {k} + {c}", v: { B: e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : r3(pos(p.width) * pos(p.height)), k: e.auto.k, c: e.auto.add } } : null;
     const priceF = e.supplier?.fx && e.price ? formulaOf(e.price, { fx: e.supplier.fx, eur: true }) : null;
-    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto }), priceF };
+    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto, vars }), priceF };
   });
   const blocksTotal = blocks.reduce((s, b) => s + b.total, 0);
   const extrasTotal = extras.reduce((s, e) => s + e.total, 0);
@@ -264,19 +308,38 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
     else if (p.montage.kind === "blinds") montageAuto = rules.montage.blinds;
   }
   const montageManual = p.montage.price !== null && doc.montageMode === "with";
-  const montage = doc.montageMode === "with" ? (p.montage.price ?? montageAuto) : 0;
+  const montageLive = p.montage.price !== null ? liveValue(p.montage.qf, vars) : null;
+  const montage = doc.montageMode === "with" ? (montageLive !== null ? Math.round(montageLive * 100) : (p.montage.price ?? montageAuto)) : 0;
   let montageFxAuto: Fx | null = null;
   if (doc.montageMode === "with" && p.montage.kind === "curtain" && (railM || baseOf(p))) montageFxAuto = rules.montage.base ? { t: "{M} × {r} + {b}", v: { M: railM || baseOf(p), r: rules.montage.perMeter / 100, b: rules.montage.base / 100 }, k: { r: "price:montage:rail_m", b: "rules:montage.base" }, unit: "eur" } : { t: "{M} × {r}", v: { M: railM || baseOf(p), r: rules.montage.perMeter / 100 }, k: { r: "price:montage:rail_m" }, unit: "eur" };
   else if (doc.montageMode === "with" && p.montage.kind === "blinds") montageFxAuto = { t: "{b}", v: { b: rules.montage.blinds / 100 }, k: { b: "price:montage:blind" }, unit: "eur" };
-  const montageF = montage ? formulaOf(montage, { qf: p.montage.price !== null ? p.montage.qf : null, fx: p.montage.fx, auto: p.montage.price === null ? montageFxAuto : null, eur: true }) : null;
+  const montageF = montage ? formulaOf(montage, { qf: p.montage.price !== null ? p.montage.qf : null, fx: p.montage.fx, auto: p.montage.price === null ? montageFxAuto : null, eur: true, vars }) : null;
   const perWindow = blocksTotal + extrasTotal + montage;
   const windows = Math.max(1, Math.round(p.windows || 1));
   const total = perWindow * windows;
   const cost = (blocks.reduce((s, b) => s + b.cost, 0) + extras.reduce((s, e) => s + e.cost, 0)) * windows;
   return {
     id: p.id, windows, base: baseOf(p), blocks, extras, blocksTotal, extrasTotal, extrasVat: vatInside(extrasTotal, rules.vatRate),
-    montageAuto, montage, montageManual, montageF, perWindow, total, vat: vatInside(total, rules.vatRate), cost,
+    montageAuto, montage, montageManual, montageF, vars, perWindow, total, vat: vatInside(total, rules.vatRate), cost,
   };
+}
+
+/**
+ * Write the current value of every hand formula with words into the document (`qty`, montage `price`): the stored number follows
+ * the sizes, so the list, the learning and the assistant read the same as the calculator. Returns whether anything changed.
+ */
+export function settleLive(p: PositionInput, doc: Pick<EstimateDoc, "montageMode">, rules: EstimateRules, catalog: readonly CatalogItem[]): boolean {
+  const r = calcPosition(p, doc, rules, catalog);
+  let changed = false;
+  p.blocks.forEach((b, bi) => {
+    for (const l of r.blocks[bi].lines) {
+      const z = b.lines[l.key];
+      if (z.qty !== null && hasRefs(z.qf) && Math.abs(z.qty - l.qty) > 1e-9) { z.qty = l.qty; changed = true; }
+    }
+  });
+  p.extras.forEach((e, ei) => { if (e.qty !== null && hasRefs(e.qf) && Math.abs(e.qty - r.extras[ei].qty) > 1e-9) { e.qty = r.extras[ei].qty; changed = true; } });
+  if (doc.montageMode === "with" && p.montage.price !== null && hasRefs(p.montage.qf) && p.montage.price !== r.montage) { p.montage.price = r.montage; changed = true; }
+  return changed;
 }
 
 export function deliveryPrice(doc: Pick<EstimateDoc, "delivery">, rules: EstimateRules): { price: Cents; manual: boolean } {

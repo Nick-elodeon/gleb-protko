@@ -1,8 +1,10 @@
 "use client";
 /**
  * Cells of the estimate editor. A number / money cell shows the automatic value greyed as a placeholder, takes a hand override (then
- * «изменено · вернуть расчёт» under it returns to «auto» with one click); a computed number has a dotted underline. Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»): the
- * value is recalculated and the formula kept until a plain number is typed. The cell shows only the number; pointing at it or
+ * «изменено · вернуть расчёт» under it returns to «auto» with one click); a computed number has a dotted underline. Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»), in
+ * any number cell: «=» turns the cell into a formula editor (the result live under it, errors in words, word chips — высота, лента…,
+ * Enter / Tab take it, Esc cancels). In a quantity / montage cell the formula is kept — with words it is live (recalculated when the
+ * sizes change); in a price / discount cell its value is taken. The cell shows only the number; pointing at it or
  * moving to it opens the dark card with the formula and why (fx.tsx). `grid` puts the cell into the keyboard grid of the editor
  * (Tab / Enter / arrows, editor.tsx); `look="sheet"` is the borderless table cell, «box» the bordered field.
  */
@@ -10,10 +12,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import { parseMoney } from "@/lib/money";
 import { t } from "@/i18n";
-import { evalFormula, FormulaError, isFormula, prettyFormula, type Fx } from "@/lib/estimates/formula";
+import { editText, evalFormula, fxToWords, isFormula, prettyFormula, type Fx, type FxVars, type RefName } from "@/lib/estimates/formula";
 import type { CellFormula } from "@/lib/estimates/calc";
 import { qtyText } from "@/lib/estimates/ui";
-import { FxCard, formulaText } from "./fx";
+import { FormulaHelp, FxCard, formulaErrorText, formulaText } from "./fx";
 import { Floating } from "./popover";
 
 const numText = (n: number | null | undefined, digits = 3) => (n === null || n === undefined ? "" : String(Math.round(n * 10 ** digits) / 10 ** digits).replace(".", ","));
@@ -80,13 +82,21 @@ type CellProps = {
   plain?: boolean;
   /** Just recalculated: highlighted for a moment. */
   flash?: boolean;
+  /** The sizes the words of a formula read in this row (высота, лента…); none — numbers only. The row's own word is left out. */
+  vars?: FxVars;
+  /** The row's own word («лента» in the tape row): said as «это сама эта строка». */
+  self?: RefName | null;
+  /** The unit after the live result («м строчки», «шт.», «€»). */
+  unitText?: string;
 };
 
-export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong, show, unit, line, plain, flash }: CellProps) {
+export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong, show, unit, line, plain, flash, vars, self, unitText }: CellProps) {
   const fmt = (v: number | null | undefined) => (money ? moneyText(v) : shownText(v, show));
   const [text, setText] = useState(fmt(value));
   const [bad, setBad] = useState<string | false>(false);
   const focused = useRef(false);
+  const [focus, setFocus] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
   const cancel = useRef(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -98,14 +108,15 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
     edited.current = false;
     const raw = text.trim();
     if (!raw) { setBad(false); set(required ?? null, null); if (required !== undefined) setText(fmt(required)); return; }
-    if (onFormula && isFormula(raw)) {
+    if (isFormula(raw)) {
       let x: number;
-      try { x = evalFormula(raw); } catch (e) { setBad(t("estimates.fx.badFormula", { issue: e instanceof FormulaError ? e.message : "" })); return; }
+      try { x = evalFormula(raw, vars); } catch (e) { setBad(formulaErrorText(e, self)); return; }
       const v = money ? Math.round(x * 100) : x;
       if (x < min || x > max) { setBad(t("estimates.ui.badNumber")); return; }
       setBad(false);
       setText(fmt(v));
-      onFormula(v, prettyFormula(raw));
+      // a quantity / montage keeps its formula (live with words); a price / discount takes the value
+      if (onFormula) onFormula(v, prettyFormula(raw)); else onChange(v);
       return;
     }
     const v = money ? parseMoney(raw) : parseNum(raw);
@@ -121,7 +132,26 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
   const computed = !manual && !!(f || why);
 
   // ---- the dark card: on pointing (after a short pause), on keyboard focus; stays while its coefficients are edited
-  const hasCard = !!(f || why || note || bad);
+  // «=…» while typing: the cell is a formula editor, its card shows the result and the word chips
+  const formulaMode = focus && /^\s*=/.test(text) && !disabled;
+  const hasCard = !!(f || why || note || bad) || formulaMode;
+  const insert = (word: string) => {
+    const el = input.current;
+    if (!el) return;
+    const a = el.selectionStart ?? text.length, b = el.selectionEnd ?? a;
+    const next = text.slice(0, a) + word + text.slice(b);
+    edited.current = true; el.dataset.dirty = "1"; setText(next);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + word.length, a + word.length); });
+  };
+  /** «Поправить здесь»: the formula in words, in the cell, caret at the end. */
+  const editHere = () => {
+    const src = f?.hand ? editText(f.text) : f?.fx ? fxToWords(f.fx, vars ?? {}, line) : null;
+    const el = input.current;
+    if (!src || !el) return;
+    el.focus();
+    setText(src); edited.current = true; el.dataset.dirty = "1"; setBad(false);
+    requestAnimationFrame(() => el.setSelectionRange(src.length, src.length));
+  };
   const [card, setCard] = useState(false);
   const [pinned, setPinned] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -136,17 +166,18 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
       onPointerLeave={(e) => { if (e.pointerType === "mouse") { if (timer.current) clearTimeout(timer.current); hide(); } }}>
       <input
         {...gridAttrs(grid)}
-        aria-label={label} aria-invalid={bad ? true : undefined} aria-describedby={hasCard ? descId : undefined} disabled={disabled} inputMode={onFormula ? "text" : "decimal"} autoComplete="off"
+        aria-label={label} aria-invalid={bad ? true : undefined} aria-describedby={hasCard ? descId : undefined} disabled={disabled} inputMode="text" autoComplete="off"
         data-formula={f ? formulaText(f, cur, money) : undefined} data-hand-formula={f?.hand ? "" : undefined}
         className={clsx("w-full scroll-mb-28 scroll-mt-24 rounded-md border px-2 py-1 text-right tabular-nums outline-none transition-colors focus:ring-2 focus:ring-ink/15 disabled:text-muted",
           strong ? "text-body font-semibold" : "text-small", LOOK[look],
           computed && "underline decoration-muted decoration-dotted decoration-1 underline-offset-4", hasCard && "cursor-help focus:cursor-text",
           bad ? "!border-bad" : manual && "!bg-warn/5", note && !bad && "!bg-warn/10", flash && "!bg-warn/20", suffix && "pr-7", f?.hand && "font-medium")}
         value={text} placeholder={auto === undefined || auto === null ? "" : fmt(auto)}
-        onFocus={(e) => { focused.current = true; edited.current = false; e.currentTarget.select(); if (hasCard) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
-        onChange={(e) => { edited.current = true; e.currentTarget.dataset.dirty = "1"; setText(e.target.value); }}
+        ref={input}
+        onFocus={(e) => { focused.current = true; setFocus(true); edited.current = false; e.currentTarget.select(); if (hasCard) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
+        onChange={(e) => { edited.current = true; e.currentTarget.dataset.dirty = "1"; setText(e.target.value); if (/^\s*=/.test(e.target.value)) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
         onBlur={(e) => {
-          focused.current = false; delete e.currentTarget.dataset.dirty;
+          focused.current = false; setFocus(false); delete e.currentTarget.dataset.dirty;
           const into = e.relatedTarget as HTMLElement | null;
           if (!into?.closest("[data-fx-card]")) hide();
           if (cancel.current) { cancel.current = false; return; }
@@ -166,10 +197,12 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
           {note && <span>{note}</span>}
         </span>
       )}
-      <Floating anchor={wrap} open={card && hasCard} onClose={() => { setCard(false); setPinned(false); }} dark prefer="above" width={320} label={title ?? label}>
+      <Floating anchor={wrap} open={card && hasCard} onClose={() => { setCard(false); setPinned(false); }} dark prefer={formulaMode ? "below" : "above"} width={320} label={title ?? label}>
         <div data-fx-card="" onPointerEnter={() => { if (timer.current) clearTimeout(timer.current); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") hide(); }}>
-          <FxCard title={title} line={line} f={f} value={cur} eur={money} why={why} note={bad || note} disabled={disabled} editing={focused.current}
-            onApply={onFx ? (fx, v) => { onFx(fx, v); setCard(false); setPinned(false); } : undefined} onPin={setPinned} />
+          {formulaMode
+            ? <FormulaHelp text={text} vars={vars} self={self} money={money} unit={unitText ?? (money ? "€" : undefined)} onInsert={insert} />
+            : <FxCard title={title} line={line} f={f} value={cur} eur={money} why={why} note={bad || note} disabled={disabled} editing={focused.current && edited.current}
+                onApply={onFx ? (fx, v) => { onFx(fx, v); setCard(false); setPinned(false); } : undefined} onHere={onFormula || onFx ? editHere : undefined} onPin={setPinned} />}
         </div>
       </Floating>
     </span>
@@ -194,6 +227,8 @@ export function TextCell({ value, onChange, label, list, className, disabled, pl
 }) {
   const [text, setText] = useState(value);
   const focused = useRef(false);
+  const [focus, setFocus] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
   useEffect(() => { if (!focused.current || !edited.current) setText(value); }, [value]);
   const listed = (v: string) => {

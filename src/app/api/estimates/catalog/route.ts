@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import {
-  canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveDefault, saveRules, stripCostRules, updateCatalogItem,
+  canEditRules, canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveDefault, saveRules, stripCostRules, updateCatalogItem,
 } from "@/lib/estimates/service";
 import { RulesInput } from "@/lib/estimates/types";
+import { HttpError } from "@/lib/auth";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +33,10 @@ export const POST = route(async (req: Request) => {
   const b = await parseBody(req, Op);
   const cost = canSeeCost(s);
   if (b.op === "create") return json({ item: await createCatalogItem(b, cost) }, 201);
-  if (b.op === "default") return json(await saveDefault(b.key, b.value, s.name));
+  if (b.op === "default") {
+    if (!canEditRules(s)) throw new HttpError(403, t("estimates.api.deny"));
+    return json(await saveDefault(b.key, b.value, s.name));
+  }
   if (b.op === "update") { const { op: _op, id, ...patch } = b; void _op; return json({ item: await updateCatalogItem(id, patch, cost) }); }
   // Without the cost right the screen never saw purchase rates: keep the stored ones instead of the zeros it sends back.
   const next = b.rules as unknown as Record<string, unknown> & { kinds: Record<string, { workCost: number | null }>; tapeCost: number | null; hookCost: number };

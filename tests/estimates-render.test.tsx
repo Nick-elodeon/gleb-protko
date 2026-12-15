@@ -182,7 +182,8 @@ describe("estimate screens", () => {
     expect(card.indexOf("data-fx-plain")).toBeLessThan(card.indexOf("data-fx-formula"));
     expect(card).toMatch(/⌈2.4 × 2 \+ 0.18⌉₀.₁ = <b[^>]*>5<\/b>/);
     expect(card).toContain("H × 2 края");
-    expect(card).toContain("Изменить правило для всех смет…");
+    expect(card).toContain("Правило для новых смет…"); // owner 15.12: two clear actions, no «Изменить правило для всех смет»
+    expect(card).not.toContain("Изменить правило");
     expect(card).toContain("Esc — закрыть");
     expect(html).not.toContain(">ƒ<");
     expect(html).toMatch(/underline decoration-muted decoration-dotted/);

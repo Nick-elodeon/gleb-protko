@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { contextFor, estimateFor, stripCostRules, canReadEstimates, canSeeCost, canWriteEstimates } from "@/lib/estimates/service";
+import { contextFor, estimateFor, stripCostRules, canReadEstimates, canSeeCost, canWriteEstimates, canEditRules } from "@/lib/estimates/service";
 import { EstimateEditor } from "@/components/estimates/editor";
 import { learnedInfo } from "@/lib/estimates/learn";
 import { getSetting } from "@/lib/settings";
@@ -35,7 +35,7 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
     <div className="mx-auto w-full max-w-[1320px]">
       <EstimateEditor key={e.id}
         initial={{ id: e.id, number: e.number, status: e.status, rev: e.rev, orderId: e.orderId, orderNumber: order?.number ?? null, quoteId: e.quoteId, contactId: e.contactId, doc: e.doc, updatedAt: e.updatedAt.toISOString() }}
-        rules={cost ? rules : stripCostRules(rules)} catalog={cat} canWrite={canWriteEstimates(s)} canCost={cost} requisites={requisites} learned={learned} />
+        rules={cost ? rules : stripCostRules(rules)} catalog={cat} canWrite={canWriteEstimates(s)} canCost={cost} canRules={canEditRules(s)} requisites={requisites} learned={learned} />
     </div>
   );
 }

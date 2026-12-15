@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { dropUnsupported, EstimateParseOutput, roughParse, romanTapeOf } from "@/lib/estimates/parse";
-import { applyChoice, positionsFromSmart, smartInputFromParse } from "@/lib/estimates/fill";
+import { buildSmartDoc, dropUnsupported, EstimateParseOutput, foldDetailPositions, roughParse, romanTapeOf, smartInputOf } from "@/lib/estimates/parse";
+import { applyChoice, fillDoc, positionsFromSmart, refillPosition, smartInputFromParse, smartPositionOf } from "@/lib/estimates/fill";
+import { newDoc } from "@/lib/estimates/blank";
 import { calcBlock } from "@/lib/estimates/calc";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { suggestLines, SMART_CATALOG_SEED, type RomanItem } from "@/lib/estimates/smart";
@@ -344,5 +345,119 @@ describe("«Magic Velvet» by name on a catalog seeded without the alias (live D
       expect(fab).toMatchObject({ qty: 6.1, price: 2400, sum: 14640 });
       expect(fab.needs).toBeUndefined();
     }
+  });
+});
+
+// Owner 15.12, смета №431 (live): «ты посчитал пришив ленты, но не посчитал стоимость самой ленты. То, что было в запросе 4 евро за метр».
+const T431_FULL = "Заказ: одна римская штора, окно 2.3 м шириной, высота 1.8 м, исполнение MV. Клиент просит стоимость готовой римской шторы.\nРабота по пришиву ленты: досчитать и посчитать работу (цена ленты 4 евро за метр).";
+const fill431 = (out: EstimateParseOutput) => { const d = newDoc({}, DEFAULT_RULES); d.positions = []; return buildSmartDoc(out, DEFAULT_RULES, CATALOG, d).doc; };
+const linesOf = (out: EstimateParseOutput) => suggestLines(smartInputOf(out), CATALOG).positions.flatMap((p) => p.lines);
+
+describe("№431 live: the sentence about the tape belongs to the roman blind — ONE position, tape material 4 €/m", () => {
+  const expectOne = (lines: ReturnType<typeof linesOf>, sewing = 350) => {
+    expect(lines.find((l) => l.kind === "deco_tape")).toMatchObject({ name: "Lenta", qty: 5.9, price: 400, sum: 2360 });
+    expect(lines.find((l) => l.kind === "deco_work")).toMatchObject({ name: "Darbs", veids: "šūšana", qty: 11.8, price: sewing, sum: Math.round(11.8 * sewing) });
+  };
+
+  it("simple path: one position 2.3×1.8, tape price 4, sewing price from the rules, placement not said (→ 3 sides)", () => {
+    const out = roughParse(T431_FULL);
+    expect(out.positions).toHaveLength(1);
+    expect(out.positions[0]).toMatchObject({ productType: "roman", widthM: 2.3, heightM: 1.8, romanTape: { priceEur: 4, workPriceEur: null, placement: null } });
+    const it = smartInputFromParse(out).positions[0].items;
+    expect(it.filter((i) => i.type === "roman")).toHaveLength(1);
+    expect((it[0] as RomanItem).tape).toMatchObject({ placement: "sides3", price: 400 });
+    expectOne(linesOf(out));
+    const doc = fill431(out);
+    expect(doc.positions).toHaveLength(1);
+    expect(doc.positions[0].blocks[0].lines.tape).toMatchObject({ qty: 5.9, price: 400 });
+  });
+
+  it("model path: a mocked answer with a SECOND sizeless position carrying the tape is folded into the blind", () => {
+    const wrong = EstimateParseOutput.parse({ positions: [
+      { productType: "roman", widthM: 2.3, heightM: 1.8, blocks: [{ kind: "roman", fabric: "MV" }] },
+      { productType: "roman", blocks: [{ kind: "roman", fabric: "" }], romanTape: { placement: "vertical", priceEur: 4, workPriceEur: 4 }, note: "работа по пришиву ленты" },
+    ] });
+    const out = foldDetailPositions(dropUnsupported(wrong, T431_FULL), T431_FULL);
+    expect(out.positions).toHaveLength(1);
+    // the placement and the sewing price the text never said are not kept
+    expect(out.positions[0].romanTape).toMatchObject({ priceEur: 4, workPriceEur: null, placement: null });
+    expectOne(linesOf(out));
+    expect(fill431(out).positions).toHaveLength(1);
+  });
+
+  it("model path: a position with its own size / fabric is never folded", () => {
+    const two = EstimateParseOutput.parse({ positions: [
+      { productType: "roman", widthM: 2.3, heightM: 1.8, blocks: [{ kind: "roman", fabric: "" }] },
+      { productType: "roman", widthM: 1.2, heightM: 1.4, blocks: [{ kind: "roman", fabric: "" }], romanTape: { priceEur: 4 } },
+    ] });
+    expect(foldDetailPositions(two, "римская 2.3×1.8; римская 1.2×1.4, лента 4 евро").positions).toHaveLength(2);
+  });
+
+  const BASE = "Заказ: одна римская штора, окно 2.3 м шириной, высота 1.8 м, исполнение MV.";
+  it.each([
+    ["лента 3,5 €/м", 350, 350],
+    ["лента 4 евро за метр", 400, 350],
+    ["Цена ленты 4 евро за метр, пришив 3 евро", 400, 300],
+    ["lente 4 EUR/m", 400, 350],
+    ["Lentas cena 4 EUR/m", 400, 350],
+  ])("«%s» → tape %i, sewing %i", (said, tape, sewing) => {
+    for (const text of [`${BASE}\n${said}`, `${BASE} ${said}`, `${BASE}; ${said}`]) {
+      const out = roughParse(text);
+      expect(out.positions, text).toHaveLength(1);
+      const l = linesOf(out);
+      expect(l.find((x) => x.kind === "deco_tape"), text).toMatchObject({ qty: 5.9, price: tape });
+      expect(l.find((x) => x.kind === "deco_work"), text).toMatchObject({ qty: 11.8, price: sewing });
+    }
+  });
+
+  it("«пришив ленты 4 евро» is the SEWING price (tape material stays unnamed: only the sewing line)", () => {
+    const out = roughParse(`${BASE}\nпришив ленты 4 евро`);
+    expect(out.positions).toHaveLength(1);
+    expect(out.positions[0].romanTape).toMatchObject({ priceEur: null, workPriceEur: 4 });
+    const l = linesOf(out);
+    expect(l.find((x) => x.kind === "deco_work")).toMatchObject({ qty: 11.8, price: 400 });
+    expect(l.some((x) => x.kind === "deco_tape")).toBe(false);
+    // the same without the tape word
+    expect(roughParse(`${BASE}\nРабота по пришиву: 3 евро`).positions[0].romanTape).toMatchObject({ priceEur: null, workPriceEur: 3 });
+  });
+
+  it("LV text: «romiešu aizkari 2.3×1.8» + «lente 4 EUR/m» on the next line is one blind", () => {
+    const out = roughParse("romiešu aizkari 2.3×1.8\nlente 4 EUR/m");
+    expect(out.positions).toHaveLength(1);
+    expect(out.positions[0].romanTape?.priceEur).toBe(4);
+  });
+});
+
+describe("«Подобрать строки»: a row whose meaning changed carries no old values; a real hand edit survives", () => {
+  const start = () => {
+    const i0 = smartInputFromParse(roughParse("окно 2.3 шириной, высота 1.8м. исполнение MV. римская штора"));
+    const input = { positions: [applyChoice(i0.positions[0], { key: "tape_add", item: 0 }, "sides3")], montage: true };
+    const d = newDoc({}, DEFAULT_RULES); d.positions = [];
+    return fillDoc(input, DEFAULT_RULES, CATALOG, d).doc.positions[0];
+  };
+  const named = (p: ReturnType<typeof start>) => { const inp = smartPositionOf(p); (inp.items.find((i) => i.type === "roman") as RomanItem).tape = { placement: "sides3", price: 400, name: "Houles 31152" }; return inp; };
+
+  it("auto sewing row in the «Lenta» slot + a named tape → material 5.9 × 4, sewing 11.8 × 3.50 (also from an older save without kinds, and with a drifted snapshot)", () => {
+    for (const legacy of [false, true]) {
+      const p = start();
+      expect(p.blocks[0].lines.tape).toMatchObject({ qty: 11.8, price: 350 });
+      if (legacy) { delete p.blocks[0].lines.tape.sv!.k; p.blocks[0].lines.tape.sv!.qty = 11.4; } // looks like a hand edit of the quantity
+      const r = refillPosition(p, named(p), DEFAULT_RULES, CATALOG, true).position;
+      expect(r.blocks[0].lines.tape).toMatchObject({ name: "Houles 31152", qty: 5.9, price: 400 });
+      expect(r.extras.find((e) => e.name === "Darbs")).toMatchObject({ variant: "šūšana", qty: 11.8, price: 350 });
+    }
+  });
+
+  it("a hand-typed quantity on an unchanged line survives the refill", () => {
+    const p = start();
+    p.blocks[0].lines.tape.qty = 12.5; p.blocks[0].lines.tape.fx = null;
+    const r = refillPosition(p, smartPositionOf(p), DEFAULT_RULES, CATALOG, true).position;
+    expect(r.blocks[0].lines.tape).toMatchObject({ qty: 12.5, price: 350 });
+  });
+
+  it("the refill with nothing changed gives the same numbers (the automatic value is no hand edit)", () => {
+    const p = start();
+    const r = refillPosition(p, smartPositionOf(p), DEFAULT_RULES, CATALOG, true).position;
+    expect(r.blocks[0].lines.tape).toMatchObject({ qty: 11.8, price: 350 });
   });
 });

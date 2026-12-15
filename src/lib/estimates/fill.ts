@@ -175,8 +175,11 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
       if (key && !slots.has(`${l.item}:${key}`)) {
         slots.add(`${l.item}:${key}`);
         if (!blockOf.has(l.item)) blockOf.set(l.item, blockOf.size);
-        if (l.needs === "price") { const b = p.blocks[blockOf.get(l.item)!]; if (b) b.lines[key].needs = "price"; }
+        const b = p.blocks[blockOf.get(l.item)!];
+        if (b?.lines[key].sv) b.lines[key].sv!.k = l.kind;
+        if (l.needs === "price" && b) b.lines[key].needs = "price";
       } else {
+        if (p.extras[ei]?.sv) p.extras[ei].sv!.k = l.kind;
         if (l.needs === "price" && p.extras[ei]) p.extras[ei].needs = "price";
         ei++;
       }
@@ -220,6 +223,13 @@ const sameLink = (a: NonNullable<PositionInput["extras"][number]["supplier"]>, b
 const differs = (a: number | null | undefined, b: number) => a !== null && a !== undefined && Math.abs(a - b) > 1e-9;
 
 /**
+ * The row now stands for something else than what the person edited (the «Lenta» slot was the sewing line, the input gained a named
+ * tape and it is the material now): hand values of the old row do not carry over. Rows of an older save have no kind — the
+ * suggested name tells.
+ */
+const meaningChanged = (a: { name: string; k?: string }, b: { name: string; k?: string }) => (a.k && b.k ? a.k !== b.k : a.name !== b.name);
+
+/**
  * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of the
  * k-th suggested block and of suggested extras (matched by their suggested name + variant), the montage price if typed, and every
  * block / extra line added by hand. Only automatic values are recalculated.
@@ -233,7 +243,7 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     if (ob.fold !== null && ob.fold !== b.fold) b.fold = ob.fold;
     for (const k of ["fabric", "work", "tape", "hooks"] as const) {
       const o = ob.lines[k], n = b.lines[k];
-      if (!o.sv) continue;
+      if (!o.sv || (n.sv && meaningChanged(o.sv, n.sv))) continue;
       if (o.name !== o.sv.name) n.name = o.name;
       if (differs(o.qty, o.sv.qty)) { n.qty = o.qty; n.fx = o.fx; } // a typed number / an edited coefficient stays
       if (o.qf) { n.qf = o.qf; n.qty = o.qty; } // a formula typed by hand stays (with its value)

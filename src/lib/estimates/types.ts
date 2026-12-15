@@ -51,8 +51,8 @@ export const LineInput = z.object({
   why: str(400).nullable().default(null),
   /** The smart fill had no price for it: highlighted until a price is typed. */
   needs: z.enum(["price", "choice"]).nullable().default(null),
-  /** What the smart fill suggested (name, qty, price, discount): a cell that differs is a hand override, kept on refill; ↺ returns to it. */
-  sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
+  /** What the smart fill suggested (name, qty, price, discount): a cell that differs is a hand override, kept on refill; ↺ returns to it. `k` = the smart line's kind: a row whose meaning changed (sewing → material) carries no hand values over. */
+  sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct, k: str(40).optional() }).nullable().default(null),
   /** The automatic formula of the quantity (shown like a spreadsheet; never printed). */
   fx: FxSchema.nullable().default(null),
   /** A formula typed by hand for the quantity («2.4 × 2 + 0.3»): a hand override that survives refill. */
@@ -115,7 +115,7 @@ export const ExtraInput = z.object({
   why: str(400).nullable().default(null),
   needs: z.enum(["price", "choice"]).nullable().default(null),
   /** Smart suggestion of this line (see LineInput.sv); null = added by hand (kept on refill). */
-  sv: z.object({ name: str(160), variant: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
+  sv: z.object({ name: str(160), variant: str(160), qty: z.number(), price: cents, discount: pct, k: str(40).optional() }).nullable().default(null),
   fx: FxSchema.nullable().default(null),
   qf: str(300).nullable().default(null),
   /** Priced from a supplier («Цена от поставщика»). */

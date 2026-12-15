@@ -188,34 +188,82 @@ const toM = (a: string, unit?: string) => { const v = Number(a.replace(",", ".")
 const WIDTH_HEIGHT = /(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:шириной|в ширину)\D{0,16}?(?:(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:высотой|в высоту)|высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?))|ширин\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)\D{0,16}?высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)/iu;
 
 const TAPE_WORD = /(?<!\p{L})(?:декоратив\p{L}*\s+)?лент\p{L}*|(?<!\p{L})(?:dekoratīv\p{L}*\s+)?lent(?:e|a|as|i|u)(?!\p{L})/iu;
+/** Where the tape runs, as said («по трём сторонам», «по периметру»…); null — not said. */
+export const placementOf = (said: string): "sides3" | "perimeter" | "vertical" | "bottom" | null => /(?:трём|трем|три|3[\s-]*(?:м|х|ем)?)\s+сторон|по\s+бок\p{L}*\s+и\s+(?:по\s+)?низ|бок\p{L}*\s+и\s+низ|(?<!\p{L})[пuU][\s-]*образн|trīs\s+mal|3\s+mal|sānos\s+un\s+apakš/iu.test(said) ? "sides3" as const
+    : /периметр|вокруг|по кругу|perimetr|apkārt/iu.test(said) ? "perimeter" as const
+    : /вертикал|по бок|по края|по сторон|с (?:двух|обеих) сторон|vertikāl|sānos|malās/iu.test(said) ? "vertical" as const
+    : /снизу|по низу|внизу|по нижн|apakš/iu.test(said) ? "bottom" as const : null;
+
 /**
  * Decorative tape on a roman blind, said in the text (owner 10.12): where it runs, the price per metre, its name / where it is.
  * The clause is read from the tape word to the next «;», sentence end or the next subject («, ткань…», «, монтаж…»).
  */
 export function romanTapeOf(part: string): EstimateParseOutput["positions"][number]["romanTape"] {
   const m = TAPE_WORD.exec(part);
-  if (!m) return null;
+  // «Работа по пришиву: 3 евро» — sewing a tape is said without the tape word: the sentence is about the tape all the same
+  if (!m) return /(?<!\p{L})(?:пришив|šūšan)\p{L}*/iu.test(part) ? romanTapeOf(`лента ${part}`) : null;
   const before = part.slice(Math.max(0, m.index - 30), m.index);
   const tail = part.slice(m.index);
   const clause = tail.split(/[;\n]|\.(?!\d)|,\s*(?=(?:цен\p{L}*\s+(?:за\s+\p{L}+\s+)?ткан|ткан|римск|монтаж|достав|карниз|окн|жалюзи|штор|скидк|кухн|спальн|гостин|audum|montāž|piegād)\p{L}*)/iu)[0];
   const said = `${before} ${clause}`;
   // owner 15.12 (№431): «по трём сторонам», «по бокам и низу», «П-образно» — both sides and the bottom
-  const placement = /(?:трём|трем|три|3[\s-]*(?:м|х|ем)?)\s+сторон|по\s+бок\p{L}*\s+и\s+(?:по\s+)?низ|бок\p{L}*\s+и\s+низ|(?<!\p{L})[пuU][\s-]*образн|trīs\s+mal|3\s+mal|sānos\s+un\s+apakš/iu.test(said) ? "sides3" as const
-    : /периметр|вокруг|по кругу|perimetr|apkārt/iu.test(said) ? "perimeter" as const
-    : /вертикал|по бок|по края|по сторон|с (?:двух|обеих) сторон|vertikāl|sānos|malās/iu.test(said) ? "vertical" as const
-    : /снизу|по низу|внизу|по нижн|apakš/iu.test(said) ? "bottom" as const : null;
+  const placement = placementOf(said);
   // the sewing price («шитьё 3.5», «пришив ленты 4 евро», «работа 3,5 €/м») and the seams per strip («шов 2», «в два шва»)
-  const work = /(?:шить\p{L}*|шитьё|пошив\p{L}*|пришив\p{L}*|работ\p{L}*|šūšan\p{L}*)\s*(?:ленты\s*)?(?:[—:-]\s*|по\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:евро|eur\p{L}*|€)(?:\s*\/?\s*(?:за\s+)?(?:м|метр)\p{L}*)?)?/iu.exec(clause);
+  const work = /(?:шить\p{L}*|шитьё|пошив\p{L}*|пришив\p{L}*|работ\p{L}*|šūšan\p{L}*)\s*(?:ленты\s*)?(?:[—:-]\s*|по\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:евро|eur\p{L}*|€)(?:\s*\/?\s*(?:за\s+)?(?:м|метр)\p{L}*)?)?/iu.exec(said);
   const seamM = /(?:шв\p{L}*|шов)\s*(?:[—:-]\s*)?(\d)(?!\d)|(\d)\s*шв\p{L}*|(один|одн\p{L}*|два|дв\p{L}+|три)\s+(?:шв|шов)/iu.exec(clause);
   const seamWord: Record<string, number> = { один: 1, два: 2, три: 3 };
   const seams = seamM ? Number(seamM[1] ?? seamM[2] ?? seamWord[seamM[3].toLowerCase()] ?? (/^одн/i.test(seamM[3]) ? 1 : /^дв/i.test(seamM[3]) ? 2 : NaN)) : NaN;
-  const rest = work ? clause.replace(work[0], " ") : clause;
+  // the sewing words may stand before the tape word («пришив ленты 4 евро»): what they took is not the tape's price
+  const bl = before.length + 1;
+  const rest = !work ? clause : work.index < bl ? `${clause.slice(0, m[0].length)} ${clause.slice(Math.max(0, work.index + work[0].length - bl))}` : clause.replace(work[0], " ");
   const price = /(\d+(?:[.,]\d+)?)\s*(?:евро|eur\p{L}*|€)/iu.exec(rest) ?? /цен\p{L}*\s*(?:(?:декоратив\p{L}*\s+)?лент\p{L}*\s*)?(?:[—:-]\s*)?(?:за\s+(?:метр|м)\s*)?(\d+(?:[.,]\d+)?)/iu.exec(rest) ?? (/цен\p{L}*\s*$/iu.test(before) ? /^\D{0,24}?(\d+(?:[.,]\d+)?)/u.exec(rest.slice(m[0].length)) : null);
   // name / code right after the tape word («лента Houles 31152-9999»), and where it is («из каталога …», «находится в …»)
   const code = /^\s*((?:[A-Z][\p{L}\d-]*|\d{3,}[\p{L}\d-]*)(?:\s+(?:[A-Z][\p{L}\d-]*|[\d][\p{L}\d-]*))*)/u.exec(clause.slice(m[0].length))?.[1] ?? "";
   const where = /(?:из|в)\s+каталог\p{L}*\s+([^,;.]{1,60})|(?:наход\p{L}*|лежит|есть)\s+((?:в|на)\s+[^,;.]{1,60})/iu.exec(clause);
   const name = [code.trim(), where ? (where[1] ? `каталог ${where[1].trim()}` : where[2].trim()) : ""].filter(Boolean).join(", ").slice(0, 160);
   return { placement, priceEur: price ? Number(price[1].replace(",", ".")) : null, name, workPriceEur: work ? Number(work[1].replace(",", ".")) : null, seams: Number.isFinite(seams) && seams >= 1 && seams <= 4 ? seams : null };
+}
+
+type ParsedTape = NonNullable<EstimateParseOutput["positions"][number]["romanTape"]>;
+/** Details of one tape said in two places: what the first says stays, the second fills the gaps. */
+export function mergeTape(a: ParsedTape | null | undefined, b: ParsedTape | null | undefined): ParsedTape | null {
+  if (!a || !b) return a ?? b ?? null;
+  return { placement: a.placement ?? b.placement, priceEur: a.priceEur ?? b.priceEur, name: a.name || b.name, workPriceEur: a.workPriceEur ?? b.workPriceEur, seams: a.seams ?? b.seams };
+}
+
+/**
+ * A position the model made out of a sentence that only adds details (tape, its price, sewing…) — no size, no fabric, no window of
+ * its own (owner 15.12, №431: «Работа по пришиву ленты … (цена ленты 4 евро за метр)» became a second, empty roman position) —
+ * belongs to the roman blind it is about: the nearest earlier roman position (or the only one). Its tape facts are merged there and
+ * the empty position is dropped. The tape placement / sewing price the text does not say are not kept (the model guesses them).
+ */
+export function foldDetailPositions(out: EstimateParseOutput, source: string): EstimateParseOutput {
+  const o = structuredClone(out);
+  const isDetail = (p: EstimateParseOutput["positions"][number]) => p.widthM === null && p.heightM === null && p.corniceM === null && !p.extras.length && !p.cornice
+    && p.blocks.every((b) => !b.fabric.trim() && b.priceEur == null) && (!!p.romanTape || p.blocks.length === 0);
+  const kept: typeof o.positions = [];
+  for (const p of o.positions) {
+    const host = [...kept].reverse().find((k) => k.productType === "roman") ?? (kept.length === 1 ? kept[0] : undefined);
+    if (host && kept.length && isDetail(p) && (p.productType === "roman" || p.romanTape)) {
+      if (host.productType !== "roman" && p.productType === "roman") host.productType = "roman";
+      host.romanTape = mergeTape(host.romanTape, p.romanTape);
+      if (p.note.trim()) host.note = [host.note, p.note].filter(Boolean).join("; ").slice(0, 300);
+      host.toCheck = [...new Set([...host.toCheck, ...p.toCheck])].slice(0, 8);
+      continue;
+    }
+    kept.push(p);
+  }
+  o.positions = kept;
+  // what the text did not say stays unsaid: the placement (→ sides3 by the owner's rule) and a sewing price that is the tape's own price
+  const said = romanTapeOf(source);
+  const placed = placementOf(source);
+  for (const p of o.positions) {
+    const t = p.romanTape;
+    if (!t) continue;
+    if (t.placement && !placed) t.placement = null;
+    if (t.workPriceEur != null && said && said.workPriceEur === null && (t.workPriceEur === said.priceEur || t.workPriceEur === t.priceEur)) t.workPriceEur = null;
+  }
+  return o;
 }
 
 // ------------------------------------------------------------------ sewing facts said in the text (both paths: AI and simple)
@@ -350,7 +398,7 @@ export function roughParse(text: string): EstimateParseOutput {
     if (!size && !WIDTH_HEIGHT.test(part) && !room && positions.length) {
       const prev = positions[positions.length - 1];
       // «…римская штора; лента по периметру 3 евро» — the tape said in the next clause belongs to the roman blind before it
-      if (prev.productType === "roman" && !prev.romanTape) prev.romanTape = romanTapeOf(part);
+      if (prev.productType === "roman") prev.romanTape = mergeTape(prev.romanTape, romanTapeOf(part));
       prev.note = [prev.note, part].filter(Boolean).join("; ").slice(0, 300);
       continue;
     }
@@ -519,7 +567,7 @@ export async function parseToDoc(text: string, ctx: { rules: EstimateRules; cata
     r = await runAgent<EstimateParseInput, EstimateParseOutput>("estimate_parser", entity, { ...input, repair: `Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.` }, ctx.actor, { business: "homestory", noManualStep: true });
   }
   if (r.mode === "ai" && r.output && r.output.positions.length) {
-    const out = applyTextFacts(text, applyBlindRequests(text, dropUnsupported(r.output, text)));
+    const out = applyTextFacts(text, applyBlindRequests(text, foldDetailPositions(dropUnsupported(r.output, text), text)));
     const b = buildSmartDoc(out, ctx.rules, ctx.catalog, ctx.base, await withSupplierBlinds(out, ctx.rules));
     return { doc: b.doc, assumptions: b.assumptions, mode: "ai", reason: null, reasonText: null, runId: r.runId, positions: r.output.positions.length };
   }

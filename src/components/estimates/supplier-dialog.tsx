@@ -14,6 +14,7 @@ import { fmtMoney } from "@/lib/money";
 import { renderFx, type Fx } from "@/lib/estimates/formula";
 import type { SupplierLink } from "@/lib/estimates/types";
 import type { ProductView, UiField, UiOption } from "@/lib/suppliers/types";
+import { lineName } from "@/lib/suppliers/line";
 import { t } from "@/i18n";
 
 type SupplierId = "zaluzi" | "dextera" | "anwis";
@@ -42,19 +43,6 @@ export function sourceText(l: Pick<SupplierLink, "source" | "at"> & { edition?: 
 
 /** A line that is a blind (offer «Цена от поставщика» under its name); the same words as the smart fill. */
 export const looksLikeBlind = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет|rolet|tīkl|москит/iu.test(s);
-
-/** The estimate line's name by the product kind (the sheet's words). */
-function lineName(kind: string): string {
-  const k = kind.toLowerCase();
-  if (/day.?night|day & night|impresja|день|zebra|d\/n/.test(k)) return "D/N žalūzija";
-  if (/рол|roller|rullo/.test(k)) return "Rullo žalūzija";
-  if (/плисс|pleat|plis/.test(k)) return "Plisētas žalūzijas";
-  if (/вертик|vertical/.test(k)) return "Vertikālā žalūzija";
-  if (/дерев|wood|koka|bamboo/.test(k)) return "Koka žalūzija";
-  if (/москит|net/.test(k)) return "Moskītu tīkls";
-  if (/римск|roman/.test(k)) return "Romiešu žalūzija";
-  return "Žalūzija";
-}
 
 const optionsOf = (f: UiField, choices: Record<string, string>): UiOption[] => (f.parent && f.byParent ? f.byParent[choices[f.parent] ?? ""] ?? Object.values(f.byParent)[0] ?? [] : f.options);
 const defaultsOf = (p: ProductView, keep: Record<string, string> = {}): Record<string, string> => {

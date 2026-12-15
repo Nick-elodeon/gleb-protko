@@ -90,3 +90,28 @@ export const estimateLearning = pgTable("estimate_learning", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [index("estimate_learning_due_idx").on(t.dueAt)]);
 export type EstimateLearning = typeof estimateLearning.$inferSelect;
+
+/**
+ * 0054: «Помощник сметы» (src/lib/estimates/assistant.ts). One row per message of the person: the words, the attached photos, the
+ * edit ops the assistant answered with (already pinned to position ids, so they re-apply to a changed estimate), the proposal shown
+ * («было → стало», totals, rule, questions) and what became of it. The last 30 rows of an estimate are its chat history.
+ */
+export const estimateAssistant = pgTable("estimate_assistant", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  estimateId: uuid("estimate_id").notNull().references(() => estimates.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by"),
+  text: text("text").notNull().default(""),
+  /** Photo ids (estimate photos `assets.tags ∋ estimate:<id>` or attachments of the linked order). */
+  images: jsonb("images").$type<string[]>().notNull().default([]),
+  ops: jsonb("ops").$type<unknown[]>().notNull().default([]),
+  proposal: jsonb("proposal").$type<Record<string, unknown>>().notNull().default({}),
+  /** proposed | applied | dismissed */
+  status: text("status").$type<"proposed" | "applied" | "dismissed">().notNull().default("proposed"),
+  /** The estimate revision the proposal was computed for (another one at «Применить» → the ops run on the current estimate). */
+  rev: integer("rev").notNull().default(1),
+  /** «Запомнить для всех смет»: the estimate lesson made from the proposal's rule. */
+  ruleLessonId: uuid("rule_lesson_id"),
+  appliedAt: ts("applied_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [index("estimate_assistant_estimate_idx").on(t.estimateId, t.createdAt)]);
+export type EstimateAssistantRow = typeof estimateAssistant.$inferSelect;

@@ -143,8 +143,8 @@ describe("gateway: inline images are checked like asset references", () => {
     expect(f.calls).toHaveLength(0);
     await call([lib.id]);
     expect(f.calls).toHaveLength(1);
-    // The allowlist holds only agents with their own per-call human consent (receipt photos, wave 5C).
-    expect([...gw.INLINE_IMAGE_AGENTS]).toEqual(["receipt_reader"]);
+    // The allowlist holds only agents with their own per-call human act (receipt photos, wave 5C; the photo attached to one estimate request, 15.12).
+    expect([...gw.INLINE_IMAGE_AGENTS]).toEqual(["receipt_reader", "estimate_assistant"]);
   });
 });
 

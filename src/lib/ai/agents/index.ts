@@ -19,3 +19,5 @@ export { unsubscribeIntentAgent } from "@/lib/messaging/unsubscribe-gray";
 export { estimateParserAgent } from "@/lib/estimates/parse";
 // … and learns from the owner's corrections of those drafts (rules for the parser).
 export { estimateLearnerAgent } from "@/lib/estimates/learn";
+// … and the assistant that understands any free-form request to an estimate (proposal «было → стало», then «Применить»).
+export { estimateAssistantAgent } from "@/lib/estimates/assistant";

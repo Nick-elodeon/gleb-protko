@@ -43,7 +43,7 @@ export class ZaluziClient {
   async login(): Promise<string> {
     const c = await this.store.creds();
     const res = await politeFetch("zaluzi", `${this.base}/api/user/login`, {
-      method: "POST", headers: { "Content-Type": "application/json", "App-Name": APP },
+      method: "POST", headers: { "Content-Type": "application/json", "App-Name": APP, "X-App-Name": APP },
       body: JSON.stringify({ appName: APP, company: c.company ?? "", username: c.login, password: c.password }),
     });
     const j = (await res.json().catch(() => ({}))) as Envelope<{ token?: string }>;
@@ -73,7 +73,7 @@ export class ZaluziClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.token();
       const res = await politeFetch("zaluzi", `${this.base}${path}`, {
-        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "App-Name": APP }, body: JSON.stringify(body),
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "App-Name": APP, "X-App-Name": APP }, body: JSON.stringify(body),
       });
       if (res.status === 401 || res.status === 403) {
         mem.delete(this.memKey);
@@ -161,7 +161,9 @@ export function calculatePositions(cfg: Pick<ZConfig, "fields" | "colors">, choi
       out.push(o ? { fieldId: id, valueId: o.id, value: o.text } : { fieldId: id, valueId: null, value: null });
       continue;
     }
-    const v = choices[String(id)] ?? (f.standard !== null && f.standard !== undefined && String(f.standard) !== "" ? String(f.standard) : null);
+    // 15.12 live: `standard` is a yes/no flag of the portal («true»/«false»), not a default value — sending «false» into a text or
+    // checkbox field made /calculate answer HTTP 500. Nothing chosen → null, exactly as the portal's own form sends it.
+    const v = choices[String(id)] ?? null;
     out.push({ fieldId: id, valueId: null, value: v });
   }
   return out;

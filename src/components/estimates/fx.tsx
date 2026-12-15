@@ -16,7 +16,7 @@ export const FxContext = createContext<FxCtx>({ canDefault: false, saveDefault: 
 export const useFx = () => useContext(FxContext);
 
 /** Label of a coefficient: by where it is stored (its key), else by its letter in the formula. */
-export function fxLabel(name: string, key: string | undefined): string {
+export function fxLabel(name: string, key: string | undefined, line = ""): string {
   const last = key ? key.split(/[.:]/).pop()! : "";
   const byKey: Record<string, string> = {
     allowance: t("estimates.fx.allowance"), ratio: t("estimates.fx.ratio"), fold: t("estimates.fx.ratio"), passes: t("estimates.fx.passes"),
@@ -34,6 +34,11 @@ export function fxLabel(name: string, key: string | undefined): string {
     A: t("estimates.fx.meters"), k: t("estimates.fx.ratio"), f: t("estimates.fx.ratio"), n: t("estimates.fx.count"), N: t("estimates.fx.count"), e: t("estimates.fx.edges"),
     r: t("estimates.fx.rows"), x: t("estimates.fx.hem"), c: t("estimates.fx.add"), add: t("estimates.fx.add"), p: t("estimates.fx.purchase"),
   };
+  // 15.12 owner: «p · закупка» showed in the sewing formula — letters mean different things per line: in «Darbs» p = passes, L = tape, e = side edges
+  const sewing = line === "work" || line === "tape" || line === "roman_work" || line === "deco_work";
+  if (sewing && name === "p") return t("estimates.fx.passes");
+  if (sewing && name === "L") return t("estimates.fx.tapeLen");
+  if (line === "tape" && name === "e") return t("estimates.fx.tapeExtra");
   return byName[name] ?? name;
 }
 
@@ -140,9 +145,9 @@ export function FxCard({ title, line, f, value, eur, why, note, disabled, editin
             <tbody>
               {Object.keys(fx.v).map((k) => (
                 <tr key={k}>
-                  <td className="py-0.5 pr-2 text-white/70"><span className="font-mono">{k}</span> · {fxLabel(k, fx.k?.[k])}</td>
+                  <td className="py-0.5 pr-2 text-white/70"><span className="font-mono">{k}</span> · {fxLabel(k, fx.k?.[k], line)}</td>
                   <td className="w-20 py-0.5">
-                    <input aria-label={fxLabel(k, fx.k?.[k])} inputMode="decimal" value={vals[k] ?? ""} autoFocus={k === Object.keys(fx.v)[0]}
+                    <input aria-label={fxLabel(k, fx.k?.[k], line)} inputMode="decimal" value={vals[k] ?? ""} autoFocus={k === Object.keys(fx.v)[0]}
                       onChange={(e) => setVals((s) => ({ ...s, [k]: e.target.value }))}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void apply(); } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); } }}
                       className="w-full rounded-md border border-white/25 bg-white/10 px-1.5 py-0.5 text-right tabular-nums text-white outline-none focus:border-white" />
@@ -156,7 +161,7 @@ export function FxCard({ title, line, f, value, eur, why, note, disabled, editin
               {Object.keys(fx.k ?? {}).map((k) => (
                 <label key={k} className="flex items-start gap-1.5 text-micro text-white/85">
                   <input type="checkbox" className="mt-0.5" checked={!!def[k]} onChange={(e) => setDef((d) => ({ ...d, [k]: e.target.checked }))} />
-                  <span>{t("estimates.fx.asDefault", { name: fxLabel(k, fx.k![k]) })}</span>
+                  <span>{t("estimates.fx.asDefault", { name: fxLabel(k, fx.k![k], line) })}</span>
                 </label>
               ))}
             </div>

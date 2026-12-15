@@ -66,7 +66,7 @@
   "estimates.fx.delivery": "piegāde, €",
   "estimates.fx.dropAllowance": "pielaide uz strēli, m",
   "estimates.fx.dropWidth": "strēles platums, m",
-  "estimates.fx.edges": "sānu malas",
+  "estimates.fx.edges": "sānu malu (viens aizkars — 2, pāris — 4)",
   "estimates.fx.handHint": "Formula ievadīta ar roku. Lai atgrieztu automātisko aprēķinu, nospiediet ↺ vai notīriet šūnu.",
   "estimates.fx.height": "augstums, m",
   "estimates.fx.hem": "dubultā apakšmala, m",
@@ -78,7 +78,7 @@
   "estimates.fx.montageBlind": "vienas žalūzijas montāža, €",
   "estimates.fx.montageExisting": "montāža uz esošas karnīzes, € par metru",
   "estimates.fx.montageM": "montāža, € par metru",
-  "estimates.fx.passes": "šuvju gājieni",
+  "estimates.fx.passes": "horizontālo šuvju (lente 2, apakšmala +3)",
   "estimates.fx.purchase": "iepirkums, €",
   "estimates.fx.ratio": "krokojuma koeficients",
   "estimates.fx.rows": "rindas",
@@ -495,5 +495,6 @@
   "estimates.win.room": "Telpa",
   "estimates.win.rowDiscount": "Atlaide rindai…",
   "estimates.win.width": "Loga platums",
-  "estimates.win.question": "{n, plural, zero{{n} jautājumi par logu} one{{n} jautājums par logu} other{{n} jautājumi par logu}}"
+  "estimates.win.question": "{n, plural, zero{{n} jautājumi par logu} one{{n} jautājums par logu} other{{n} jautājumi par logu}}",
+  "estimates.fx.tapeLen": "lentes garums, m"
 }

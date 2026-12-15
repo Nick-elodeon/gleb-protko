@@ -66,7 +66,7 @@
   "estimates.fx.delivery": "доставка, €",
   "estimates.fx.dropAllowance": "припуск на полотно, м",
   "estimates.fx.dropWidth": "ширина полотна, м",
-  "estimates.fx.edges": "боковых краёв",
+  "estimates.fx.edges": "боковых краёв (одно полотно — 2, пара — 4)",
   "estimates.fx.handHint": "Формула введена вручную. Чтобы вернуть автоматический расчёт, нажмите ↺ или очистите ячейку.",
   "estimates.fx.height": "высота, м",
   "estimates.fx.hem": "двойной подгиб снизу, м",
@@ -78,7 +78,7 @@
   "estimates.fx.montageBlind": "монтаж одной шторы, €",
   "estimates.fx.montageExisting": "монтаж на готовый карниз, € за метр",
   "estimates.fx.montageM": "монтаж, € за метр",
-  "estimates.fx.passes": "проходов строчки",
+  "estimates.fx.passes": "горизонтальных строчек (лента 2, подгиб +3)",
   "estimates.fx.purchase": "закупка, €",
   "estimates.fx.ratio": "коэффициент сборки",
   "estimates.fx.rows": "рядов",
@@ -495,5 +495,6 @@
   "estimates.win.room": "Помещение",
   "estimates.win.rowDiscount": "Скидка на строку…",
   "estimates.win.width": "Ширина окна",
-  "estimates.win.question": "{n, plural, one{{n} вопрос по окну} few{{n} вопроса по окну} many{{n} вопросов по окну} other{{n} вопроса по окну}}"
+  "estimates.win.question": "{n, plural, one{{n} вопрос по окну} few{{n} вопроса по окну} many{{n} вопросов по окну} other{{n} вопроса по окну}}",
+  "estimates.fx.tapeLen": "длина ленты, м"
 }

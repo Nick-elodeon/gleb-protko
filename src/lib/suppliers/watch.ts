@@ -2,6 +2,7 @@
  * Nightly (03:20 Riga, `suppliers-nightly`): catalog sync of both suppliers, then the price watch — every reference point re-priced
  * live; a changed price is recorded (supplier_price_changes), the cache updated, and the owner gets ONE short summary per night
  * (notification → Telegram, like every other owner notification). A login failure sets «ошибка входа» and tells the owner once.
+ * Last, the ANWIS price list PDF is checked (src/lib/suppliers/anwis/check.ts).
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -13,11 +14,12 @@ import { accountRow, markNotified, markResult, SUPPLIER_NAMES } from "./accounts
 import { syncDextera, syncZaluzi, productRow, type SyncReport } from "./catalog";
 import { configHash, livePrice, storeCache } from "./price";
 import { SupplierError } from "./http";
+import { checkAnwisPriceList, type AnwisCheck } from "./anwis/check";
 
 export type WatchChange = { supplier: SupplierId; label: string; old: number | null; new: number | null };
 /** A run whose price changes look like a bug (a share / a count of the supplier's points moved at once): nothing of it is written. */
 export type SuspiciousRun = { supplier: SupplierId; changed: number; total: number };
-export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[]; suspicious: SuspiciousRun[] };
+export type NightlyReport = { syncs: SyncReport[]; checked: number; changes: WatchChange[]; failed: number; notified: boolean; loginFailed: SupplierId[]; suspicious: SuspiciousRun[]; anwis?: AnwisCheck };
 
 /** Sanity guard: more than 20 % of a supplier's comparable points (once there are at least 5) or more than 50 points changed in ONE run. */
 export const SUSPICIOUS = { share: 0.2, minPoints: 5, maxPoints: 50 };
@@ -98,7 +100,7 @@ async function tellSuspicious(x: SuspiciousRun, day: string) {
   await notifyNow({ to, kind: "ops_alert", entity: { type: "supplier_prices_suspicious", id: `${x.supplier}:${day}` }, title: t("suppliers.alert.suspiciousTitle", { name: SUPPLIER_NAMES[x.supplier], n: x.changed, m: x.total }), body: t("suppliers.alert.suspiciousBody"), actorId: "system", dedupeKey: `supplier-suspicious:${x.supplier}:${day}` });
 }
 
-export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}): Promise<NightlyReport> {
+export async function runNightly(now = new Date(), opts: { sync?: boolean; anwis?: boolean } = {}): Promise<NightlyReport> {
   const day = now.toISOString().slice(0, 10);
   const syncs: SyncReport[] = [];
   const loginFailed = new Set<SupplierId>();
@@ -122,5 +124,7 @@ export async function runNightly(now = new Date(), opts: { sync?: boolean } = {}
     if (to.length) notified = (await notifyNow({ to, kind: "digest", entity: { type: "supplier_prices", id: day }, title, body, actorId: "system", dedupeKey: `supplier-prices:${day}` })).length > 0;
     await db().update(schema.supplierPriceChanges).set({ notifiedAt: now }).where(and(isNull(schema.supplierPriceChanges.notifiedAt)));
   }
-  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed], suspicious: w.suspicious };
+  // ANWIS: is the published price list still the edition in the repo? (one HEAD; the PDF only when it changed)
+  const anwis = opts.anwis === false ? undefined : await checkAnwisPriceList(now).catch((e): AnwisCheck => ({ changed: false, same: false, downloaded: false, nextUrl: null, notified: false, error: String(e).slice(0, 200) }));
+  return { syncs, checked: w.checked, changes: w.changes, failed: w.failed, notified, loginFailed: [...loginFailed], suspicious: w.suspicious, ...(anwis ? { anwis } : {}) };
 }

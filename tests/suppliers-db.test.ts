@@ -105,8 +105,8 @@ describe("supplier logins", () => {
     await D().update(S().supplierAccounts).set({ tokenCipher: null, tokenExp: null });
     const v = await acc.checkLogin("zaluzi");
     expect(v.status).toBe("error");
-    await watch.runNightly(new Date("2026-12-15T01:20:00Z"));
-    await watch.runNightly(new Date("2026-12-16T01:20:00Z"));
+    await watch.runNightly(new Date("2026-12-15T01:20:00Z"), { anwis: false });
+    await watch.runNightly(new Date("2026-12-16T01:20:00Z"), { anwis: false });
     const notes = await D().select().from(S().notifications).where(eq(S().notifications.userId, u.id));
     expect(notes.filter((n) => n.kind === "ops_alert")).toHaveLength(1);
     expect(notes[0].title).toContain("ZALUZI.LV");
@@ -206,19 +206,19 @@ describe("nightly price watch", () => {
     expect(r0[0]).toMatchObject({ supplier: "zaluzi", products: 1, watch: 2 });
     expect((await D().select().from(S().supplierPriceWatch)).every((w) => w.lastCents === null)).toBe(true); // a snapshot price is no baseline
     state.price = 61.78;
-    const r1 = await watch.runNightly(night, { sync: false });
+    const r1 = await watch.runNightly(night, { sync: false, anwis: false });
     expect(r1).toMatchObject({ checked: 2, failed: 0, notified: false });
     expect(r1.changes).toHaveLength(0);
     expect((await D().select().from(S().supplierPriceWatch)).map((w) => w.lastCents)).toEqual([6178, 6178]);
     expect(await D().select().from(S().supplierPriceCache)).toHaveLength(2);
     expect(await notesOf(u.id)).toHaveLength(0);
     state.price = 65;
-    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false });
+    const r2 = await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false, anwis: false });
     expect(r2.changes).toHaveLength(2);
     expect(r2.changes[0]).toMatchObject({ old: 6178, new: 6500 });
     expect(r2.notified).toBe(true);
     state.price = 66;
-    await watch.runNightly(new Date(night.getTime() + 7200_000), { sync: false }); // same night again: recorded, not told twice
+    await watch.runNightly(new Date(night.getTime() + 7200_000), { sync: false, anwis: false }); // same night again: recorded, not told twice
     const notes = await notesOf(u.id);
     expect(notes.filter((n) => n.kind === "digest")).toHaveLength(1);
     expect(notes[0].body).toContain("61,78");
@@ -259,10 +259,10 @@ describe("nightly price watch", () => {
     await connect();
     await owner();
     await imp.importSnapshot(SNAP as never);
-    await watch.runNightly(night, { sync: false });
+    await watch.runNightly(night, { sync: false, anwis: false });
     const before = await D().select().from(S().supplierPriceCache);
     state.price = 0;
-    const r = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false });
+    const r = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false, anwis: false });
     expect(r).toMatchObject({ checked: 0, failed: 2, notified: false });
     expect(r.changes).toHaveLength(0);
     expect((await D().select().from(S().supplierPriceWatch)).map((w) => w.lastCents)).toEqual([6178, 6178]);
@@ -278,14 +278,14 @@ describe("nightly price watch", () => {
     const [p] = await D().select().from(S().supplierProducts);
     for (let i = 0; i < 10; i++) await D().insert(S().supplierPriceWatch).values({ supplier: "zaluzi", productKey: p.key, groupKey: `g${i}`, label: `p${i}`, choices: { "6": "500" }, wMm: 1000 + i * 10, hMm: 1600, lastCents: 6178, lastAt: new Date("2026-12-14T01:00:00Z") });
     state.price = 44.3; // the colour-less price the portal answered
-    const r1 = await watch.runNightly(night, { sync: false });
+    const r1 = await watch.runNightly(night, { sync: false, anwis: false });
     expect(r1.suspicious).toEqual([{ supplier: "zaluzi", changed: 10, total: 10 }]);
     expect(r1.changes).toHaveLength(0);
     expect(r1.notified).toBe(false);
     expect((await D().select().from(S().supplierPriceWatch)).every((w) => w.lastCents === 6178)).toBe(true);
     expect(await D().select().from(S().supplierPriceCache)).toHaveLength(0);
     expect(await D().select().from(S().supplierPriceChanges)).toHaveLength(0);
-    await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false });
+    await watch.runNightly(new Date(night.getTime() + 3600_000), { sync: false, anwis: false });
     const notes = await notesOf(u.id);
     expect(notes.filter((n) => n.kind === "digest")).toHaveLength(0);
     const alerts = notes.filter((n) => n.kind === "ops_alert");
@@ -295,7 +295,7 @@ describe("nightly price watch", () => {
     state.price = 61.78;
     await D().update(S().supplierPriceWatch).set({ lastCents: 6178 });
     await D().update(S().supplierPriceWatch).set({ lastCents: 6000 }).where(eq(S().supplierPriceWatch.groupKey, "g3"));
-    const r3 = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false });
+    const r3 = await watch.runNightly(new Date(night.getTime() + 86_400_000), { sync: false, anwis: false });
     expect(r3.suspicious).toHaveLength(0);
     expect(r3.changes).toEqual([expect.objectContaining({ label: "p3", old: 6000, new: 6178 })]);
   });

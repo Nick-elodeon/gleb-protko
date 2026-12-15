@@ -3,6 +3,7 @@ import { HttpError } from "@/lib/auth";
 import { estimatesSession } from "@/lib/estimates/service";
 import { accountViews } from "@/lib/suppliers/accounts";
 import { listProducts, productRow, productView } from "@/lib/suppliers/catalog";
+import { anwisProducts, anwisView } from "@/lib/suppliers/anwis/pricelist";
 import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +16,16 @@ export const GET = route(async (req: Request) => {
   await estimatesSession(true);
   const u = new URL(req.url);
   const s = u.searchParams.get("supplier");
-  const accounts = (await accountViews()).map((a) => ({ supplier: a.supplier, name: a.name, status: a.status }));
+  // ANWIS needs no login: its prices come from its published price list (always available)
+  const accounts = [...(await accountViews()).map((a) => ({ supplier: a.supplier as string, name: a.name, status: a.status })), { supplier: "anwis", name: "Anwis", status: "ok" as const }];
   if (!s) return json({ accounts });
+  if (s === "anwis") {
+    const key = u.searchParams.get("product");
+    if (!key) return json({ accounts, products: anwisProducts() });
+    const v = anwisView(key);
+    if (!v) throw new HttpError(404, t("suppliers.err.noProduct"));
+    return json({ product: v });
+  }
   if (s !== "zaluzi" && s !== "dextera") throw new HttpError(422, t("suppliers.err.unknown"));
   const key = u.searchParams.get("product");
   if (!key) return json({ accounts, products: await listProducts(s) });

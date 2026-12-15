@@ -16,8 +16,7 @@ import { X509Certificate } from "node:crypto";
  * ca1a6e0bc3b1c2ed099d42d7030577578d13f63b4b9680a6baa274df17c9de58, taken from the chain SSL Labs saw). It is only added to the
  * trusted set; the chain still has to end at a system root.
  */
-const KNOWN_INTERMEDIATES: Record<string, string[]> = {
-  "dborders.com": [`-----BEGIN CERTIFICATE-----
+const HOME_PL_DV_TLS_G2_R35 = `-----BEGIN CERTIFICATE-----
 MIIGiDCCBHCgAwIBAgIRAKsNarxpYpQH0mKWYMuB2z4wDQYJKoZIhvcNAQENBQAw
 ejELMAkGA1UEBhMCUEwxITAfBgNVBAoTGEFzc2VjbyBEYXRhIFN5c3RlbXMgUy5B
 LjEnMCUGA1UECxMeQ2VydHVtIENlcnRpZmljYXRpb24gQXV0aG9yaXR5MR8wHQYD
@@ -53,8 +52,13 @@ uW4vi8DcTXJQ2ohiAeXy8mpDiWmAOFRYRIf3kisqJXCJawlXaTiRr2+gJJxQ5CV4
 1I2wpOg1xSIIFFtuGx0pU6wN8kIjM0eoEJb7s7v7+D15Z0f8VDetPjx3yCsPpr/U
 EtQNFBR837IzDjfXyTUYtUT8v/CTdG0ESUwtVEAErmSQftulTpRTd6aERNGSrt2E
 umQSfDiq3IXIhzZeiJ46Q8F/O6hQAZn0+03aeX38rM6E9SNXNKrKjmFsnQE=
------END CERTIFICATE-----`],
+-----END CERTIFICATE-----`;
+/** anwis.home.pl (the ANWIS price list PDF) is hosted by home.pl too and leaves out the same intermediate (15.12). */
+const KNOWN_INTERMEDIATES: Record<string, string[]> = {
+  "dborders.com": [HOME_PL_DV_TLS_G2_R35],
+  "anwis.home.pl": [HOME_PL_DV_TLS_G2_R35],
 };
+export const knownIntermediateHosts = () => Object.keys(KNOWN_INTERMEDIATES);
 
 export const CHAIN_ERRORS = new Set(["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_GET_ISSUER_CERT"]);
 

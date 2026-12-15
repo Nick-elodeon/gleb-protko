@@ -445,7 +445,9 @@ function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   if (it.supplier && it.price !== undefined) {
     const qty = it.qty ?? Math.max(1, ops.length);
     const s = it.supplier;
-    const l = line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, s.purchase !== null && s.fx
+    const l = line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, s.supplier === "anwis" && s.fx
+      ? why("blind.anwis", { p: fmt(s.fx.v.p ?? 0), d: fmt(s.fx.v.d ?? 0.7), m: fmt(s.fx.v.m ?? 1.7), q: eur(it.price), what: s.title })
+      : s.purchase !== null && s.fx
       ? why("blind.supplier", { src: s.supplier === "zaluzi" ? "ZALUZI.LV" : "Dextera", p: fmt(s.purchase / 100), v: fmt(s.fx.v.v ?? 1.21), m: fmt(s.fx.v.m ?? 2), q: eur(it.price), what: s.title })
       : why("blind.manual", { n: qty }), ii);
     l.supplier = s;

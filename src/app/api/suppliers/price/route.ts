@@ -5,12 +5,15 @@ import { canSeeCost, estimatesSession } from "@/lib/estimates/service";
 import { price } from "@/lib/suppliers/price";
 import { SupplierError } from "@/lib/suppliers/http";
 import { sellCents, supplierFx, supplierRulesOf } from "@/lib/suppliers/formula";
+import { anwisList, anwisListPrice } from "@/lib/suppliers/anwis/pricelist";
+import { anwisFx, anwisPurchase, anwisRulesOf, anwisSell } from "@/lib/suppliers/anwis/formula";
+import { anwisState, outdatedOf } from "@/lib/suppliers/anwis/check";
 import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
 const Body = z.object({
-  supplier: z.enum(["zaluzi", "dextera"]),
+  supplier: z.enum(["zaluzi", "dextera", "anwis"]),
   product: z.string().min(1).max(120),
   choices: z.record(z.string().max(40), z.string().max(80)).default({}),
   /** Metres. */
@@ -18,6 +21,8 @@ const Body = z.object({
   h: z.number().min(0.05).max(20),
   /** The estimate's frozen supplier rules (vat, markup, transport cents). */
   rules: z.object({ vat: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
+  /** ANWIS: the estimate's frozen rules (discount, markup; transport is a fee line of the estimate). */
+  anwis: z.object({ discount: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
 });
 
 /**
@@ -27,6 +32,21 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await estimatesSession(true);
   const b = await parseBody(req, Body);
+  if (b.supplier === "anwis") {
+    // the price list in the repo: matrix cell of the next listed size + extras; nothing is asked from Anwis
+    const l = anwisList();
+    const a = anwisListPrice(b.product, b.choices, Math.round(b.w * 1000), Math.round(b.h * 1000));
+    const st = await anwisState().catch(() => null);
+    const r = anwisRulesOf(b.anwis);
+    const ok = a.allowed && a.list !== null;
+    const cost = canSeeCost(s);
+    return json({
+      allowed: ok, source: "pricelist", at: l.validFrom, edition: l.edition, choices: b.choices, why: a.why ?? null,
+      ...(st && outdatedOf(st.fields, l) ? { note: "outdated" } : {}),
+      sell: ok ? anwisSell(a.list!, r) : null, charged: a.charged, skipped: a.skipped,
+      ...(cost ? { purchase: ok ? anwisPurchase(a.list!, r) : null, list: a.list, fx: ok ? anwisFx(a.list!, r) : null, extras: a.extras } : { purchase: null, list: null, fx: null, extras: [] }),
+    });
+  }
   let a;
   try { a = await price(b.supplier, b.product, b.choices, b.w, b.h); } catch (e) {
     if (e instanceof SupplierError) {

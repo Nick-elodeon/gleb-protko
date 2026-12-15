@@ -13,9 +13,59 @@ type Json = { ok?: boolean; error?: string; message?: string; stepUp?: boolean; 
 
 const URL_API = "/api/suppliers/accounts";
 
+/** What the settings page knows about ANWIS (no login: its published price list). */
+export type AnwisInfo = {
+  edition: string; validFrom: string; products: number; checkedAt: string | null; status: "off" | "ok" | "error"; error: string | null;
+  outdated: boolean; changedAt: string | null; nextUrl: string | null; rules: { discount: number; markup: number; transport: number };
+};
+
 /** One card per supplier: status, the owner's fields (password write-only), «Сохранить и проверить» / «Проверить вход». */
-export function SuppliersPanel({ accounts }: { accounts: Account[] }) {
-  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}{accounts.some((a) => a.status === "ok") && <SyncNow />}<SnapshotCard /></div>;
+export function SuppliersPanel({ accounts, anwis }: { accounts: Account[]; anwis?: AnwisInfo }) {
+  return <div className="space-y-4">{accounts.map((a) => <SupplierCard key={a.supplier} a={a} />)}{anwis && <AnwisCard a={anwis} />}{accounts.some((a) => a.status === "ok") && <SyncNow />}<SnapshotCard /></div>;
+}
+
+const num = (v: number) => String(Math.round(v * 1000) / 1000).replace(".", ",");
+const parseNum = (s: string) => { const n = Number(s.replace(",", ".").trim()); return Number.isFinite(n) ? n : NaN; };
+
+/**
+ * ANWIS: no login — the edition of its price list, when the nightly check last looked at the PDF, «new price list» when it changed,
+ * and the formula «прайс × 0,7 × 1,7» + transport once per estimate. Discount, markup and transport are rules (new estimates).
+ */
+function AnwisCard({ a }: { a: AnwisInfo }) {
+  const router = useRouter(); const toast = useToast(); const [pending, start] = useTransition();
+  const [disc, setDisc] = useState(num(a.rules.discount * 100));
+  const [mk, setMk] = useState(num(a.rules.markup));
+  const [tr, setTr] = useState(num(a.rules.transport / 100));
+  const save = () => start(async () => {
+    const d = parseNum(disc), m = parseNum(mk), x = parseNum(tr);
+    if (!(d >= 0 && d < 95) || !(m > 0 && m <= 20) || !(x >= 0 && x <= 10000)) { toast.show({ text: t("suppliers.anwis.card.bad"), tone: "bad" }); return; }
+    for (const [key, value] of [["rules:anwis.discount", d / 100], ["rules:anwis.markup", m], ["rules:anwis.transport", x]] as const) {
+      const r = await fetch("/api/estimates/catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "default", key, value }) });
+      if (!r.ok) { toast.show({ text: t("suppliers.anwis.card.saveFail"), tone: "bad" }); return; }
+    }
+    toast.ok(t("suppliers.anwis.card.saved"));
+    router.refresh();
+  });
+  const k = (1 - a.rules.discount);
+  return (
+    <section className="card space-y-3 p-4" aria-labelledby="sup-anwis-h" data-testid="supplier-anwis">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="sup-anwis-h" className="text-lg font-semibold">Anwis</h2>
+        {a.outdated ? <StatusPill tone="problem">{t("suppliers.anwis.card.newList")}</StatusPill> : <StatusPill tone="done">{t("suppliers.anwis.card.ok")}</StatusPill>}
+      </div>
+      <p className="text-sm">{t("suppliers.anwis.card.edition", { ed: a.edition, from: a.validFrom, checked: a.checkedAt ?? t("suppliers.anwis.card.never") })}</p>
+      <p className="text-xs text-muted">{t("suppliers.anwis.card.lead", { n: a.products })}</p>
+      {a.outdated && <p role="status" className="text-sm text-warn-text">{a.nextUrl ? t("suppliers.anwis.card.next", { url: a.nextUrl }) : t("suppliers.anwis.card.changed", { at: a.changedAt ?? "" })} {t("suppliers.anwis.card.manual")}</p>}
+      {a.status === "error" && a.error && <p role="status" className="text-sm text-warn-text">{t("suppliers.anwis.card.checkFail")}<span className="block text-xs text-muted">{t("suppliers.st.why", { why: a.error })}</span></p>}
+      <p className="text-sm">{t("suppliers.anwis.card.formula", { k: num(k), m: num(a.rules.markup), tr: num(a.rules.transport / 100) })}</p>
+      <form className="flex flex-wrap items-end gap-3" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.anwis.card.discount")}</span><input className="input w-24 text-right tabular-nums" inputMode="decimal" value={disc} onChange={(e) => setDisc(e.target.value)} /></label>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.anwis.card.markup")}</span><input className="input w-24 text-right tabular-nums" inputMode="decimal" value={mk} onChange={(e) => setMk(e.target.value)} /></label>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.anwis.card.transport")}</span><input className="input w-24 text-right tabular-nums" inputMode="decimal" value={tr} onChange={(e) => setTr(e.target.value)} /></label>
+        <button className="btn min-h-[44px]" type="submit" disabled={pending}>{t("suppliers.anwis.card.save")}</button>
+      </form>
+    </section>
+  );
 }
 
 /** «Обновить каталог сейчас»: the nightly sync (catalog of every connected supplier + price check) started now. */

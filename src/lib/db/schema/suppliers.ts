@@ -15,10 +15,12 @@ import { ts } from "./_helpers";
 export const SUPPLIERS = ["zaluzi", "dextera"] as const;
 export type SupplierId = (typeof SUPPLIERS)[number];
 export type SupplierStatus = "off" | "ok" | "error";
+/** ANWIS is priced from its public price list (no login): its row in supplier_accounts keeps the nightly PDF check state. */
+export type AnySupplier = SupplierId | "anwis";
 
 export const supplierAccounts = pgTable("supplier_accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
-  supplier: text("supplier").$type<SupplierId>().notNull(),
+  supplier: text("supplier").$type<AnySupplier>().notNull(),
   /** Non-secret fields the owner typed: { company?, login }. */
   fields: jsonb("fields").$type<Record<string, string>>().notNull().default({}),
   /** The password: `encrypt()` with the kid in `secret_kid`; never returned to the browser. */

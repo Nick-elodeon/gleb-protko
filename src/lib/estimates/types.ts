@@ -75,7 +75,7 @@ export type BlockInput = z.infer<typeof BlockInput>;
  * cell of the line shows it like every other formula. `purchase` is a cost: stripped for roles without the cost right.
  */
 export const SupplierLink = z.object({
-  supplier: z.enum(["zaluzi", "dextera"]),
+  supplier: z.enum(["zaluzi", "dextera", "anwis"]),
   product: str(120),
   /** «Рольшторы · Mini · …» / «Roller blinds day-night · DN 32». */
   title: str(240).default(""),
@@ -88,9 +88,11 @@ export const SupplierLink = z.object({
   h: z.number().min(0).max(20),
   purchase: cents.nullable().default(null),
   list: cents.nullable().optional(),
-  source: z.enum(["live", "cache", "snapshot"]),
+  /** «pricelist» — ANWIS: its published price list (`edition`, `at` = the date it applies from). */
+  source: z.enum(["live", "cache", "snapshot", "pricelist"]),
   /** ISO time of the price. */
   at: str(40),
+  edition: str(20).optional(),
   /** The supplier does not make this size. */
   notAllowed: z.boolean().optional(),
   fx: FxSchema.nullable().default(null),
@@ -238,6 +240,8 @@ export type EstimateRules = {
   smart?: SmartRules;
   /** Supplier blinds: sell = purchase × vat × markup + transport (cents). Absent → src/lib/suppliers/formula.ts defaults. */
   suppliers?: { vat: number; markup: number; transport: number };
+  /** ANWIS (owner 15.12): sell = price-list price × (1 − discount) × markup; transport (cents) once per estimate as a fee line. */
+  anwis?: { discount: number; markup: number; transport: number };
 };
 
 export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";
@@ -270,4 +274,5 @@ export const RulesInput = z.object({
   tkalnsMarkup: z.number().min(0.5).max(10),
   smart: SmartRules.optional(),
   suppliers: z.object({ vat: z.number().min(1).max(3), markup: z.number().min(0.5).max(20), transport: cents }).optional(),
+  anwis: z.object({ discount: z.number().min(0).max(0.95), markup: z.number().min(0.1).max(20), transport: cents }).optional(),
 });

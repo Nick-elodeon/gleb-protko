@@ -1,0 +1,238 @@
+"use client";
+/**
+ * «Помощник» of the estimate (replaces «Смета из описания» and «Что не так?»): a chat panel. History, a field «Что добавить,
+ * убрать, поменять…», up to 4 sketch photos (camera / files), Enter sends. The answer is a proposal card: what will change
+ * («было → стало»), the total before → after, «Запомнить для всех смет» when a rule is offered, «Применить» / «Не надо».
+ * Nothing changes in the estimate until «Применить»; then Ctrl/⌘+Z undoes it like any other change.
+ *
+ * API: src/lib/estimates/assistant-types.ts. Photos are uploaded as soon as they are picked (POST /api/estimates/[id]/images)
+ * and go with the message as their ids; their previews come from GET /api/estimates/[id]/images/[imageId].
+ */
+import { useEffect, useRef, useState } from "react";
+import clsx from "clsx";
+import { api, ApiError } from "@/lib/api-client";
+import { fmtMoney } from "@/lib/money";
+import type { EstimateDoc } from "@/lib/estimates/types";
+import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantApplyResponse, type AssistantHistoryItem, type AssistantHistoryResponse, type AssistantImage, type AssistantProposal, type AssistantProposalStatus, type AssistantProposeResponse } from "@/lib/estimates/assistant-types";
+import { useToast } from "@/components/ui/toast";
+import { Panel } from "./rail";
+import { t } from "@/i18n";
+
+const eur = (c: number) => fmtMoney(c, { decimals: "always" });
+
+/** The server has no such action yet (an older build): one clear sentence instead of a validation error. */
+export const isMissingAction = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 405 || e.status === 501 || (e.status === 400 && !!e.issues?.some((i) => i.path?.includes("action"))));
+
+type Pending = { key: string; preview: string; id: string | null };
+
+export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onStale, learned, onReparse }: {
+  estimateId: string; empty: boolean; onClose: () => void;
+  getRev: () => number; flush: () => Promise<void>;
+  /** The applied estimate: the editor takes it (with an undo step). */
+  onApplied: (e: { doc: EstimateDoc; rev: number }) => void;
+  /** 409: the estimate changed meanwhile — the editor reloads it. */
+  onStale: () => Promise<void>;
+  learned: { rules: string[]; hasText: boolean }; onReparse: () => void;
+}) {
+  const toast = useToast();
+  const [history, setHistory] = useState<AssistantHistoryItem[] | null>(null);
+  const [asked, setAsked] = useState<{ text: string; images: string[] } | null>(null);
+  const [text, setText] = useState("");
+  const [photos, setPhotos] = useState<Pending[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState<Record<string, boolean>>({});
+  const [acting, setActing] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const base = `/api/estimates/${estimateId}`;
+
+  const fail = async (e: unknown) => {
+    if (isMissingAction(e)) { toast.show({ text: t("estimates.asst.unavailable"), tone: "bad" }); return; }
+    if (e instanceof ApiError && e.status === 409) { await onStale(); toast.show({ text: e.message, tone: "bad", ms: 9000 }); return; }
+    toast.error(e);
+  };
+  const post = <T,>(body: Record<string, unknown>) => api<T>(base, { method: "POST", body });
+
+  useEffect(() => {
+    let live = true;
+    post<AssistantHistoryResponse>({ action: "assistant_history" }).then((r) => { if (live) setHistory(r.history ?? []); }, (e) => { if (live) { setHistory([]); if (!isMissingAction(e)) toast.error(e); } });
+    return () => { live = false; };
+  }, [estimateId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [history, busy]);
+
+  const uploading = photos.some((p) => !p.id);
+  const send = async () => {
+    const q = text.trim();
+    if (!q || busy || uploading) return;
+    const ids = photos.map((p) => p.id!).slice(0, ASSISTANT_MAX_IMAGES);
+    setBusy(true); setAsked({ text: q, images: ids });
+    setText("");
+    const kept = photos; setPhotos([]);
+    try {
+      await flush();
+      const r = await post<AssistantProposeResponse>({ action: "assistant", text: q, ...(ids.length ? { images: ids } : {}), rev: getRev() });
+      setHistory(r.history);
+      if (r.proposal.rule) setRemember((m) => ({ ...m, [r.proposal.id]: true }));
+      for (const p of kept) URL.revokeObjectURL(p.preview);
+    } catch (e) {
+      // the request stays in the field: nothing typed or attached is lost
+      setText(q); setPhotos(kept);
+      await fail(e);
+    } finally { setAsked(null); setBusy(false); requestAnimationFrame(() => area.current?.focus()); }
+  };
+
+  const apply = async (p: AssistantProposal) => {
+    setActing(p.id);
+    try {
+      await flush();
+      const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? true } : {}) });
+      onApplied(r.estimate);
+      setHistory(r.history);
+      if (r.lessonId) toast.ok(t("estimates.asst.remembered"));
+    } catch (e) { await fail(e); } finally { setActing(null); }
+  };
+  const dismiss = async (p: AssistantProposal) => {
+    setActing(p.id);
+    try { setHistory((await post<AssistantHistoryResponse>({ action: "assistant_dismiss", proposalId: p.id })).history); } catch (e) { await fail(e); } finally { setActing(null); }
+  };
+
+  const addFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const room = ASSISTANT_MAX_IMAGES - photos.length;
+    const list = [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)).slice(0, Math.max(0, room));
+    if (files.length > room) toast.show({ text: t("estimates.asst.maxPhotos", { n: ASSISTANT_MAX_IMAGES }), tone: "neutral" });
+    if (file.current) file.current.value = "";
+    const fresh = list.map((f) => ({ f, p: { key: Math.random().toString(36).slice(2), preview: URL.createObjectURL(f), id: null } as Pending }));
+    setPhotos((x) => [...x, ...fresh.map((y) => y.p)]);
+    await Promise.all(fresh.map(async ({ f, p }) => {
+      try {
+        const fd = new FormData(); fd.set("file", f);
+        const r = await api<{ image: AssistantImage }>(`${base}/images`, { method: "POST", body: fd });
+        setPhotos((x) => x.map((y) => (y.key === p.key ? { ...y, id: r.image.id } : y)));
+      } catch (e) {
+        setPhotos((x) => x.filter((y) => y.key !== p.key)); URL.revokeObjectURL(p.preview);
+        await fail(e);
+      }
+    }));
+  };
+
+  const footer = (
+    <div className="p-2.5" data-native-keys="">
+      {photos.length > 0 && (
+        <div className="mb-2 flex gap-2">
+          {photos.map((ph, i) => (
+            <span key={ph.key} className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ph.preview} alt={t("estimates.asst.photoN", { n: i + 1 })} className={clsx("h-14 w-14 rounded-lg border border-line object-cover", !ph.id && "opacity-50")} />
+              {!ph.id && <span className="absolute inset-0 flex items-center justify-center text-micro text-ink" aria-label={t("estimates.asst.uploading")}>…</span>}
+              <button type="button" aria-label={t("estimates.asst.removePhoto")} onClick={() => { URL.revokeObjectURL(ph.preview); setPhotos((x) => x.filter((y) => y.key !== ph.key)); }}
+                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-micro text-white">×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex items-end gap-2">
+        <input ref={file} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" id={`est-photo-${estimateId}`} onChange={(e) => void addFiles(e.target.files)} />
+        <label htmlFor={`est-photo-${estimateId}`} aria-label={t("estimates.asst.attach")} title={t("estimates.asst.attach")}
+          className={clsx("flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-line bg-white hover:border-ink", photos.length >= ASSISTANT_MAX_IMAGES && "pointer-events-none opacity-40")}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden><path d="M4 7h4l2-3h4l2 3h4v12H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+        </label>
+        <textarea ref={area} data-autofocus="" rows={1} value={text} maxLength={ASSISTANT_MAX_TEXT} placeholder={t("estimates.asst.placeholder")} aria-label={t("estimates.asst.placeholder")}
+          onChange={(e) => { setText(e.target.value); e.currentTarget.style.height = "auto"; e.currentTarget.style.height = `${Math.min(140, e.currentTarget.scrollHeight)}px`; }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+          className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-small outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" />
+        <button type="button" disabled={busy || uploading || !text.trim()} onClick={() => void send()} aria-label={t("estimates.asst.send")} title={t("estimates.asst.send")}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-white disabled:opacity-30">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </button>
+      </div>
+      {learned.rules.length > 0 && (
+        <details className="mt-2 text-micro text-muted">
+          <summary className="cursor-pointer">{t("estimates.learn.applied", { n: learned.rules.length })}</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{learned.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>
+          {learned.hasText && <button type="button" className="mt-1 underline underline-offset-2 hover:text-ink" onClick={onReparse}>{t("estimates.learn.reparse")}</button>}
+        </details>
+      )}
+    </div>
+  );
+
+  const mine = (key: string, tx: string, images: string[]) => (
+    <div key={key} className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-stone px-3 py-2">
+      {tx}
+      {images.length > 0 && (
+        <span className="mt-1.5 flex gap-1.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {images.map((id, i) => <img key={id} src={`${base}/images/${id}`} alt={t("estimates.asst.photoN", { n: i + 1 })} className="h-12 w-12 rounded-md border border-line object-cover" />)}
+        </span>
+      )}
+    </div>
+  );
+
+  return (
+    <Panel id="assistant" title={t("estimates.rail.assistant")} onClose={onClose} footer={footer}>
+      <div className="flex flex-col gap-3 px-4 py-3 text-small leading-snug" aria-live="polite" data-native-keys="">
+        {history === null && <p className="py-6 text-center text-muted">{t("estimates.asst.loading")}</p>}
+        {history?.length === 0 && !asked && (
+          <div className="rounded-xl bg-stone px-3 py-3">
+            <p className="font-semibold">{empty ? t("estimates.asst.emptyTitle") : t("estimates.asst.startTitle")}</p>
+            <p className="mt-1 text-muted">{t("estimates.asst.example")}</p>
+          </div>
+        )}
+        {history?.map((h) => (
+          <div key={h.id} className="flex flex-col gap-2">
+            {mine("q", h.text, h.images)}
+            <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? !!h.proposal.rule}
+              onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)} />
+          </div>
+        ))}
+        {asked && mine("asked", asked.text, asked.images)}
+        {busy && <div className="flex items-center gap-2 text-muted"><span className="h-2 w-2 animate-pulse rounded-full bg-ink/40" />{t("estimates.asst.thinking")}</div>}
+        <div ref={end} />
+      </div>
+    </Panel>
+  );
+}
+
+export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss }: {
+  p: AssistantProposal; status?: AssistantProposalStatus; busy: boolean; remember: boolean; onRemember: (v: boolean) => void; onApply: () => void; onDismiss: () => void;
+}) {
+  const done = status !== "proposed";
+  const canApply = p.changes.length > 0 || !!p.rule;
+  return (
+    <div className={clsx("max-w-[95%] rounded-xl border px-3 py-2.5", done ? "border-line bg-stone/40" : "border-ink/20")}>
+      {p.summary && <p className="whitespace-pre-wrap">{p.summary}</p>}
+      {p.note && <p className="mt-1 text-micro text-muted">{p.note}</p>}
+      {p.changes.length > 0 && (
+        <>
+          <div className="mb-1 mt-2 text-micro text-muted">{t("estimates.asst.willChange")}</div>
+          <ul className="space-y-1 tabular-nums">
+            {p.changes.map((c, i) => (
+              <li key={i}>{c.where}{c.field ? ` · ${c.field}` : ""} {c.before !== null && c.before !== "" && <><s className="text-muted">{c.before}</s> → </>}{c.after !== null ? <b>{c.after}</b> : <span className="text-bad-text">{t("estimates.asst.removed")}</span>}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.totalBefore !== p.totalAfter && (
+        <div className="mt-1.5 tabular-nums">{t("estimates.asst.total")} <s className="text-muted">{eur(p.totalBefore)}</s> → <b>{eur(p.totalAfter)}</b></div>
+      )}
+      {p.questions.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-ink-2">{p.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+      )}
+      {p.rule && !done && (
+        <label className="mt-2.5 flex items-start gap-2 text-small text-ink-2">
+          <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => onRemember(e.target.checked)} />
+          <span>{t("estimates.asst.rememberRule", { rule: p.rule.text })}</span>
+        </label>
+      )}
+      {done ? (
+        <p className="mt-2 text-micro text-muted">{status === "applied" ? t("estimates.asst.applied") : t("estimates.asst.dismissed")}</p>
+      ) : canApply && (
+        <div className="mt-2.5 flex gap-2">
+          <button type="button" disabled={busy} onClick={onApply} className="min-h-10 rounded-xl bg-ink px-4 text-small font-semibold text-white hover:bg-ink-2 disabled:opacity-50">{busy ? t("estimates.asst.applying") : t("estimates.asst.apply")}</button>
+          <button type="button" disabled={busy} onClick={onDismiss} className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("estimates.asst.dismiss")}</button>
+        </div>
+      )}
+    </div>
+  );
+}

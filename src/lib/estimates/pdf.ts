@@ -2,7 +2,7 @@
  * «Cenu pielikums» — the client's price appendix of an estimate, A4 PDF on the server (the panel's own PDF writer, Manrope with
  * Latvian diacritics and Cyrillic, the HomeStory logo from Tame.xlsx). The same blocks and order as the sheet «Tāme»: requisites,
  * Nr./date, client, «Pasūtījuma parametri», «Detalizēti parametri» per room, «Papildus pakalpojumi», montāža, transports,
- * piezīmes, delivery / montage choice, signatures, prepayment schedule. Never the internal cost section.
+ * piezīmes, delivery / montage choice, signatures. Never the internal cost section, never the prepayment schedule (office only).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -29,8 +29,8 @@ const L = {
     price: "Cena, EUR", lineDisc: "Atlaide", sum: "Kopējā summa, EUR", kopa: "KOPĀ", vatLine: "t.sk. PVN", extras: "Papildus pakalpojumi", montageFee: "Montāžas maksa",
     posTotal: "Kopējā summa", perWindow: "par logu", notes: "Piezīmes", delivery: "Piegāde uz adresi", self: "Klients patstāvīgi", company: "Uzņēmums piegādā",
     noMontage: "Bez montāžas", withMontage: "Ar montāžu", agree: "Pasūtījums sastādīts pareizi, izmēriem un veidam piekrītu", master: "Uzvārds, meistara paraksts",
-    customer: "Uzvārds, pasūtītāja paraksts", prepay: "Priekšapmaksa", date: "Datums", amount: "Summa, EUR", balance: "Atlikums, EUR", masterSign: "Meistara paraksts",
-    designer: "Dizainera paraksts", page: "Lapa", m: "m", floors: "Stāvu skaits",
+    customer: "Uzvārds, pasūtītāja paraksts",
+    page: "Lapa", m: "m", floors: "Stāvu skaits",
     lines: { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra" },
   },
   ru: {
@@ -42,8 +42,8 @@ const L = {
     price: "Цена, EUR", lineDisc: "Скидка", sum: "Сумма, EUR", kopa: "ИТОГО", vatLine: "в т.ч. НДС", extras: "Дополнительные услуги", montageFee: "Стоимость монтажа",
     posTotal: "Общая сумма", perWindow: "за окно", notes: "Примечания", delivery: "Доставка по адресу", self: "Клиент самостоятельно", company: "Доставляет компания",
     noMontage: "Без монтажа", withMontage: "С монтажом", agree: "Заказ составлен верно, с размерами и видом согласен(-на)", master: "Фамилия, подпись мастера",
-    customer: "Фамилия, подпись заказчика", prepay: "Предоплата", date: "Дата", amount: "Сумма, EUR", balance: "Остаток, EUR", masterSign: "Подпись мастера",
-    designer: "Подпись дизайнера", page: "Стр.", m: "м", floors: "Количество этажей",
+    customer: "Фамилия, подпись заказчика",
+    page: "Стр.", m: "м", floors: "Количество этажей",
     lines: { fabric: "Ткань", work: "Работа", tape: "Лента", hooks: "Фурнитура" },
   },
   en: {
@@ -55,8 +55,8 @@ const L = {
     price: "Price, EUR", lineDisc: "Discount", sum: "Amount, EUR", kopa: "TOTAL", vatLine: "incl. VAT", extras: "Additional services", montageFee: "Installation fee",
     posTotal: "Total", perWindow: "per window", notes: "Notes", delivery: "Delivery to the address", self: "Customer collects", company: "Company delivers",
     noMontage: "Without installation", withMontage: "With installation", agree: "The order is drawn up correctly; I agree with the sizes and type", master: "Surname, master's signature",
-    customer: "Surname, customer's signature", prepay: "Prepayment", date: "Date", amount: "Amount, EUR", balance: "Balance, EUR", masterSign: "Master's signature",
-    designer: "Designer's signature", page: "Page", m: "m", floors: "Floors",
+    customer: "Surname, customer's signature",
+    page: "Page", m: "m", floors: "Floors",
     lines: { fabric: "Fabric", work: "Work", tape: "Tape", hooks: "Hardware" },
   },
 } as const;
@@ -305,30 +305,8 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   pdf.text(regular, 8, M + W / 2 + 10, y, t.customer, { color: MUTED });
   y -= 26;
 
-  // ---- prepayment schedule (C71..J75)
-  const rows = doc.payments.length ? doc.payments : [{ label: t.prepay, date: "", amount: null }];
-  need(40 + rows.length * 22);
-  pdf.text(bold, 9.5, M, y, t.prepay);
-  y -= 22; // the band (y-5 … y+12) starts below the heading's descender
-  const pc = { n: M + 4, label: M + 18, date: M + 150, sum: M + 280, bal: M + 350, ms: M + 362, ds: M + 440 };
-  pdf.rect(M, y - 5, W, 17, SOFT);
-  for (const [x, k, al] of [[pc.date, t.date, "left"], [pc.sum, t.amount, "right"], [pc.bal, t.balance, "right"], [pc.ms, t.masterSign, "left"], [pc.ds, t.designer, "left"]] as const) {
-    pdf.text(bold, 7.5, x, y, k, { color: MUTED, align: al });
-  }
-  y -= 20;
-  rows.forEach((p, i) => {
-    const res = r.payments[i];
-    const lab = wrap(regular, word(p.label, lang), 8.5, pc.date - pc.label - 8);
-    need(lab.length * 10 + 24);
-    pdf.text(regular, 8.5, pc.n, y, `${i + 1}.`, { color: MUTED });
-    lab.forEach((s2, k) => pdf.text(regular, 8.5, pc.label, y - k * 10, s2));
-    pdf.text(regular, 8.5, pc.date, y, fmtDate(p.date));
-    if (p.amount) pdf.text(regular, 8.5, pc.sum, y, money(p.amount), { align: "right" });
-    if (p.amount && res) pdf.text(regular, 8.5, pc.bal, y, money(res.balance), { align: "right" });
-    y -= 8 + (lab.length - 1) * 10;
-    pdf.line(M, y, PAGE_W - M, y, { color: LINE, width: 0.4 });
-    y -= 14;
-  });
+  // The prepayment schedule (Priekšapmaksa / Kārtējais maksājums / Norēķinu datums) is the office's own record (owner 15.12): the
+  // editor keeps it under «Оплаты», the client's PDF does not print it.
 
   // ---- footer on every page is drawn by the page count we know only now
   const pages = pdf.pageCount;

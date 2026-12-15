@@ -42,7 +42,7 @@ export function sourceText(l: Pick<SupplierLink, "source" | "at"> & { edition?: 
 }
 
 /** A line that is a blind (offer «Цена от поставщика» under its name); the same words as the smart fill. */
-export const looksLikeBlind = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет|rolet|tīkl|москит/iu.test(s);
+export { looksLikeBlind } from "@/lib/estimates/ui";
 
 const optionsOf = (f: UiField, choices: Record<string, string>): UiOption[] => (f.parent && f.byParent ? f.byParent[choices[f.parent] ?? ""] ?? Object.values(f.byParent)[0] ?? [] : f.options);
 const defaultsOf = (p: ProductView, keep: Record<string, string> = {}): Record<string, string> => {

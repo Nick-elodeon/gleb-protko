@@ -4,7 +4,7 @@ import { HttpError, type Session } from "@/lib/auth";
 import { userActor } from "@/lib/mutate";
 import {
   assertEstimateLinks, calcContext, canSeeCost, duplicateEstimate, estimateFor, refreshPrices, rulesFor, stripCostRules, suggestPosition, estimatesSession,
-  getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
+  getEstimate, linkContact, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { captureDraft, learnedInfo, noteEdit, reparseEstimate, teachFromWords } from "@/lib/estimates/learn";
@@ -51,6 +51,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("status"), status: z.enum(ESTIMATE_STATUSES) }),
   z.object({ action: z.literal("parse"), text: z.string().trim().min(3).max(6000), mode: z.enum(["append", "replace"]).default("append"), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("link_order"), orderId: z.string().uuid().nullable() }),
+  // «Привязать клиента» in the editor's head: the estimate is kept in the client's card
+  z.object({ action: z.literal("link_contact"), contactId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("to_quote") }),
   z.object({ action: z.literal("refresh_prices"), rev: z.number().int().min(1) }),
   // «Что не так? Напишите — система запомнит» and «Пересчитать по тексту заново»
@@ -91,6 +93,10 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       return json({ estimate: view(s, await linkOrder(id, b.orderId)) });
     }
     case "to_quote": return json(await toQuote(id, { id: s.userId, name: s.name }));
+    case "link_contact": {
+      await assertEstimateLinks(s, { contactId: b.contactId });
+      return json({ estimate: view(s, await linkContact(id, b.contactId)) });
+    }
     case "suggest": {
       try {
         const r = await suggestPosition(id, b.rev, b.positionId, b.choice);

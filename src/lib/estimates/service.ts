@@ -430,6 +430,17 @@ export async function duplicateEstimate(id: string, actor: { id?: string | null 
 }
 
 /** Link to an order (and its client) — or unlink with null. Rights on the order are checked by the caller. */
+/** «Привязать клиента»: the estimate goes to the client card (its name / phone / address fill the empty fields). null unlinks. */
+export async function linkContact(id: string, contactId: string | null): Promise<Estimate> {
+  const e = await getEstimate(id);
+  const doc = structuredClone(e.doc);
+  if (contactId) await prefillClient(doc, contactId, null);
+  const [r] = await db().update(schema.estimates).set({
+    contactId, doc, clientName: doc.client.name.slice(0, 160), updatedAt: new Date(), rev: sql`${schema.estimates.rev} + 1`,
+  }).where(eq(schema.estimates.id, id)).returning();
+  return r;
+}
+
 export async function linkOrder(id: string, orderId: string | null): Promise<Estimate> {
   const e = await getEstimate(id);
   if (!orderId) {

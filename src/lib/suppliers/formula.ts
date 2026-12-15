@@ -1,7 +1,8 @@
 /**
- * Sell price of a supplier's blind (owner 14.12): purchase × 1.21 (PVN) × 2 (+ transport, not yet decided: 0 and not shown).
+ * Sell price of a supplier's blind (owner 14.12): purchase × 1.21 (PVN) × 2; per supplier (15.12) with its own rules; transport (default 0)
+ * is a once-per-estimate fee line like Anwis's, not part of the line price.
  * Pure (browser and server). Money: cents; the formula shows euros like the other estimate formulas (src/lib/estimates/formula.ts),
- * and its coefficients are stored rules (`rules:suppliers.*`), so «по умолчанию для новых смет» in the editor writes them back.
+ * and its coefficients are stored rules (`rules:zaluzi.*` / `rules:dextera.*`), so «по умолчанию для новых смет» in the editor writes them back.
  */
 import type { Fx } from "../estimates/formula";
 
@@ -10,11 +11,26 @@ export type SupplierPriceRules = {
   vat: number;
   /** Markup multiplier (2). */
   markup: number;
-  /** Transport per piece, cents (0 = not applied, not shown). */
+  /** Transport per estimate, cents (0 = not applied, no fee line). */
   transport: number;
 };
 
 export const DEFAULT_SUPPLIER_RULES: SupplierPriceRules = { vat: 1.21, markup: 2, transport: 0 };
+
+/** Suppliers with the «закупка × PVN × наценка» formula; each has its OWN rules (`rules.zaluzi`, `rules.dextera`, owner 15.12). */
+export type FormulaSupplier = "zaluzi" | "dextera";
+export const FORMULA_SUPPLIERS: readonly FormulaSupplier[] = ["zaluzi", "dextera"];
+export const isFormulaSupplier = (s: unknown): s is FormulaSupplier => s === "zaluzi" || s === "dextera";
+
+/**
+ * The rules of one supplier out of an estimate's rules. Before 15.12 both shared `rules.suppliers` (vat / markup / transport):
+ * a supplier without its own stored rule falls back to that shared one, so nothing already saved is lost.
+ */
+export function supplierRulesFor(rules: { suppliers?: unknown; zaluzi?: unknown; dextera?: unknown } | null | undefined, supplier: string): SupplierPriceRules {
+  const own = isFormulaSupplier(supplier) ? rules?.[supplier] : undefined;
+  const shared = rules?.suppliers && typeof rules.suppliers === "object" ? rules.suppliers : {};
+  return supplierRulesOf({ ...shared, ...(own && typeof own === "object" ? own : {}) });
+}
 
 /** Rules from a stored value over the defaults (invalid numbers → default). */
 export function supplierRulesOf(v: unknown): SupplierPriceRules {
@@ -23,18 +39,17 @@ export function supplierRulesOf(v: unknown): SupplierPriceRules {
   return { vat: num(o.vat, DEFAULT_SUPPLIER_RULES.vat, 3), markup: num(o.markup, DEFAULT_SUPPLIER_RULES.markup, 20), transport: Math.round(num(o.transport, 0, 1_000_000)) };
 }
 
-/** The price formula in euros: «{p} × {v} × {m}» (+ «{tr}» only when transport is set). */
-export function supplierFx(purchaseCents: number, r: SupplierPriceRules = DEFAULT_SUPPLIER_RULES): Fx {
+/** The price formula in euros: «{p} × {v} × {m}». Transport is NOT in it: it is one fee line per estimate (src/lib/suppliers/transport.ts). */
+export function supplierFx(purchaseCents: number, r: SupplierPriceRules = DEFAULT_SUPPLIER_RULES, supplier: FormulaSupplier = "zaluzi"): Fx {
   const v: Record<string, number> = { p: purchaseCents / 100, v: r.vat, m: r.markup };
-  const k: Record<string, string> = { v: "rules:suppliers.vat", m: "rules:suppliers.markup" };
-  let t = "{p} × {v} × {m}";
-  if (r.transport > 0) { t += " + {tr}"; v.tr = r.transport / 100; k.tr = "rules:suppliers.transport"; }
-  return { t, v, k, unit: "eur" };
+  // the coefficients point at the supplier's own rules: «сохранить по умолчанию» in an estimate edits that supplier's rule
+  const k: Record<string, string> = { v: `rules:${supplier}.vat`, m: `rules:${supplier}.markup` };
+  return { t: "{p} × {v} × {m}", v, k, unit: "eur" };
 }
 
 /** Sell price in cents, rounded to the cent like every estimate sum: 61.78 → 61.78 × 1.21 × 2 = 149.51. */
 export function sellCents(purchaseCents: number, r: SupplierPriceRules = DEFAULT_SUPPLIER_RULES): number {
   // in euros with float noise removed, then to cents (149.5076 → 14951)
-  const eur = Math.round(((purchaseCents / 100) * r.vat * r.markup + r.transport / 100) * 1e6) / 1e6;
+  const eur = Math.round((purchaseCents / 100) * r.vat * r.markup * 1e6) / 1e6;
   return Math.round(eur * 100);
 }

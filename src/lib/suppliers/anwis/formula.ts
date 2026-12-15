@@ -3,6 +3,7 @@
  * 15 € is added ONCE PER ESTIMATE as the fee line «Transports (Anwis)» (rule `anwis.transport`), never per line.
  */
 import type { Fx } from "../../estimates/formula";
+import { TRANSPORT_FEE_NAME, syncTransport } from "../transport";
 
 
 /** sell = price-list price × (1 − discount) × markup; transport once per estimate (a fee line «Transports (Anwis)»). */
@@ -26,16 +27,9 @@ export function anwisFx(listCents: number, r: AnwisRules = DEFAULT_ANWIS_RULES):
 }
 
 /** The one fee line of an estimate with Anwis blinds. */
-export const ANWIS_FEE_NAME = "Transports (Anwis)";
+export const ANWIS_FEE_NAME = TRANSPORT_FEE_NAME.anwis;
 
-/**
- * Keep the estimate's «Transports (Anwis)» fee in step with its Anwis lines: added (rule price) when the first Anwis line appears,
- * removed when the last one goes. A fee the user edited stays as edited while Anwis lines remain.
- */
-export function syncAnwisTransport<D extends { positions: { extras: { supplier?: { supplier: string } | null }[] }[]; fees: { name: string; price: number }[] }>(before: D | null, after: D, transportCents: number): void {
-  const n = (d: D | null) => (d ? d.positions.reduce((a, p) => a + p.extras.filter((e) => e.supplier?.supplier === "anwis").length, 0) : 0);
-  const was = n(before), now = n(after);
-  const i = after.fees.findIndex((f) => f.name === ANWIS_FEE_NAME);
-  if (now > 0 && i < 0 && (was === 0 || before === null) && after.fees.length < 6 && transportCents > 0) after.fees.push({ name: ANWIS_FEE_NAME, price: transportCents });
-  if (now === 0 && was > 0 && i >= 0) after.fees.splice(i, 1);
+/** Anwis's transport fee kept in step with its lines (the generic per-supplier code in ../transport.ts). */
+export function syncAnwisTransport<D extends NonNullable<Parameters<typeof syncTransport>[1]>>(before: D | null, after: D, transportCents: number): void {
+  syncTransport("anwis", before, after, transportCents);
 }

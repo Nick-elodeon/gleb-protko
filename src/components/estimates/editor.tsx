@@ -21,8 +21,9 @@ import { FxContext, type FxCtx } from "./fx";
 import { originalFx } from "@/lib/estimates/formula";
 import { Why } from "./why";
 import { SupplierDialog, looksLikeBlind, sourceText, type SupplierApply } from "./supplier-dialog";
-import { supplierRulesOf } from "@/lib/suppliers/formula";
-import { anwisRulesOf, syncAnwisTransport } from "@/lib/suppliers/anwis/formula";
+import { supplierRulesFor } from "@/lib/suppliers/formula";
+import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
+import { syncSupplierTransports } from "@/lib/suppliers/transport";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -58,12 +59,12 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const docRef = useRef(doc);
   docRef.current = doc;
 
-  const anwisTransport = useRef(0);
-  anwisTransport.current = anwisRulesOf(rules.anwis).transport;
+  const transports = useRef<{ anwis: number; zaluzi: number; dextera: number }>({ anwis: 0, zaluzi: 0, dextera: 0 });
+  transports.current = { anwis: anwisRulesOf(rules.anwis).transport, zaluzi: supplierRulesFor(rules, "zaluzi").transport, dextera: supplierRulesFor(rules, "dextera").transport };
   const update = useCallback((fn: (d: EstimateDoc) => void) => {
     if (!canWrite) return;
-    // owner 15.12: an estimate with Anwis blinds carries ONE fee line «Transports (Anwis)» (added with the first, removed with the last)
-    setDoc((d) => { const n = structuredClone(d); fn(n); syncAnwisTransport(d, n, anwisTransport.current); return n; });
+    // owner 15.12: an estimate with blinds of a supplier carries ONE fee line «Transports (<supplier>)» (added with the first, removed with the last)
+    setDoc((d) => { const n = structuredClone(d); fn(n); syncSupplierTransports(d, n, transports.current); return n; });
     dirty.current = true;
     setSave("dirty");
   }, [canWrite]);
@@ -620,7 +621,7 @@ function PositionCard({ p, pi, count, r, ro, rules, canCost, set, move, remove, 
 
           {sup !== null && (
             <SupplierDialog open onClose={() => setSup(null)} link={sup >= 0 ? p.extras[sup]?.supplier ?? null : null} w={p.width ?? p.cornice} h={p.height}
-              rules={supplierRulesOf(rules.suppliers)} anwis={anwisRulesOf(rules.anwis)} canCost={canCost} onApply={(a) => { applySupplier(sup, a); setSup(null); }} />
+              rules={{ zaluzi: supplierRulesFor(rules, "zaluzi"), dextera: supplierRulesFor(rules, "dextera") }} anwis={anwisRulesOf(rules.anwis)} canCost={canCost} onApply={(a) => { applySupplier(sup, a); setSup(null); }} />
           )}
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
             <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>

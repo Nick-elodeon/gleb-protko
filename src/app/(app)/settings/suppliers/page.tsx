@@ -12,6 +12,7 @@ import { SUPPLIERS } from "@/lib/db/schema/suppliers";
 import { anwisList, anwisProducts } from "@/lib/suppliers/anwis/pricelist";
 import { anwisState, outdatedOf } from "@/lib/suppliers/anwis/check";
 import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
+import { supplierRulesFor } from "@/lib/suppliers/formula";
 import { loadRules } from "@/lib/estimates/service";
 import { t } from "@/i18n";
 
@@ -30,11 +31,12 @@ export default async function SuppliersSettings() {
     const [r] = await db().select({ n: count() }).from(P).where(and(eq(P.supplier, sp), isNull(P.removedAt)));
     return [sp, Number(r?.n ?? 0)] as const;
   })));
-  const accounts = (await accountViews()).map((a) => ({ ...a, lastOkAt: at(a.lastOkAt), lastCheckAt: at(a.lastCheckAt), products: counts[a.supplier] ?? 0 }));
+  const all = await loadRules();
+  const accounts = (await accountViews()).map((a) => ({ ...a, lastOkAt: at(a.lastOkAt), lastCheckAt: at(a.lastCheckAt), products: counts[a.supplier] ?? 0, rules: supplierRulesFor(all, a.supplier) }));
   // ANWIS: the price list in the repo + the nightly PDF check
   const l = anwisList();
   const st = await anwisState();
-  const rules = anwisRulesOf((await loadRules()).anwis);
+  const rules = anwisRulesOf(all.anwis);
   const [y, mo, d] = l.validFrom.split("-");
   const anwis = {
     edition: l.edition, validFrom: `${d}.${mo}.${y}`, products: anwisProducts(l).length, checkedAt: st.lastCheckAt ? at(st.lastCheckAt.toISOString()) : null,
@@ -43,7 +45,7 @@ export default async function SuppliersSettings() {
   return (
     <div className="page-form space-y-5">
       {head}
-      <p className="text-sm text-muted">{t("suppliers.page.lead")} {t("suppliers.page.formula")}</p>
+      <p className="text-sm text-muted">{t("suppliers.page.lead")}</p>
       <SuppliersPanel accounts={accounts} anwis={anwis} />
       <p className="text-xs text-muted">{t("suppliers.page.safe")}</p>
     </div>

@@ -40,12 +40,13 @@ describe("price formula", () => {
     const fx = supplierFx(6178);
     expect(renderFx(fx)).toBe("61.78 × 1.21 × 2");
     expect(Math.round(evalFormula(renderFx(fx)) * 100)).toBe(14951);
-    expect(fx.k).toEqual({ v: "rules:suppliers.vat", m: "rules:suppliers.markup" });
+    expect(fx.k).toEqual({ v: "rules:zaluzi.vat", m: "rules:zaluzi.markup" });
+    expect(supplierFx(6178, undefined, "dextera").k).toEqual({ v: "rules:dextera.vat", m: "rules:dextera.markup" });
   });
-  it("transport is a rule field, 0 by default and not in the formula; set → added", () => {
+  it("transport is a rule field, 0 by default; it is a fee line per estimate, never part of the line price (15.12)", () => {
     expect(DEFAULT_RULES.suppliers).toEqual({ vat: 1.21, markup: 2, transport: 0 });
-    expect(renderFx(supplierFx(6178, supplierRulesOf({ transport: 2500 })))).toBe("61.78 × 1.21 × 2 + 25");
-    expect(sellCents(6178, supplierRulesOf({ transport: 2500 }))).toBe(17451);
+    expect(renderFx(supplierFx(6178, supplierRulesOf({ transport: 2500 })))).toBe("61.78 × 1.21 × 2");
+    expect(sellCents(6178, supplierRulesOf({ transport: 2500 }))).toBe(14951);
     expect(mergeRules({ suppliers: { markup: 2.5 } } as never).suppliers).toEqual({ vat: 1.21, markup: 2.5, transport: 0 });
   });
 });

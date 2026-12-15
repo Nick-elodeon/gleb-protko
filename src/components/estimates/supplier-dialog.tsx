@@ -59,7 +59,8 @@ const defaultsOf = (p: ProductView, keep: Record<string, string> = {}): Record<s
 
 export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCost, onApply }: {
   open: boolean; onClose: () => void; link: SupplierLink | null; w: number | null; h: number | null;
-  rules: { vat: number; markup: number; transport: number };
+  /** ZALUZI.LV and Dextera: each its own formula (owner 15.12). */
+  rules: Record<"zaluzi" | "dextera", { vat: number; markup: number; transport: number }>;
   /** ANWIS rules of the estimate: price list × (1 − discount) × markup; transport once per estimate (fee line). */
   anwis: { discount: number; markup: number; transport: number }; canCost: boolean; onApply: (r: SupplierApply) => void;
 }) {
@@ -115,7 +116,7 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCos
     setAsking(true); setErr(null);
     const timer = setTimeout(async () => {
       try {
-        const r = await api<Answer>("/api/suppliers/price", { method: "POST", body: { supplier: product.supplier, product: product.key, choices, w: wm, h: hm, rules, anwis } });
+        const r = await api<Answer>("/api/suppliers/price", { method: "POST", body: { supplier: product.supplier, product: product.key, choices, w: wm, h: hm, rules: product.supplier === "anwis" ? undefined : rules[product.supplier], anwis } });
         if (my === seq.current) setAnswer(r);
       } catch (e) { if (my === seq.current) { setAnswer(null); setErr(errorMessage(e)); } } finally { if (my === seq.current) setAsking(false); }
     }, 500);
@@ -148,6 +149,8 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCos
   const setChoice = (id: string, v: string) => setChoices((c) => (product ? defaultsOf(product, { ...c, [id]: v }) : { ...c, [id]: v }));
   const unit = product?.unit === "cm" ? t("suppliers.dlg.cm") : product?.unit === "mm" ? t("suppliers.dlg.mm") : t("suppliers.dlg.m");
   const isAnwis = product?.supplier === "anwis";
+  /** The supplier's transport rule: one fee line per estimate (0 = none). */
+  const transportCents = !product ? 0 : product.supplier === "anwis" ? anwis.transport : rules[product.supplier]?.transport ?? 0;
 
   return (
     <Dialog open={open} onClose={onClose} size="lg" align="top" persistent title={t("suppliers.dlg.title")}
@@ -227,7 +230,7 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCos
                           )}
                           <div className="flex items-baseline justify-between gap-3 border-t border-line pt-1"><span className="font-semibold">{t("suppliers.dlg.total")}</span><b className="text-h tabular-nums">{answer.sell !== null ? eur(answer.sell) : "—"}</b></div>
                           {isAnwis && answer.charged && <p className="text-micro text-muted">{t("suppliers.anwis.charged", { w: answer.charged.w, h: answer.charged.h })}</p>}
-                          {isAnwis && anwis.transport > 0 && <p className="text-micro text-muted">{t("suppliers.anwis.transportNote", { p: eur(anwis.transport) })}</p>}
+                          {transportCents > 0 && <p className="text-micro text-muted">{t("suppliers.anwis.transportNote", { p: eur(transportCents) })}</p>}
                           {isAnwis && !!answer.skipped?.length && <p className="text-micro text-warn-text">{t("suppliers.anwis.skipped", { list: answer.skipped.join(", ") })}</p>}
                           <p className={clsx("text-micro", answer.source === "live" || (answer.source === "pricelist" && answer.note !== "outdated") ? "text-muted" : "text-warn-text")}>
                             {answer.source === "pricelist" ? sourceText(answer) : `${NAMES[product.supplier as SupplierId] ?? product.supplier} · ${sourceText(answer)}`}{answer.note === "outdated" ? ` · ${t("suppliers.anwis.outdated")}` : answer.note && answer.source !== "live" && answer.source !== "pricelist" ? ` · ${answer.note === "login" ? t("suppliers.note.login") : t("suppliers.note.noanswer")}` : ""}

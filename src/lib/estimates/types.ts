@@ -240,6 +240,9 @@ export type EstimateRules = {
   smart?: SmartRules;
   /** Supplier blinds: sell = purchase × vat × markup + transport (cents). Absent → src/lib/suppliers/formula.ts defaults. */
   suppliers?: { vat: number; markup: number; transport: number };
+  /** ZALUZI.LV / Dextera (owner 15.12): each its own sell = purchase × vat × markup; transport (cents) once per estimate as a fee line, 0 = none. */
+  zaluzi?: { vat: number; markup: number; transport: number };
+  dextera?: { vat: number; markup: number; transport: number };
   /** ANWIS (owner 15.12): sell = price-list price × (1 − discount) × markup; transport (cents) once per estimate as a fee line. */
   anwis?: { discount: number; markup: number; transport: number };
 };
@@ -274,5 +277,7 @@ export const RulesInput = z.object({
   tkalnsMarkup: z.number().min(0.5).max(10),
   smart: SmartRules.optional(),
   suppliers: z.object({ vat: z.number().min(1).max(3), markup: z.number().min(0.5).max(20), transport: cents }).optional(),
+  zaluzi: z.object({ vat: z.number().min(1).max(3), markup: z.number().min(0.1).max(20), transport: cents }).optional(),
+  dextera: z.object({ vat: z.number().min(1).max(3), markup: z.number().min(0.1).max(20), transport: cents }).optional(),
   anwis: z.object({ discount: z.number().min(0).max(0.95), markup: z.number().min(0.1).max(20), transport: cents }).optional(),
 });

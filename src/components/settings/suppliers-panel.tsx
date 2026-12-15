@@ -6,7 +6,7 @@ import { useStepUp } from "@/components/security/step-up";
 import { t } from "@/i18n";
 
 type Account = {
-  supplier: "zaluzi" | "dextera"; name: string; status: "off" | "ok" | "error"; fields: Record<string, string>; hasPassword: boolean;
+  supplier: "zaluzi" | "dextera"; /** The supplier's own formula (rules.zaluzi / rules.dextera): PVN ×, markup ×, transport cents per estimate. */ rules: { vat: number; markup: number; transport: number }; name: string; status: "off" | "ok" | "error"; fields: Record<string, string>; hasPassword: boolean;
   lastOkAt: string | null; lastCheckAt: string | null; lastError: string | null; products: number;
 };
 type Json = { ok?: boolean; error?: string; message?: string; stepUp?: boolean; account?: Account };
@@ -27,6 +27,44 @@ export function SuppliersPanel({ accounts, anwis }: { accounts: Account[]; anwis
 const num = (v: number) => String(Math.round(v * 1000) / 1000).replace(".", ",");
 const parseNum = (s: string) => { const n = Number(s.replace(",", ".").trim()); return Number.isFinite(n) ? n : NaN; };
 
+/** Rules saved as the defaults of new estimates (the same call as «сохранить по умолчанию» of an estimate formula). */
+async function saveDefaults(entries: readonly (readonly [string, number])[]): Promise<boolean> {
+  for (const [key, value] of entries) {
+    const r = await fetch("/api/estimates/catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "default", key, value }) });
+    if (!r.ok) return false;
+  }
+  return true;
+}
+
+/**
+ * The supplier's own formula under its card (owner 15.12): «Цена в смете: закупка × 1,21 (PVN) × 2», PVN, markup and transport per
+ * estimate editable, «Сохранить для новых смет». Existing estimates keep their saved prices.
+ */
+function FormulaBlock({ supplier, rules }: { supplier: "zaluzi" | "dextera"; rules: { vat: number; markup: number; transport: number } }) {
+  const router = useRouter(); const toast = useToast(); const [pending, start] = useTransition();
+  const [vat, setVat] = useState(num(rules.vat));
+  const [mk, setMk] = useState(num(rules.markup));
+  const [tr, setTr] = useState(num(rules.transport / 100));
+  const save = () => start(async () => {
+    const v = parseNum(vat), m = parseNum(mk), x = parseNum(tr);
+    if (!(v >= 1 && v <= 3) || !(m > 0 && m <= 20) || !(x >= 0 && x <= 10000)) { toast.show({ text: t("suppliers.formula.bad"), tone: "bad" }); return; }
+    if (!(await saveDefaults([[`rules:${supplier}.vat`, v], [`rules:${supplier}.markup`, m], [`rules:${supplier}.transport`, x]]))) { toast.show({ text: t("suppliers.anwis.card.saveFail"), tone: "bad" }); return; }
+    toast.ok(t("suppliers.anwis.card.saved"));
+    router.refresh();
+  });
+  return (
+    <div className="space-y-3 border-t border-line pt-3" data-testid={`supplier-${supplier}-formula`}>
+      <p className="text-sm">{t("suppliers.formula.line", { vat: num(rules.vat), m: num(rules.markup) })}{rules.transport > 0 ? ` ${t("suppliers.formula.transport", { tr: num(rules.transport / 100) })}` : ""}</p>
+      <form className="flex flex-wrap items-end gap-3" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.formula.vat")}</span><input className="input w-24 text-right tabular-nums" inputMode="decimal" value={vat} onChange={(e) => setVat(e.target.value)} /></label>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.anwis.card.markup")}</span><input className="input w-24 text-right tabular-nums" inputMode="decimal" value={mk} onChange={(e) => setMk(e.target.value)} /></label>
+        <label className="block"><span className="block text-xs text-muted">{t("suppliers.formula.transportField")}</span><input className="input w-28 text-right tabular-nums" inputMode="decimal" value={tr} onChange={(e) => setTr(e.target.value)} /></label>
+        <button className="btn min-h-[44px]" type="submit" disabled={pending}>{t("suppliers.anwis.card.save")}</button>
+      </form>
+    </div>
+  );
+}
+
 /**
  * ANWIS: no login — the edition of its price list, when the nightly check last looked at the PDF, «new price list» when it changed,
  * and the formula «прайс × 0,7 × 1,7» + transport once per estimate. Discount, markup and transport are rules (new estimates).
@@ -39,10 +77,7 @@ function AnwisCard({ a }: { a: AnwisInfo }) {
   const save = () => start(async () => {
     const d = parseNum(disc), m = parseNum(mk), x = parseNum(tr);
     if (!(d >= 0 && d < 95) || !(m > 0 && m <= 20) || !(x >= 0 && x <= 10000)) { toast.show({ text: t("suppliers.anwis.card.bad"), tone: "bad" }); return; }
-    for (const [key, value] of [["rules:anwis.discount", d / 100], ["rules:anwis.markup", m], ["rules:anwis.transport", x]] as const) {
-      const r = await fetch("/api/estimates/catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "default", key, value }) });
-      if (!r.ok) { toast.show({ text: t("suppliers.anwis.card.saveFail"), tone: "bad" }); return; }
-    }
+    if (!(await saveDefaults([["rules:anwis.discount", d / 100], ["rules:anwis.markup", m], ["rules:anwis.transport", x]]))) { toast.show({ text: t("suppliers.anwis.card.saveFail"), tone: "bad" }); return; }
     toast.ok(t("suppliers.anwis.card.saved"));
     router.refresh();
   });
@@ -169,6 +204,7 @@ function SupplierCard({ a }: { a: Account }) {
         </div>
       </form>
       <p className="text-xs text-muted">{a.products ? t("suppliers.st.catalog", { n: a.products }) : t("suppliers.st.catalogEmpty")}</p>
+      <FormulaBlock supplier={a.supplier} rules={a.rules} />
       {dialog}
     </section>
   );

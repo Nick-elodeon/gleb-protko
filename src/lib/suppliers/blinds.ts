@@ -14,7 +14,7 @@ import { db, schema } from "@/lib/db";
 import type { SupplierId } from "@/lib/db/schema/suppliers";
 import type { BlindAsk, BlindItem, SmartPosition } from "../estimates/smart/types";
 import type { EstimateRules, SupplierLink } from "../estimates/types";
-import { sellCents, supplierFx, supplierRulesOf } from "./formula";
+import { isFormulaSupplier, sellCents, supplierFx, supplierRulesFor } from "./formula";
 import { supplierName } from "./line";
 import { choicesOf, colourLabel, matchBlind, type BlindCandidate, type CatalogRow } from "./match";
 import { price } from "./price";
@@ -30,10 +30,10 @@ export async function catalogRows(): Promise<CatalogRow[]> {
 
 const label = (c: BlindCandidate) => `${supplierName(c.supplier)} ${c.title}`.slice(0, 80);
 
-/** The sell price of a supplier's purchase by the estimate's rules (each supplier its formula; ZALUZI.LV and Dextera: × 1.21 × 2). */
-export function supplierSell(_s: string, purchase: number, rules: EstimateRules) {
-  const r = supplierRulesOf(rules.suppliers);
-  return { sell: sellCents(purchase, r), fx: supplierFx(purchase, r) };
+/** The sell price of a supplier's purchase by the estimate's rules: each supplier its OWN formula (rules.zaluzi / rules.dextera, 15.12). */
+export function supplierSell(s: string, purchase: number, rules: EstimateRules) {
+  const r = supplierRulesFor(rules, s);
+  return { sell: sellCents(purchase, r), fx: supplierFx(purchase, r, isFormulaSupplier(s) ? s : "zaluzi") };
 }
 
 /**

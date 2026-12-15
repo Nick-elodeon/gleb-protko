@@ -171,7 +171,7 @@ export async function saveRules(rules: Record<string, unknown>, note = ""): Prom
 /** Fields of a fabric family a formula may name (`smart:families.<key>.<field>`). */
 const FAMILY_FIELDS = new Set(["ratio", "passes", "allowance", "dropAllowance", "dropWidth", "maxH"]);
 /** Rules values kept in cents (the formula shows euros). */
-const RULES_CENTS = /^(montage\.|suppliers\.transport$|anwis\.transport$)/;
+const RULES_CENTS = /^(montage\.|suppliers\.transport$|zaluzi\.transport$|dextera\.transport$|anwis\.transport$)/;
 
 function setNumber(root: Record<string, unknown>, path: string[], value: number): boolean {
   let o: unknown = root;

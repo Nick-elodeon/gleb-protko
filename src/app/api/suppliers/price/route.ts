@@ -4,7 +4,7 @@ import { HttpError } from "@/lib/auth";
 import { canSeeCost, estimatesSession } from "@/lib/estimates/service";
 import { price } from "@/lib/suppliers/price";
 import { SupplierError } from "@/lib/suppliers/http";
-import { sellCents, supplierFx, supplierRulesOf } from "@/lib/suppliers/formula";
+import { isFormulaSupplier, sellCents, supplierFx, supplierRulesOf } from "@/lib/suppliers/formula";
 import { anwisList, anwisListPrice } from "@/lib/suppliers/anwis/pricelist";
 import { anwisFx, anwisPurchase, anwisRulesOf, anwisSell } from "@/lib/suppliers/anwis/formula";
 import { anwisState, outdatedOf } from "@/lib/suppliers/anwis/check";
@@ -19,7 +19,7 @@ const Body = z.object({
   /** Metres. */
   w: z.number().min(0.05).max(20),
   h: z.number().min(0.05).max(20),
-  /** The estimate's frozen supplier rules (vat, markup, transport cents). */
+  /** The estimate's frozen rules of THIS supplier (vat, markup, transport cents; own per supplier, owner 15.12). */
   rules: z.object({ vat: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
   /** ANWIS: the estimate's frozen rules (discount, markup; transport is a fee line of the estimate). */
   anwis: z.object({ discount: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
@@ -57,7 +57,7 @@ export const POST = route(async (req: Request) => {
   }
   const r = supplierRulesOf(b.rules);
   const sell = a.purchase !== null && a.allowed ? sellCents(a.purchase, r) : null;
-  const fx = a.purchase !== null && a.allowed ? supplierFx(a.purchase, r) : null;
+  const fx = a.purchase !== null && a.allowed ? supplierFx(a.purchase, r, isFormulaSupplier(b.supplier) ? b.supplier : "zaluzi") : null;
   const cost = canSeeCost(s);
   return json({ ...a, sell, ...(cost ? { fx } : { purchase: null, list: null, fx: null }) });
 });

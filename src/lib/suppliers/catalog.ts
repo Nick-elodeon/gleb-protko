@@ -32,6 +32,11 @@ async function markRemoved(s: SupplierId, seen: Set<string>): Promise<number> {
   return n;
 }
 
+async function subsOrNone(c: { subtypes: (a: number, b: number, t: number) => Promise<{ id: number; text: string }[]> }, rwg: number, swg: number, ty: number) {
+  const subs = await c.subtypes(rwg, swg, ty);
+  return subs.length ? subs : [{ id: 0, text: "" }];
+}
+
 export const zKey = (ids: ZConfig["ids"]) => `${ids.rwg}-${ids.swg}-${ids.type}-${ids.subtype}`;
 
 /** dborders: rwg → swg → types → subtypes → configuration (+ colours of every visible fulfillment option). */
@@ -43,7 +48,8 @@ export async function syncZaluzi(): Promise<SyncReport> {
   try { rwgs = await c.rwg(); await markResult("zaluzi", null); } catch (e) { const r = await markResult("zaluzi", e); return { ...rep, errors: 1, loginFailed: e instanceof SupplierError && (e.code === "auth" || e.code === "session") || r.newError }; }
   for (const rwg of rwgs) {
     try {
-      for (const swg of await c.swg(rwg.id)) for (const ty of await c.types(rwg.id, swg.id)) for (const sub of await c.subtypes(rwg.id, swg.id, ty.id)) {
+      for (const swg of await c.swg(rwg.id)) for (const ty of await c.types(rwg.id, swg.id)) for (const sub of await subsOrNone(c, rwg.id, swg.id, ty.id)) {
+        // a type without subtypes is one product of its own (subtype 0 in the key, null to the portal) — 15.12 crawl
         const ids = { rwg: rwg.id, swg: swg.id, type: ty.id, subtype: sub.id };
         const key = zKey(ids);
         try {

@@ -85,7 +85,7 @@ function gridOf(raw: unknown, ws: number[], hs: number[]): (number | null)[][] |
 export function normalizeZaluzi(p: Raw, at: string) {
   const t = (p.t ?? {}) as Raw;
   const ids = { rwg: idOf(t.rwg) ?? 0, swg: idOf(t.swg) ?? 0, type: idOf(t.type) ?? 0, subtype: idOf(t.sub ?? t.subtype) ?? 0 };
-  const names = [textOf(t.rwg) || String(t.rwgText ?? t.rwgName ?? ""), textOf(t.swg) || String(t.swgText ?? t.swgName ?? ""), textOf(t.type) || String(t.typeText ?? t.typeName ?? ""), textOf(t.sub ?? t.subtype) || String(t.subText ?? t.subName ?? "")];
+  const names = [textOf(t.rwg) || String(t.rwgT ?? t.rwgText ?? t.rwgName ?? ""), textOf(t.swg) || String(t.swgT ?? t.swgText ?? t.swgName ?? ""), textOf(t.type) || String(t.typeT ?? t.typeText ?? t.typeName ?? ""), textOf(t.sub ?? t.subtype) || String(t.subT ?? t.subText ?? t.subName ?? "")];
   const cm = (x: unknown) => arr(x).map((v) => Math.round((numOr(v) ?? 0) * 10));
   const colourGroup: Record<string, string> = {};
   for (const c of arr(p.colors)) { const o = c as Raw; if (o.id !== undefined && o.g !== undefined && o.g !== null) colourGroup[String(o.id)] = String(o.g); }

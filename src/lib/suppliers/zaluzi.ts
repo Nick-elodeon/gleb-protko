@@ -108,7 +108,7 @@ export class ZaluziClient {
 
   async configuration(ids: ZConfig["ids"]): Promise<{ configurationId: number; fields: ZField[] }> {
     const d = await this.call<{ configurationId: number; configurationFields: ZField[] }>("/api/finishedGood/configuration", {
-      rwgId: ids.rwg, swgId: ids.swg, typeId: ids.type, subtypeId: ids.subtype, languageId: LANG, companyId: await this.company(),
+      rwgId: ids.rwg, swgId: ids.swg, typeId: ids.type, subtypeId: ids.subtype || null, languageId: LANG, companyId: await this.company(),
     });
     return { configurationId: d.configurationId, fields: d.configurationFields ?? [] };
   }

@@ -42,7 +42,7 @@ async function upsert(s: SupplierId, key: string, v: { kind: string; path: strin
   const [cur] = await db().select().from(P).where(and(eq(P.supplier, s), eq(P.key, key)));
   if (cur) {
     const has = Object.keys(cur.config ?? {}).length > 0;
-    await db().update(P).set({ snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at, config: has ? mergeConfig(cur.config) : v.config, ...(cur.title ? {} : { title: v.title, path: v.path, kind: v.kind }), updatedAt: new Date() }).where(eq(P.id, cur.id));
+    await db().update(P).set({ snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at, config: has ? mergeConfig(cur.config) : v.config, ...(cur.title && cur.kind ? {} : { title: cur.title || v.title, path: cur.title ? cur.path : v.path, kind: cur.kind || v.kind }), updatedAt: new Date() }).where(eq(P.id, cur.id));
   } else {
     await db().insert(P).values({ supplier: s, key, kind: v.kind, path: v.path, title: v.title, config: v.config, snapshot: v.snapshot as unknown as Record<string, unknown>, snapshotAt: v.at });
   }
@@ -100,7 +100,7 @@ export async function importSnapshot(json: Raw): Promise<ImportReport> {
         const fab = selects.find(isFabricSelect) ?? selects.find((s) => s.name === n.snapshot.fabricSelect);
         if (fab && !fab.options.length) for (const grp of Object.values((raw.groups ?? {}) as Record<string, Raw>)) for (const f of (Array.isArray(grp.fabrics) ? grp.fabrics : []) as unknown[][]) fab.options.push({ id: String(f[0]), text: String(f[1] ?? "") });
         if (fab) n.snapshot.fabricSelect = fab.name;
-        const cat = String(raw.category ?? raw.cat ?? "");
+        const cat = (String(raw.category ?? raw.cat ?? "")) || n.title.split(",")[0].trim();
         const config: DConfig = { url: n.url, tmpl: n.tmpl, pid: n.pid, measures, selects, fabricSelect: fab?.name ?? null, ...(n.limits ? { limits: n.limits as DConfig["limits"] } : {}), priceSelects: n.priceSelects };
         await upsert("dextera", n.key, { kind: cat, path: [cat, n.title].filter(Boolean), title: n.title, config: config as unknown as Record<string, unknown>, snapshot: n.snapshot, at }, (old) => ({ ...old, priceSelects: n.priceSelects, ...(n.limits && !(old as Raw).limits ? { limits: n.limits } : {}) }));
         products++;

@@ -10,6 +10,52 @@ import https from "node:https";
 import tls from "node:tls";
 import { X509Certificate } from "node:crypto";
 
+/**
+ * Intermediates of suppliers whose server leaves them out and whose certificate has no AIA address (15.12 live: dborders.com —
+ * «home pl DV TLS G2 R35 CA», issued by Certum Trusted Root CA, valid to 2035-05-16; SHA-256 of the DER
+ * ca1a6e0bc3b1c2ed099d42d7030577578d13f63b4b9680a6baa274df17c9de58, taken from the chain SSL Labs saw). It is only added to the
+ * trusted set; the chain still has to end at a system root.
+ */
+const KNOWN_INTERMEDIATES: Record<string, string[]> = {
+  "dborders.com": [`-----BEGIN CERTIFICATE-----
+MIIGiDCCBHCgAwIBAgIRAKsNarxpYpQH0mKWYMuB2z4wDQYJKoZIhvcNAQENBQAw
+ejELMAkGA1UEBhMCUEwxITAfBgNVBAoTGEFzc2VjbyBEYXRhIFN5c3RlbXMgUy5B
+LjEnMCUGA1UECxMeQ2VydHVtIENlcnRpZmljYXRpb24gQXV0aG9yaXR5MR8wHQYD
+VQQDExZDZXJ0dW0gVHJ1c3RlZCBSb290IENBMB4XDTI1MDUyODA3NDUzNVoXDTM1
+MDUxNjA3NDUzNVowRzELMAkGA1UEBhMCUEwxFTATBgNVBAoMDGhvbWUucGwgUy5B
+LjEhMB8GA1UEAwwYaG9tZSBwbCBEViBUTFMgRzIgUjM1IENBMIICIjANBgkqhkiG
+9w0BAQEFAAOCAg8AMIICCgKCAgEAkIReXfj7TlQdqR1smGIbAKjbe9X0ebas8hPm
+gZj0zJpTGQI3bWj37rFWRoDBI/CDwmxWgwiUXlsTaLn0pYMtfTmJcC1CcRioLMoC
+gCR3V/WM3SNW9pZoP8IeeyXCd866vi4HRqN5OwurqsRjHJmxhPzWsh6j1aQPduvq
+y+xLs8pY+w5mQc5jUbBzWEDGoOa4xFIyUdiq72c7Ff3KGr4FPou2Y0vBVDT0SHXW
+aHb3cqOLyQfNetSpfpmihNdjFSaQH56OxFjIGe49WWxne/4/vbQVT51md6T0alBM
+eBsEacrEKroSkGyzF3o0SAF15iKX1juclpiNPc+9XdtIZhuJSmSUxao7QNBLLjb2
+i25r3yAN82ilBaTaT+HtpGyxdvO2AO5Sl5ez6wkLxTLdCCUleWeTkwdl+hJ86Uq7
+RsS2Kxwgitx50WRTtW/uBLMKzpTUa2JU0hzDIe+A1aGreenHqnI13LOHtUIbELfP
+b1E6tvDQndVVsLQ6hEgJGSfQYPe6VovrIauFp6Pb+F2IVhFC6RTBa431jyBdgnRT
+IXKImK5z4Hnca6y0Y4hZtH6/y1hwVJuiaz+JyafQwUgz46ml0vWon4mBw04O7LNj
+DjyPDURdk8OiS57Eolf6cZxfSM5CaZV9Cz53Ncq/CJZ3BfXVuY1I4fEsS4mfzC1t
+cSHSkYsCAwEAAaOCATowggE2MHEGCCsGAQUFBwEBBGUwYzA3BggrBgEFBQcwAoYr
+aHR0cDovL3N1YmNhLnJlcG9zaXRvcnkuY2VydHVtLnBsL2N0cmNhLmNlcjAoBggr
+BgEFBQcwAYYcaHR0cDovL3N1YmNhLm9jc3AtY2VydHVtLmNvbTAfBgNVHSMEGDAW
+gBSM+xx1vALTn04uSNn5YFSqxLNP+jASBgNVHRMBAf8ECDAGAQH/AgEAMDUGA1Ud
+HwQuMCwwKqAooCaGJGh0dHA6Ly9zdWJjYS5jcmwuY2VydHVtLnBsL2N0cmNhLmNy
+bDATBgNVHSUEDDAKBggrBgEFBQcDATAOBgNVHQ8BAf8EBAMCAQYwEQYDVR0gBAow
+CDAGBgRVHSAAMB0GA1UdDgQWBBTOSy2J3h/Ueb3uTTfCSqCvoUc4WjANBgkqhkiG
+9w0BAQ0FAAOCAgEAy5IRM6x6p4Sta+7TLWk3KwHjKEKVo0M7bAmc2P1iKBEye/Gy
+ohwnnAwPULUXnL4YkMdCqcCZS4S8fmygHYMQydzDx5DcvfUlEwNUalaU8mK9rIYs
+l/ADZnMOQBG8adNyGSnyIQ0N5Z6uhr8o6wQ1EXZeyUEODhpkOKoQwF6zsH3yoKA3
+Jggz27AvvQm5keFy/OjVNVX1xiEw8t5b5453TLUN+hR8Eo5IZV2zpGmEiRMqXkck
+GQKwdv8WWkx2wMzJ+uTMPu38upv2FV/8waz8whzb1Onh6iWDFr6px39BG89O4Mrt
+/bNyl3wgNNwI5E4iwoTDijxe7Z23ZZNc0k4bwHSmKUtNvYnNpBLKBAvKOncyz8bI
+2COHy3WrGoTtfA8i+ltqfzK8dcxCWY3M6C6MEjqBL6iPxD2TntcjaAdtrhHatXJj
+uW4vi8DcTXJQ2ohiAeXy8mpDiWmAOFRYRIf3kisqJXCJawlXaTiRr2+gJJxQ5CV4
+1I2wpOg1xSIIFFtuGx0pU6wN8kIjM0eoEJb7s7v7+D15Z0f8VDetPjx3yCsPpr/U
+EtQNFBR837IzDjfXyTUYtUT8v/CTdG0ESUwtVEAErmSQftulTpRTd6aERNGSrt2E
+umQSfDiq3IXIhzZeiJ46Q8F/O6hQAZn0+03aeX38rM6E9SNXNKrKjmFsnQE=
+-----END CERTIFICATE-----`],
+};
+
 export const CHAIN_ERRORS = new Set(["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_GET_ISSUER_CERT"]);
 
 const g = globalThis as unknown as { __supplierAgents?: Map<string, https.Agent> };
@@ -54,10 +100,13 @@ function download(url: string, hops = 0): Promise<Buffer> {
 export async function agentFor(host: string): Promise<https.Agent | null> {
   const m = agents();
   if (m.has(host)) return m.get(host)!;
-  const url = await issuerUrl(host);
-  if (!url) return null;
-  const pem = new X509Certificate(await download(url)).toString();
-  const agent = new https.Agent({ keepAlive: true, ca: [...tls.rootCertificates, pem] });
+  let extra = KNOWN_INTERMEDIATES[host] ?? [];
+  if (!extra.length) {
+    const url = await issuerUrl(host);
+    if (!url) throw new Error(`no intermediate for ${host} (no AIA address)`);
+    extra = [new X509Certificate(await download(url)).toString()];
+  }
+  const agent = new https.Agent({ keepAlive: true, ca: [...tls.rootCertificates, ...extra] });
   m.set(host, agent);
   return agent;
 }

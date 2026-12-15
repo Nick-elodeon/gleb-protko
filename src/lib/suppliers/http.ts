@@ -45,7 +45,8 @@ export async function politeFetch(s: SupplierId, url: string, init: RequestInit)
         try { res = await fetch(url, { ...init, signal: AbortSignal.timeout(LIMITS.timeoutMs) }); }
         catch (e) {
           // the server's certificate chain is incomplete (dborders.com): fetch the intermediate like a browser does, then verify fully
-          const agent = chainErrorOf(e) ? await agentFor(host).catch(() => null) : null;
+          if (!chainErrorOf(e)) throw e;
+          const agent = await agentFor(host).catch((x: unknown) => { throw new SupplierError("network", `TLS chain of ${host}: ${x instanceof Error ? x.message : String(x)}`); });
           if (!agent) throw e;
           res = await requestVia(agent, url, init, LIMITS.timeoutMs);
         }

@@ -26,10 +26,21 @@ function SnapshotCard() {
     start(async () => {
       let n = 0;
       for (const f of Array.from(files)) {
-        const r = await fetch("/api/suppliers/snapshot", { method: "POST", headers: { "content-type": "application/json" }, body: await f.text() });
-        const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string; report?: { products: number }[] };
-        if (!r.ok || j.ok === false) { toast.show({ text: `${f.name}: ${j.error ?? j.message ?? t("suppliers.snap.fail")}`, tone: "bad" }); continue; }
-        n += (j.report ?? []).reduce((a, x) => a + x.products, 0);
+        // a whole crawl is several MB: send it in parts of 20 products (each part is a complete small file of the same supplier)
+        let parts: string[];
+        try {
+          const all = JSON.parse(await f.text()) as Record<string, unknown> & { products?: unknown };
+          const list = all.products && typeof all.products === "object" ? Object.entries(all.products as Record<string, unknown>) : [];
+          parts = [];
+          for (let i = 0; i < list.length; i += 20) parts.push(JSON.stringify({ ...all, products: Object.fromEntries(list.slice(i, i + 20)) }));
+          if (!parts.length) parts = [JSON.stringify(all)];
+        } catch { toast.show({ text: `${f.name}: ${t("suppliers.snap.bad")}`, tone: "bad" }); continue; }
+        for (const body of parts) {
+          const r = await fetch("/api/suppliers/snapshot", { method: "POST", headers: { "content-type": "application/json" }, body });
+          const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string; report?: { products: number }[] };
+          if (!r.ok || j.ok === false) { toast.show({ text: `${f.name}: ${j.error ?? j.message ?? `${t("suppliers.snap.fail")} (HTTP ${r.status})`}`, tone: "bad" }); break; }
+          n += (j.report ?? []).reduce((a, x) => a + x.products, 0);
+        }
       }
       if (n) toast.ok(t("suppliers.snap.done", { n }));
       router.refresh();

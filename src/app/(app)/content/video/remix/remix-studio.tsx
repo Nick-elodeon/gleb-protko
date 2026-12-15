@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
 import { InfoTip } from "@/components/ui/info-tip";
+import { t } from "@/i18n";
+import { MediaPreview, MediaThumb, type PreviewItem } from "@/components/content/media-preview";
 import { chipText, errorText, REMIX_STAGE, REMIX_VARIANT } from "@/lib/remix/copy";
 import type { RemixRunDto } from "@/lib/remix/run";
 
@@ -55,6 +57,9 @@ export function RemixStudio({ businesses, sources, runs: initialRuns, languages,
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const usable = sources.filter((m) => !m.business || m.business === business);
+  /** owner 15.12: a tap on the thumbnail opens the video large (← → through this list, «Выбрать» takes it) */
+  const [at, setAt] = useState<number | null>(null);
+  const previewItems: PreviewItem[] = usable.map((m) => ({ key: m.id, kind: "video", name: m.name, poster: `/api/pool/${m.assetId}/thumb`, src: `/api/pool/${m.assetId}/original`, infoId: m.id, durationSec: m.durationSec, bytes: m.bytes, createdAt: m.createdAt }));
   const active = runs.find((r) => r.status === "queued" || r.status === "running") ?? null;
   const toggleRecipe = (r: Recipe) => setRecipes((list) => (list.includes(r) ? (list.length > 2 ? list.filter((x) => x !== r) : list) : [...list, r].sort() as Recipe[]));
 
@@ -97,12 +102,14 @@ export function RemixStudio({ businesses, sources, runs: initialRuns, languages,
           <p className="mt-3 text-sm text-muted">Своих видео от 8 секунд пока нет: пришлите их в бот материалов.</p>
         ) : (
           <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Свои видео из материалов">
-            {usable.map((m) => (
-              <li key={m.id}>
-                <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-2 ${picked === m.id ? "border-primary bg-primary/5" : "border-line"}`}>
-                  <input type="radio" name="remix-source" className="h-4 w-4" checked={picked === m.id} disabled={running} onChange={() => setPicked(m.id)} aria-label={m.name} />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/pool/${m.assetId}/thumb`} alt="" className="h-14 w-10 shrink-0 rounded object-cover bg-stone" loading="lazy" />
+            {usable.map((m, i) => (
+              <li key={m.id} className={`flex items-center gap-2 rounded-xl border p-1.5 ${picked === m.id ? "border-primary bg-primary/5" : "border-line"}`}>
+                {/* the thumbnail only looks (preview); the radio with the name picks */}
+                <button type="button" className="shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setAt(i)} aria-label={t("montage.preview.open", { name: m.name })} data-testid="remix-preview">
+                  <MediaThumb poster={`/api/pool/${m.assetId}/thumb`} video={`/api/pool/${m.assetId}/original`} className="h-16 w-12 rounded" />
+                </button>
+                <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg p-1 hover:bg-stone-2">
+                  <input type="radio" name="remix-source" className="h-4 w-4 shrink-0" checked={picked === m.id} disabled={running} onChange={() => setPicked(m.id)} aria-label={m.name} />
                   <span className="min-w-0 text-sm">
                     <span className="block truncate font-medium text-ink">{m.name}</span>
                     <span className="block text-xs text-muted">{dur(m.durationSec)} · {size(m.bytes)} · {new Date(m.createdAt).toLocaleDateString("ru-RU")}</span>
@@ -112,6 +119,10 @@ export function RemixStudio({ businesses, sources, runs: initialRuns, languages,
             ))}
           </ul>
         )}
+
+        <MediaPreview items={previewItems} at={at} onAt={setAt} picked={(it) => picked === it.key}
+          blocked={() => (running ? t("montage.preview.busy") : null)}
+          onToggle={(it) => { if (!running) setPicked((p) => (p === it.key ? null : it.key)); }} />
 
         <h2 className="h2 mt-5">2. Что поменять в монтаже</h2>
         <p className="mt-1 text-sm text-muted">Только настоящие правки: кусок, длина, порядок, титры.

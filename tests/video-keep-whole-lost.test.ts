@@ -305,7 +305,9 @@ describe("потерянные оригиналы: восстановление 
     expect(page.items.filter((c) => c.lost).length).toBe(2);
     // the screens: the badge, and a lost video cannot be added
     const picker = readFileSync("src/app/(app)/content/video/from-materials.tsx", "utf8");
-    expect(picker).toMatch(/disabled=\{disabled \|\| \(!on && \(full \|\| lost\)\)\}/u);
+    // owner 15.12: the row is [look] + [pick]; the pick button of a lost video is disabled (canAdd = not full and not lost)
+    expect(picker).toMatch(/const canAdd = \(m: VideoMaterial\) => !full && !m\.lost;/u);
+    expect(picker).toMatch(/disabled=\{disabled \|\| \(!on && !canAdd\)\}/u);
     expect(picker).toMatch(/t\("montage\.lost\.badge"\)/u);
     const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
     expect(start).toMatch(/else if \(!m\.lost && items\.length/u);

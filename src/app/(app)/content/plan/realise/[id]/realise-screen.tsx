@@ -23,7 +23,8 @@ import { clipRoles, mainOfRoles, serverPercent, tapClip } from "@/lib/video-edit
 import { roughClipPick } from "@/lib/video-editor/intent";
 import type { ClipRole } from "@/lib/video-editor/listen";
 import { readLangPair, saveLangPair } from "@/lib/video-editor/caption-langs";
-import { MaterialPicker, durText, type VideoMaterial } from "../../../video/from-materials";
+import { MaterialPicker, durText, materialPreviewItem, type VideoMaterial } from "../../../video/from-materials";
+import { MediaPreview, MediaThumb, type PreviewItem } from "@/components/content/media-preview";
 import { ClipHint, ClipToggle, heardLanguage, heardNoSpeech, understoodText, useListening } from "../../../video/clip-roles";
 
 export type RealisePhoto = { assetId: string; thumb: string; src: string; createdAt: string; at?: string; capturedAt?: string | null; description: string | null };
@@ -80,6 +81,8 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAllVideos, setShowAllVideos] = useState(false);
+  /** owner 15.12: a picked video's thumbnail opens it large (the list as it was when opened: a removed one can be picked back there) */
+  const [pickedPreview, setPickedPreview] = useState<{ items: PreviewItem[]; at: number } | null>(null);
   const [restored, setRestored] = useState(false);
   /** pressed «Сделать» on this tab: when the draft is ready, it opens by itself */
   const startedHere = useRef(false);
@@ -277,8 +280,10 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 <ul className="divide-y divide-line rounded-xl border border-line" aria-label={t("montage.roles.aria")}>
                   {pickedItems.map((v) => (
                     <li key={v.id} className="flex items-center gap-2 px-3 py-2" data-testid={v.id === main ? "realise-main" : roles[v.id] === "speaking" ? "realise-talks" : "realise-broll"} data-role={roles[v.id]}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={`/api/pool/${v.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
+                      <button type="button" className="shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label={t("montage.preview.open", { name: v.name })} data-testid="realise-picked-preview"
+                        onClick={() => setPickedPreview({ items: pickedItems.map(materialPreviewItem), at: pickedItems.indexOf(v) })}>
+                        <MediaThumb poster={`/api/pool/${v.assetId}/thumb`} video={v.lost ? null : `/api/pool/${v.assetId}/original`} className="h-12 w-9 rounded" />
+                      </button>
                       <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium" translate="no">{v.name}</span><span className="block text-xs text-muted">{durText(v.durationSec)}</span>{pickedItems.length > 1 && <ClipHint heard={listening.heard[v.id] ?? null} role={roles[v.id] ?? "broll"} onMakeMain={() => flip(v.id)} />}</span>
                       {pickedItems.length > 1
                         ? <ClipToggle name={v.name} role={roles[v.id] ?? "broll"} onlyMain={roles[v.id] === "speaking" && ids.filter((id) => roles[id] === "speaking").length === 1} onTap={() => flip(v.id)} testId={v.id === main ? "realise-main-role" : "realise-role"} silent={heardNoSpeech(listening.heard[v.id])} />
@@ -291,6 +296,9 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 </>
               ) : <p className="text-sm text-muted">{t("content.realise.pickVideos")}</p>}
               {suggested.videos.length > 0 && picked.length > 0 && picked.every((x) => suggested.videos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
+              {pickedPreview && <MediaPreview items={pickedPreview.items} at={pickedPreview.at} onAt={(i) => setPickedPreview(i == null ? null : { ...pickedPreview, at: i })} pickedCount={picked.length}
+                picked={(it) => picked.includes(it.key)} blocked={(it) => (picked.includes(it.key) || picked.length < 6 ? null : t("montage.start.wp1.matFull"))}
+                onToggle={(it) => { const v = videos.find((x) => x.id === it.key); if (v) toggleVideo(v); }} />}
               {(showAllVideos || picked.length === 0)
                 ? <MaterialPicker materials={videos} business={idea.business ?? ""} pickedIds={picked} onToggle={toggleVideo} full={picked.length >= 6} />
                 : <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setShowAllVideos(true)} data-testid="realise-more-videos"><Icon name="grid" className="h-4 w-4" />{t("content.realise.moreVideos")}</button>}
@@ -301,13 +309,14 @@ export function RealiseScreen({ idea, initialState, canWrite, aiReady, format: f
                 <h2 className="h2">{t("content.realise.photos")}</h2>
                 {photoPick.length > 0 && <button type="button" className="btn-quiet" onClick={() => setPhotoPick([])}>{t("content.realise.clearPhotos")}</button>}
               </div>
-              <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")} {t("content.realise.photosByDate")}</p>
+              <p className="text-xs text-muted">{format === "carousel" ? t("content.realise.photosHintCarousel") : t("content.realise.photosHintPost")} {t("content.realise.photosByDate")} {t("montage.preview.photoHint")}</p>
               {/* the pick in its order, above the (long) grid by days: a preselected photo is seen at once, not somewhere down the list */}
               <PickedStrip photos={photos} picked={photoPick} onChange={setPhotoPick} />
               {photoPick.length > 0 && suggested.photos.length > 0 && photoPick.every((x) => suggested.photos.includes(x)) && <p className="text-xs text-muted">{t("content.realise.suggested")}</p>}
               {photos.length === 0 ? <p className="text-sm text-muted">{t("content.realise.noPhotos")}</p> : (
                 // round 4: no scroll box inside the page (a wheel over it picked photos by accident): the grid grows with the page
                 <MaterialPhotoGrid photos={photos} picked={(p) => photoPick.includes(p.assetId)} onPick={(p) => togglePhoto(p.assetId)}
+                  preview={{ pickedCount: photoPick.length, blocked: () => (photoPick.length >= 10 ? t("montage.preview.photoFull", { n: 10 }) : null) }}
                   badge={(p) => { const i = photoPick.indexOf(p.assetId); return i >= 0 ? i + 1 : null; }} />
               )}
             </section>

@@ -43,7 +43,8 @@ import { intentChipClass } from "./intent-chip";
 import { intentParts, mergeSignals, resolveIntent, roughClipPick, roughSignals, type ClipPick, type IntentOverrides, type IntentPart, type IntentSignals } from "@/lib/video-editor/intent";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { LangPairPicker } from "./lang-pair";
-import { MaterialPicker, durText, sizeText, type VideoMaterial } from "./from-materials";
+import { MaterialPicker, durText, materialPreviewItem, sizeText, type VideoMaterial } from "./from-materials";
+import { MediaPreview, MediaThumb, type PreviewItem } from "@/components/content/media-preview";
 
 type Lang = "lv" | "ru" | "en";
 type BizId = "polar" | "homestory";
@@ -119,6 +120,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [note, setNote] = useState("");
   const [drag, setDrag] = useState(false);
   const [showMat, setShowMat] = useState(false);
+  /** owner 15.12: a picked material's thumbnail opens it large (the list as it was when opened: a removed one can be added back there) */
+  const [itemPreview, setItemPreview] = useState<{ items: PreviewItem[]; at: number } | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
@@ -551,6 +554,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   useEffect(() => () => { if (mainUrl) URL.revokeObjectURL(mainUrl); }, [mainUrl]);
   const pickedMaterialIds = items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId);
   const lostIds = useMemo(() => new Set(materials.filter((m) => m.lost).map((m) => m.id)), [materials]);
+  const itemPreviewOf = (it: MaterialItem): PreviewItem => {
+    const m = materials.find((x) => x.id === it.materialId);
+    return m ? materialPreviewItem(m) : { key: it.materialId, kind: "video", name: it.name, poster: `/api/pool/${it.assetId}/thumb`, src: `/api/pool/${it.assetId}/original`, infoId: it.materialId, durationSec: it.duration, bytes: it.bytes };
+  };
   const full = items.length >= NEW_VIDEO_LIMITS.maxItems;
   const bizName = businesses.find((b) => b.id === business)?.name ?? business;
   const partText = (x: IntentPart) => {
@@ -599,9 +606,13 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <button type="button" className="btn-ghost min-h-[44px] w-full sm:w-auto" aria-expanded={showMat} onClick={() => setShowMat((v) => !v)} disabled={running} data-testid="start-from-materials">
             <Icon name="grid" className="h-4 w-4" />{showMat ? t("montage.start.wp1.matHide") : t("montage.start.wp1.matShow")}
           </button>
-          {showMat && <div className="card mt-2 p-3"><MaterialPicker materials={materials} business={business} pickedIds={pickedMaterialIds} onToggle={toggleMaterial} full={full} disabled={running} /></div>}
+          {showMat && <div className="card mt-2 p-3"><MaterialPicker materials={materials} business={business} pickedIds={pickedMaterialIds} onToggle={toggleMaterial} full={full} disabled={running}
+            onDone={() => { setShowMat(false); requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[data-testid="start-actions"]')?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); }} /></div>}
         </div>
       )}
+      {itemPreview && <MediaPreview items={itemPreview.items} at={itemPreview.at} onAt={(i) => setItemPreview(i == null ? null : { ...itemPreview, at: i })} pickedCount={items.length}
+        picked={(p) => pickedMaterialIds.includes(p.key)} blocked={(p) => (pickedMaterialIds.includes(p.key) || !full ? null : t("montage.start.wp1.matFull"))}
+        onToggle={(p) => { const m = materials.find((x) => x.id === p.key); if (m && !running) toggleMaterial(m); else if (!m && !running) changeItems(items.filter((i) => !(i.kind === "material" && i.materialId === p.key))); }} />}
       {problems.length > 0 && <ul role="alert" className="space-y-1 text-sm text-bad-text" data-testid="video-problems">{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}
       {note && <p className="text-sm text-muted" role="status" data-testid="start-note">{note}</p>}
 
@@ -616,8 +627,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                 return (
                   <li key={it.key} className="flex items-center gap-2 px-3 py-2 sm:gap-3" data-testid={isMain ? "start-item-main" : role === "speaking" ? "start-item-talks" : "start-item-broll"} data-role={role}>
                     {it.kind === "material"
-                      // eslint-disable-next-line @next/next/no-img-element
-                      ? <img src={`/api/pool/${it.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
+                      ? <button type="button" className="shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label={t("montage.preview.open", { name: it.name })} data-testid="start-item-preview"
+                        onClick={() => { const mats = items.filter((i): i is MaterialItem => i.kind === "material"); setItemPreview({ items: mats.map(itemPreviewOf), at: mats.indexOf(it) }); }}>
+                        <MediaThumb poster={`/api/pool/${it.assetId}/thumb`} video={lostIds.has(it.materialId) ? null : `/api/pool/${it.assetId}/original`} className="h-12 w-9 rounded" />
+                      </button>
                       : <span className="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-stone"><Icon name="reel" className="h-4 w-4 text-muted" /></span>}
                     <span className="min-w-0 flex-1 text-sm">
                       <span className="block truncate font-medium" translate="no">{it.name}</span>

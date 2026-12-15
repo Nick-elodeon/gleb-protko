@@ -20,6 +20,7 @@ import { cutFrames, parseVideoKey, splitVideoAt } from "@/lib/video-editor/video
 import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
 import { isPunchZoom, MAX_ZOOM, PUNCH_MAX, PUNCH_MIN } from "@/lib/montage/zoom";
 import { t as tl } from "@/i18n";
+import { MediaPreview, MediaThumb, type PreviewItem } from "@/components/content/media-preview";
 import { LangPairPicker } from "../lang-pair";
 import type { Ed } from "./ed";
 import { GraphicsMenu } from "./graphics-menu";
@@ -337,7 +338,7 @@ function CardText({ ed, cardId, autoFocus, onFocused }: { ed: Ed; cardId: string
   );
 }
 
-type Card = { id: string; kind: string; business: string | null; title: string | null; assetId: string | null; thumb: string | null; consent: { organic: string }; lost?: boolean };
+type Card = { id: string; kind: string; business: string | null; title: string | null; assetId: string | null; thumb: string | null; consent: { organic: string }; lost?: boolean; durationSec?: number | null; createdAt?: string; capturedAt?: string | null };
 /** A material as the picker shows it (also a file just uploaded from this computer, opened straight in the piece picker). */
 export type PoolCard = Card;
 
@@ -350,6 +351,10 @@ export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded 
   const [error, setError] = useState("");
   const [kind, setKind] = useState<"video" | "photo">("video");
   const [chosen, setChosen] = useState<Card | null>(initial ?? null);
+  /** owner 15.12: a photo opens large first (← → through the photos); «Вставить с этого места» there, or «+» on the tile at once */
+  const [photoAt, setPhotoAt] = useState<number | null>(null);
+  const previewOpen = useRef(false);
+  previewOpen.current = photoAt != null;
   useEffect(() => {
     let live = true;
     setItems(null); setError("");
@@ -359,8 +364,12 @@ export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded 
       .catch(() => { if (live) setError(tl("montage.ins.error")); });
     return () => { live = false; };
   }, [ed.project.business, kind]);
-  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }; addEventListener("keydown", esc, true); return () => removeEventListener("keydown", esc, true); }, [onClose]);
+  // Esc closes the picker, but only the photo preview while it is open (the preview closes itself)
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !previewOpen.current) { e.stopPropagation(); onClose(); } }; addEventListener("keydown", esc, true); return () => removeEventListener("keydown", esc, true); }, [onClose]);
   const r = rangeAt(ed.t, ed.proj.duration, INSERT_SEC);
+  const insertPhoto = (m: Card) => onPick({ id: newId("ins"), assetId: m.assetId!, kind: "photo", name: (m.title || tl("montage.ins.photo")).slice(0, 200), start: r.start, end: r.end, fade: true });
+  const photos = kind === "photo" ? items ?? [] : [];
+  const photoItems: PreviewItem[] = photos.map((m) => ({ key: m.id, kind: "photo", name: m.title || tl("montage.ins.photo"), poster: m.thumb, src: `/api/pool/${m.id}/preview`, createdAt: m.capturedAt ?? m.createdAt ?? null }));
   return (
     <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {chosen ? <BrollFrom ed={ed} card={chosen} onBack={() => setChosen(null)} onPick={onPick} uploaded={uploaded && chosen === initial} /> : (
@@ -375,20 +384,28 @@ export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded 
           <p className="mt-1 text-xs text-muted">{tl("montage.ins.hint", { s: (r.end - r.start).toFixed(1) })} {onUpload && ed.canWrite ? tl("montage.editor.wp2.drop.pickerHint") : ""}</p>
           {error ? <p role="alert" className="mt-2 text-sm text-bad-text">{error}</p> : !items ? <p className="mt-2 text-sm text-muted" role="status">{tl("montage.ins.loading")}</p> : !items.length ? <p className="mt-2 text-sm text-muted">{tl("montage.ins.empty")}</p> : (
             <ul className="mt-2 grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-5">
-              {items.map((m) => (
-                <li key={m.id}>
+              {items.map((m, i) => (
+                <li key={m.id} className="relative">
+                  {/* a video opens its own player (the moment to take); a photo opens large — neither adds anything by itself */}
                   <button type="button" className="block w-full overflow-hidden rounded-lg border border-line text-left hover:border-primary focus-visible:border-primary"
-                    onClick={() => (m.kind === "photo"
-                      ? onPick({ id: newId("ins"), assetId: m.assetId!, kind: "photo", name: (m.title || tl("montage.ins.photo")).slice(0, 200), start: r.start, end: r.end, fade: true })
-                      : setChosen(m))}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {m.thumb ? <img src={m.thumb} alt="" className="aspect-[9/16] w-full bg-stone object-cover" loading="lazy" /> : <div className="aspect-[9/16] w-full bg-stone" />}
+                    aria-label={tl("montage.preview.open", { name: m.title || (m.kind === "photo" ? tl("montage.ins.photo") : tl("montage.ins.video")) })} data-testid="insert-open"
+                    onClick={() => (m.kind === "photo" ? setPhotoAt(i) : setChosen(m))}>
+                    <MediaThumb poster={m.thumb} video={m.kind === "video" ? `/api/pool/${m.id}/original` : null} durationSec={m.durationSec} className="aspect-[9/16] w-full" />
                     <span className="block truncate px-1.5 py-1 text-micro">{m.title || "—"}</span>
                   </button>
+                  {m.kind === "photo" && ed.canWrite && (
+                    <button type="button" className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-ink/40 text-white shadow hover:bg-primary"
+                      onClick={() => insertPhoto(m)} aria-label={`${tl("montage.ins.addHere")}: ${m.title || tl("montage.ins.photo")}`} title={tl("montage.ins.addHere")} data-testid="insert-photo-add">
+                      <Icon name="plus" className="h-4 w-4" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
           )}
+          <MediaPreview items={photoItems} at={photoAt} onAt={setPhotoAt} picked={() => false} pickLabel={tl("montage.ins.addHere")}
+            blocked={() => (ed.canWrite ? null : tl("montage.preview.readOnly"))}
+            onToggle={(it) => { const m = photos.find((x) => x.id === it.key); if (m && ed.canWrite) { setPhotoAt(null); insertPhoto(m); } }} />
         </div>
       )}
     </div>

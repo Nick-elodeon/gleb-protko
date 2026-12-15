@@ -55,6 +55,11 @@ export const SmartRules = z.object({
   rolePasses: z.record(role, z.number().int().min(1).max(12)),
   allowance: z.object({ light: m, dense: m }),
   dropAllowance: m,
+  /** Top of a drop (tape fold) when the bottom is a stated double hem: drop allowance = top + 2 × hem (passes-5 drop sheets: 0.3 in 22 of 38). */
+  topAllowance: m.default(0.1),
+  /** Horizontal seams of the tape (top) and of a double hem (bottom): «двойной подгиб» → tape 2 + hem 3 = 5 (88 sheet lines × 5). */
+  tapePasses: z.number().int().min(1).max(6).default(2),
+  doubleHemPasses: z.number().int().min(1).max(6).default(3),
   dropTolerance: z.number().min(0).max(1),
   tapeExtraPerPiece: m,
   hooksPerM: z.number().min(0).max(100),
@@ -106,6 +111,9 @@ export const DEFAULT_SMART_RULES: SmartRules = {
   rolePasses: { tulle: 2, curtain: 3, blackout: 3, velvet: 3 },
   allowance: { light: 0.18, dense: 0.26 },
   dropAllowance: 0.2,
+  topAllowance: 0.1,
+  tapePasses: 2,
+  doubleHemPasses: 3,
   dropTolerance: 0.2,
   tapeExtraPerPiece: 0.1,
   hooksPerM: 15,

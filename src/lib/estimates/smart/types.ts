@@ -32,6 +32,12 @@ export type CurtainItem = {
   lining?: string | boolean;
   /** Sewing horizontal passes run over the tape metres (default; 109 of 118 lines in Nov 2026) or the fabric metres (older sheets). */
   workFrom?: "tape" | "fabric";
+  /** Fabric (roll) width as said («тюль шириной 330 см», «рулон 280»), m: the drop width when cut by height and the turning test. */
+  rollWidth?: number;
+  /** Horizontal seams as said («горизонтальных швов — 5»): wins over every default. */
+  passes?: number;
+  /** Bottom double hem depth as said («двойной подгиб 10 см»), m: 3 more horizontal seams and 2 × hem more fabric per drop. */
+  hem?: number;
   /** Hand overrides. */
   price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
 };
@@ -52,14 +58,19 @@ export type RomanItem = {
   rollWidth?: number;
   /** Decorative tape sewn on (owner 10.12): where it runs, its price per metre and its name / code / where it is, as said. */
   tape?: RomanTape;
+  /** «Без ленты» chosen on the «Лента по краям?» question: no tape and no question. */
+  noTape?: boolean;
 };
 
 /**
- * «Пришив декоративной ленты» on a roman blind. Metres per blind: perimeter 2×(W+H), vertical 2×H (both sides), bottom W; up to
- * 0.1 m. `price` — cents per metre as said; absent → the catalog item matching `name`, else 0 with «needs price».
- * `workPrice` — sewing, cents per metre (absent → catalog `work:deco_tape`; 0 → no sewing line). `guessed` — placement not said.
+ * «Пришив декоративной ленты» on a roman blind (owner 10.12, 15.12 №431). Placement per blind: `sides3` — both sides and the bottom
+ * («П», 2H + W, the default), perimeter 2×(W+H), vertical 2×H, bottom W. Every tape strip has `seams` seams (default 2), so the
+ * sewing metres are seams × tape metres: 3 sides → «(H × 4) + (W × 2)» as the owner writes it. The tape material (2H + W up to 0.1)
+ * is a line only when the tape is named or priced. `price` — material cents per metre as said; absent → the catalog item matching
+ * `name`. `workPrice` — sewing cents per metre (absent → catalog `work:roman_tape` 3.50; 0 → no sewing; null → «другая», the
+ * owner types it). `guessed` — placement not said.
  */
-export type RomanTape = { placement: "perimeter" | "vertical" | "bottom"; price?: number; name?: string; workPrice?: number; guessed?: boolean };
+export type RomanTape = { placement: "sides3" | "perimeter" | "vertical" | "bottom"; price?: number; name?: string; workPrice?: number | null; seams?: number; guessed?: boolean };
 
 export type BlindItem = {
   type: "blind";
@@ -100,6 +111,8 @@ export type SmartItem = CurtainItem | RomanItem | BlindItem | CorniceItem | Extr
 export type SmartPosition = {
   /** Room: «Virtuve», «Guļamistaba»… */
   title?: string;
+  /** Facts the description stated that no item could take (guard: each becomes a question, never silently dropped). */
+  unread?: string[];
   /** «Logu skaits»: identical windows; quantities are for ONE window and the position total is × windows. */
   windows?: number;
   /** false = Logu skaits is only a count for the client (quantities already cover all windows) — as in 233 sheet blocks. */
@@ -164,6 +177,8 @@ export type SmartLine = {
   fx?: Fx;
   /** A blind priced from a supplier: the link goes to the editor line. */
   supplier?: SupplierLink;
+  /** The block slot this line fills when its kind alone does not say it (roman tape sewing → «Lenta»). */
+  slot?: "fabric" | "work" | "tape" | "hooks";
 };
 
 /** A default the model took for a human choice, with the question the UI should ask. */

@@ -199,11 +199,12 @@ function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly Catal
 function autoPricesLive(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
   const k = rules.kinds[b.kind];
   const fab = findItem(catalog, ["fabric"], b.lines.fabric.name);
-  const tape = findItem(catalog, ["tape"], b.lines.tape.name || rules.tapeName);
+  // a block without the curtain tape (roman: its «Lenta» row is the decorative tape or its sewing) never falls back to the 1:2 tape price
+  const tape = k.tape || b.lines.tape.name.trim() ? findItem(catalog, ["tape"], b.lines.tape.name || rules.tapeName) : null;
   return {
     fabric: { price: fab?.price ?? 0, cost: fab?.cost ?? null, found: !!fab?.price, discount: typeof fab?.data?.discount === "number" ? (fab.data.discount as number) : 0 },
     work: { price: k.workPrice, cost: k.workCost, found: true, discount: 0 },
-    tape: { price: tape?.price ?? rules.tapePrice, cost: tape?.cost ?? rules.tapeCost, found: true, discount: 0 },
+    tape: { price: tape?.price ?? (k.tape ? rules.tapePrice : 0), cost: tape?.cost ?? (k.tape ? rules.tapeCost : null), found: k.tape || !!tape?.price, discount: 0 },
     hooks: { price: rules.hookPrice, cost: rules.hookCost, found: true, discount: 0 },
   };
 }

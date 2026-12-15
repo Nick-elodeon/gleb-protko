@@ -10,7 +10,7 @@ import type { BlockInput, BlockKind, CatalogItem, ExtraInput, LineInput, Positio
 import { priceBook, type HostRules, type PriceBook } from "./catalog";
 import { compileRules, DEFAULT_SMART_RULES, smartRulesOf, type Compiled, type CompiledFamily, type CompiledProfile, type SmartFamily } from "./rules";
 import { why } from "./why";
-import { subStep, type Fx } from "../formula";
+import { renderFx, subStep, type Fx } from "../formula";
 import type {
   Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, RomanTape, SmartInput, SmartLine, SmartPosition,
   SmartPositionResult, SmartResult,
@@ -157,6 +157,14 @@ function liningLine(ctx: Ctx, lining: string | boolean, A: number, ii: number): 
   return line("lining", "Odere", name, A, "m", p.price, 0, why("lining", { q: fmt(A) }) + (p.needs ? why("needs.price") : ""), ii, p.needs ? "price" : undefined);
 }
 
+/** Why the sewing has this many horizontal seams: said in the text, the double hem (tape 2 + hem 3), or the role / family default. */
+function passWhyOf(it: CurtainItem, passes: number, hem: number, hemPasses: number, R: Compiled): string {
+  const hemWhy = hem ? why("work.passesHem", { p: hemPasses, t: R.tapePasses, x: R.doubleHemPasses, hem: fmt(hem) }) : "";
+  if (it.passes !== undefined) return hem && it.passes === hemPasses ? hemWhy + why("work.passesSaidToo") : why("work.passesSaid", { p: passes }) + (hem ? why("work.passesHemOther", { p: hemPasses }) : "");
+  if (hem) return hemWhy;
+  return why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes });
+}
+
 /** Curtain / tulle / blackout / velvet: Audums, (Odere), Darbs, Lenta, Furnitūra. */
 function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx): SmartLine[] {
   const ops = coveredOf(pos, it.openings);
@@ -173,8 +181,17 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   if (it.ratio === undefined && role !== "tulle" && !fam?.ratio) ctx.assumptions.push({ key: "ratio", position: ctx.pi, item: ii, text: why("ask.ratio", { fabric: it.fabric, k: fmt(k) }), options: [{ value: "1.5", label: "1:1.5" }, { value: "2", label: "1:2" }] });
   const panels = it.panels ?? R.rolePanels[role];
   if (it.panels === undefined) ctx.assumptions.push({ key: "panels", position: ctx.pi, item: ii, text: why(panels === 1 ? "ask.panels1" : "ask.panels2", { fabric: it.fabric }), options: [{ value: "1", label: why("opt.panel1") }, { value: "2", label: why("opt.panel2") }] });
-  const passes = base.passes ?? R.rolePasses[role];
-  const maxH = base.maxH;
+  // owner 15.12 (смета №432): what the text states wins — horizontal seams, a double hem at the bottom, the fabric width
+  const hem = it.hem && it.hem > 0 ? it.hem : 0;
+  const hemPasses = R.tapePasses + R.doubleHemPasses;
+  const passes = it.passes ?? (hem ? hemPasses : base.passes ?? R.rolePasses[role]);
+  // drop allowance: the rules' (top + a plain hem), or with a stated double hem at least top + 2 × hem
+  const d0 = base.dropAllowance ?? R.dropAllowance;
+  const dHem = hem ? rq(R.topAllowance + 2 * hem) : 0;
+  const dropA = Math.max(d0, dHem);
+  const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : undefined;
+  // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
+  const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
   if (!it.cut && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
     ctx.assumptions.push({ key: "cut", position: ctx.pi, item: ii, text: why("ask.cut", { fabric: it.fabric, h: fmt(Hmax), cut: why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight") }), options: [{ value: "width", label: why("opt.cutWidth") }, { value: "height", label: why("opt.cutHeight") }] });
@@ -199,9 +216,9 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     aWhy = why("fabric.width", { w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), q: fmt(A), max: maxH ? fmt(maxH) : "", h: fmt(Hmax) });
     lWhy = why("tape.width", { a: fmt(A), add: fmt(R.tapeExtraPerPiece * nw), q: fmt(L) });
   } else {
-    const rw = base.dropWidth;
+    const rw = rollSaid ?? base.dropWidth;
     // drops: gathered width ÷ drop width, up; a drop may gather a bit less (tolerance 0.2 drop: Deko 98/102, MV 35/57, Draper 23/28)
-    const d = base.dropAllowance ?? R.dropAllowance;
+    const d = dropA;
     // typed metres → the drops they hold (so tape and sewing follow what the person wrote)
     const fromQty = it.fabricQty !== undefined && H > 0 ? Math.max(1, Math.round(it.fabricQty / (H + d))) : undefined;
     const n = it.drops ?? fromQty ?? Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9));
@@ -209,20 +226,24 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     A = base.ceilDrops ? ceilStep(rawA, 0.1) : rawA;
     L = rq(n * rw);
     edges = panels === 2 ? 4 * Math.ceil(n / 2) : 2 * n;
-    aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "");
+    aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: it.cut === "height" ? why("fabric.saidHeight") : maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "")
+      + (rollSaid !== undefined ? why("fabric.rollSaid", { rw: fmt(rw) }) : "") + (dHem && dHem >= d0 ? why("fabric.hemAllowance", { d: fmt(d), top: fmt(R.topAllowance), hem: fmt(hem) }) : "");
     lWhy = why("tape.height", { n, rw: fmt(rw), q: fmt(L) });
     const dKey = base.dropAllowance !== undefined && famKey ? `${famKey}.dropAllowance` : "smart:dropAllowance";
-    aFx = { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
-    lFx = { t: "{n} × {rw}", v: { n, rw }, k: { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
+    // with a stated double hem the allowance is written as its parts: «(3.27 + 0.1 + 2 × 0.1) × 2»
+    aFx = dHem && dHem >= d0
+      ? { t: base.ceilDrops ? "⌈({H} + {t} + 2 × {x}) × {n}⌉₀.₁" : "({H} + {t} + 2 × {x}) × {n}", v: { H, t: R.topAllowance, x: hem, n }, k: { t: "smart:topAllowance" } }
+      : { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
+    lFx = { t: "{n} × {rw}", v: { n, rw }, k: rollSaid !== undefined ? {} : { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
   }
   if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; if (cut === "width") { L = rq(A + R.tapeExtraPerPiece * nw); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
-  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes }) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
+  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
   const hooks = rq(W * R.hooksPerM);
-  const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: { p: pKey } };
+  const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
   const hFx: Fx = { t: "{W} × {h}", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
@@ -300,7 +321,15 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
     out.push(line("roman_work", "Darbs", lined ? "dubultā Rom.ž.š." : "Rom.žal.šūšana", lined ? rq(a * 2) : a, "m²", rate, 0, why("roman.work", { s: `${fmt(o.width)}×${fmt(o.height)}`, q: fmt(a) }) + (lined ? why("work.lined", { q: fmt(a * 2) }) : ""), ii));
     out[out.length - 1].fx = { t: lined ? "{W} × {H} × 2" : "{W} × {H}", v: { W: o.width, H: o.height } };
   }
-  if (it.tape) out.push(...romanTapeLines(it.tape, ops, ii, ctx));
+  if (it.tape) out.push(...romanTapeLines(it.tape, ops, ii, ctx, n));
+  else if (!it.noTape) {
+    // owner 15.12 (№431): a finished roman blind may get a tape on 3 sides; the sheets rarely have one (2 of 53 sheets with a roman:
+    // T(301) braid on 3 sides, T(272) tassel braid on the bottom) — not added, one chip adds it
+    const o = ops[0];
+    const wp = priced(ctx, "work:roman_tape").price;
+    const q = rq(2 * romanTapeRaw("sides3", o.width, o.height) * ops.length);
+    ctx.assumptions.push({ key: "tape_add", position: ctx.pi, item: ii, text: why("ask.tapeAdd", { h: fmt(o.height), w: fmt(o.width), q: fmt(q), p: eur(wp) }), options: [{ value: "sides3", label: why("opt.tapeAddYes") }, { value: "none", label: why("opt.tapeAddNo") }] });
+  }
   if (it.mechanism !== false) {
     for (const o of ops) {
       const m = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null, ctx.P, R);
@@ -329,45 +358,82 @@ export function romanRollWidth(it: RomanItem, ctx: { catalog: readonly CatalogIt
   return fam?.dropWidth !== undefined && fam.dropWidth <= 1.6 ? fam.dropWidth : null;
 }
 
-/** Metres of decorative tape on one blind (before rounding): perimeter 2×(W+H), vertical 2×H, bottom W. */
+/** Metres of decorative tape on one blind (before rounding): 3 sides 2×H + W (default), perimeter 2×(W+H), vertical 2×H, bottom W. */
 export function romanTapeRaw(placement: RomanTape["placement"], width: number, height: number): number {
-  return rq(placement === "perimeter" ? 2 * (width + height) : placement === "vertical" ? 2 * height : width);
+  return rq(placement === "sides3" ? 2 * height + width : placement === "perimeter" ? 2 * (width + height) : placement === "vertical" ? 2 * height : width);
+}
+
+/** Sewing price choices of the roman tape, cents per metre of seam (owner 15.12: «цены за работу 3-3.5-4 они варьируются»). */
+export const ROMAN_TAPE_WORK_CHOICES = [300, 350, 400] as const;
+
+/**
+ * Sewing template of one blind as the owner writes it (№431: «(1.8 × 4) + (2.3 × 2)»): every tape strip has `seams` seams, so the
+ * heights count 2 × seams (both sides), the width `seams` (bottom) — perimeter: both × 2·seams. `i` suffixes the names (several sizes).
+ */
+function sewingTerm(placement: RomanTape["placement"], seams: number, i = ""): string {
+  const hv = 2 * seams, wv = placement === "perimeter" ? 2 * seams : seams;
+  if (placement === "vertical") return `{H${i}} × ${hv}`;
+  if (placement === "bottom") return `{W${i}} × ${wv}`;
+  return `({H${i}} × ${hv}) + ({W${i}} × ${wv})`;
 }
 
 /**
- * Decorative tape on a roman blind (owner 10.12): «Dekoratīvā lente» per blind, metres up to 0.1, price as said → catalog item of
- * that name → 0 «needs price» with a question; sewing «Darbs — dekoratīvās lentes šūšana» over all tape metres at the catalog
- * rate `work:deco_tape` (4 €/m as the sheets pay «lentas šūšana»), asked once so the owner can drop or change it.
- * No corner allowance: none of the 59 roman sheets has a tape (the curtain tape's +0.1 is for the hooks tape, not this).
+ * Decorative tape on a roman blind (owner 10.12; rule 15.12, смета №431 + his sketch: «ленту для римской тебе надо было пришить по
+ * 3 сторонам, на каждую ленту 2 шва. Цены за работу 3-3.5-4»). By default the tape runs along both sides and the bottom («П»).
+ *  - Sewing: seams × tape metres per blind, exact (no rounding): 3 sides, 2 seams → «({H} × 4) + ({W} × 2)» = 11.8 m for 2.3×1.8;
+ *    price `work:roman_tape` (3.50 €/m), asked once with 3 / 3.50 / 4 / «другая». Without a named tape it is the block's «Lenta» row
+ *    (as the owner corrected №431: «Lenta (1.8 × 4) + (2.3 × 2) = 11,8 × 3,50 = 41,30»); with a named tape the material takes the
+ *    «Lenta» row and the sewing is a «Darbs — šūšana» row, as T(301) writes them («Lenta Braid B0047 =W+H+H+0.16 × 9.5»,
+ *    «Darbs šūšana =H38*2 × 3.5»).
+ *  - Material: only when the tape is named or priced: 2×H + W per blind up to 0.1, price as said → catalog item of that name → 0
+ *    «needs price». A window split into N blinds: every blind has its own 3 sides (width W / N).
  */
-function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx): SmartLine[] {
+function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx, split: number): SmartLine[] {
   const out: SmartLine[] = [];
+  const seams = Math.max(1, Math.round(t.seams ?? 2));
+  const material = t.price !== undefined || !!t.name?.trim();
   const found = t.price === undefined && t.name ? lookup(ctx.catalog, ["tape", "fabric", "hardware"], t.name) : null;
   const price = t.price ?? found?.price ?? null;
   const veids = t.name?.trim() ?? "";
-  const tplT = t.placement === "perimeter" ? "⌈2 × ({W} + {H})⌉₀.₁" : t.placement === "vertical" ? "⌈2 × {H}⌉₀.₁" : "⌈{W}⌉₀.₁";
-  let total = 0;
-  const parts: number[] = [];
-  for (const o of ops) {
-    const raw = romanTapeRaw(t.placement, o.width, o.height);
-    const q = ceilStep(raw, 0.1);
-    total = rq(total + q);
-    parts.push(q);
-    const w = why(`tape.${t.placement}`, { s: `${fmt(o.width)}×${fmt(o.height)}`, w: fmt(o.width), h: fmt(o.height), raw: fmt(raw), q: fmt(q) }) + why("tape.noAllowance")
-      + (t.price !== undefined ? why("tape.price", { p: eur(t.price) }) : found?.price != null ? why("tape.catalog", { name: found.item.name }) : why("needs.price"));
-    const l = line("deco_tape", "Dekoratīvā lente", veids, q, "m", price ?? 0, 0, w, ii, price === null ? "price" : undefined);
-    l.fx = { t: tplT, v: t.placement === "perimeter" ? { W: o.width, H: o.height } : t.placement === "vertical" ? { H: o.height } : { W: o.width } };
-    out.push(l);
+  const tplT = t.placement === "sides3" ? "⌈2 × {H} + {W}⌉₀.₁" : t.placement === "perimeter" ? "⌈2 × ({W} + {H})⌉₀.₁" : t.placement === "vertical" ? "⌈2 × {H}⌉₀.₁" : "⌈{W}⌉₀.₁";
+  if (material) {
+    for (const o of ops) {
+      const raw = romanTapeRaw(t.placement, o.width, o.height);
+      const q = ceilStep(raw, 0.1);
+      const w = why(`tape.${t.placement}`, { s: `${fmt(o.width)}×${fmt(o.height)}`, w: fmt(o.width), h: fmt(o.height), raw: fmt(raw), q: fmt(q) }) + why("tape.noAllowance")
+        + (t.price !== undefined ? why("tape.price", { p: eur(t.price) }) : found?.price != null ? why("tape.catalog", { name: found.item.name }) : why("needs.price"));
+      const l = line("deco_tape", "Lenta", veids, q, "m", price ?? 0, 0, w, ii, price === null ? "price" : undefined);
+      l.fx = { t: tplT, v: t.placement === "vertical" ? { H: o.height } : t.placement === "bottom" ? { W: o.width } : { W: o.width, H: o.height } };
+      l.slot = "tape";
+      out.push(l);
+    }
+    if (price === null && ops.length) ctx.assumptions.push({ key: "tape_price", position: ctx.pi, item: ii, text: why("ask.tapePrice") });
   }
-  if (price === null && ops.length) ctx.assumptions.push({ key: "tape_price", position: ctx.pi, item: ii, text: why("ask.tapePrice") });
-  if (t.guessed) ctx.assumptions.push({ key: "tape_place", position: ctx.pi, item: ii, text: why("ask.tapePlace"), options: [{ value: "perimeter", label: why("opt.tapePerimeter") }, { value: "vertical", label: why("opt.tapeVertical") }, { value: "bottom", label: why("opt.tapeBottom") }] });
-  const wp = t.workPrice !== undefined ? { price: t.workPrice, needs: false } : priced(ctx, "work:deco_tape");
-  if (t.workPrice === undefined) ctx.assumptions.push({ key: "tape_work", position: ctx.pi, item: ii, text: why("ask.tapeWork", { p: eur(wp.price) }), options: [{ value: "0", label: why("opt.tapeWorkNone") }, { value: String(wp.price), label: `${eur(wp.price)} €/м` }] });
-  if (total > 0 && wp.price > 0) {
-    const l = line("deco_work", "Darbs", "dekoratīvās lentes šūšana", total, "m", wp.price, 0, why("tape.work", { q: fmt(total), p: eur(wp.price) }) + (wp.needs ? why("needs.price") : ""), ii, wp.needs ? "price" : undefined);
-    l.fx = parts.length > 1 ? { t: parts.map((_, i) => `{T${i + 1}}`).join(" + "), v: Object.fromEntries(parts.map((q, i) => [`T${i + 1}`, q])) } : { t: "{T}", v: { T: total } };
-    out.push(l);
+  if (t.guessed) ctx.assumptions.push({ key: "tape_place", position: ctx.pi, item: ii, text: why("ask.tapePlace"), options: [{ value: "sides3", label: why("opt.tapeSides3") }, { value: "perimeter", label: why("opt.tapePerimeter") }, { value: "vertical", label: why("opt.tapeVertical") }, { value: "bottom", label: why("opt.tapeBottom") }] });
+  const wp = t.workPrice === null ? { price: 0, needs: true } : t.workPrice !== undefined ? { price: t.workPrice, needs: false } : priced(ctx, "work:roman_tape");
+  if (t.workPrice === undefined) ctx.assumptions.push({ key: "tape_work", position: ctx.pi, item: ii, text: why("ask.tapeWork", { p: eur(wp.price) }), options: [...ROMAN_TAPE_WORK_CHOICES.map((c) => ({ value: String(c), label: `${eur(c)} €/м` })), { value: "other", label: why("opt.tapeWorkOther") }] });
+  if (!ops.length || t.workPrice === 0) return out;
+  // the seams of every blind, exact; equal blinds (one window split into N) are written once × N
+  const same = ops.every((o) => o.width === ops[0].width && o.height === ops[0].height);
+  const per = ops.map((o) => rq(seams * romanTapeRaw(t.placement, o.width, o.height)));
+  const total = rq(per.reduce((x, y) => x + y, 0));
+  let fx: Fx;
+  if (same) {
+    const term = sewingTerm(t.placement, seams);
+    const v = { ...(t.placement === "bottom" ? {} : { H: ops[0].height }), ...(t.placement === "vertical" ? {} : { W: ops[0].width }) };
+    fx = ops.length > 1 ? { t: `(${term}) × {n}`, v: { ...v, n: ops.length } } : { t: term, v };
+  } else {
+    fx = { t: ops.map((_, i) => (t.placement === "sides3" || t.placement === "perimeter" ? sewingTerm(t.placement, seams, String(i + 1)) : `(${sewingTerm(t.placement, seams, String(i + 1))})`)).join(" + "),
+      v: Object.fromEntries(ops.flatMap((o, i) => [...(t.placement === "bottom" ? [] : [[`H${i + 1}`, o.height]]), ...(t.placement === "vertical" ? [] : [[`W${i + 1}`, o.width]])])) };
   }
+  const w = why("tape.work", { n: seams, place: why(`tape.on.${t.placement}`), f: renderFx(fx), q: fmt(total), p: eur(wp.price) })
+    + (split > 1 ? why("tape.split", { n: split, w: fmt(ops[0].width) }) : "")
+    + (material ? "" : why("tape.noMaterial"))
+    + (wp.needs ? why("needs.price") : "");
+  const l = line("deco_work", material ? "Darbs" : "Lenta", "šūšana", total, "m", wp.price, 0, w, ii, wp.needs ? "price" : undefined);
+  l.fx = fx;
+  if (!material) l.slot = "tape";
+  out.push(l);
   return out;
 }
 
@@ -436,6 +502,8 @@ const PRODUCT = { curtains: "Aizkari", blinds: "Žalūzijas", both: "Aizkari, ž
 
 function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): SmartPositionResult {
   ctx.pi = pi;
+  // guard (owner 15.12, №432): a fact the description stated but no line could use is asked, never dropped silently
+  for (const f of pos.unread ?? []) ctx.assumptions.push({ key: "unread", position: pi, text: why("ask.unread", { f }) });
   const lines: SmartLine[] = [];
   let railM = 0, pieces = 0;
   pos.items.forEach((it, ii) => {
@@ -535,7 +603,7 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Comp
     const byItem = new Map<number, BlockInput>();
     const filled = new Set<string>();
     for (const l of r.lines) {
-      const key = BLOCK_OF[l.kind];
+      const key = l.slot ?? BLOCK_OF[l.kind];
       if (key) {
         let b = byItem.get(l.item);
         if (!b) {

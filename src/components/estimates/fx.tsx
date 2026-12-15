@@ -21,7 +21,7 @@ export function fxLabel(name: string, key: string | undefined): string {
   const byKey: Record<string, string> = {
     allowance: t("estimates.fx.allowance"), ratio: t("estimates.fx.ratio"), fold: t("estimates.fx.ratio"), passes: t("estimates.fx.passes"),
     hooksPerM: t("estimates.fx.hooksPerM"), hooksPerMeter: t("estimates.fx.hooksPerM"), tapeExtraPerPiece: t("estimates.fx.tapeExtra"), tapeExtra: t("estimates.fx.tapeExtra"),
-    dropAllowance: t("estimates.fx.dropAllowance"), dropWidth: t("estimates.fx.dropWidth"), bracketsPerM: t("estimates.fx.bracketsPerM"),
+    dropAllowance: t("estimates.fx.dropAllowance"), topAllowance: t("estimates.fx.topAllowance"), dropWidth: t("estimates.fx.dropWidth"), bracketsPerM: t("estimates.fx.bracketsPerM"),
     workHeight: t("estimates.fx.workHeight"), workMeters: t("estimates.fx.workMeters"), romanAdd: t("estimates.fx.allowance"),
     rail_m: t("estimates.fx.montageM"), existing_m: t("estimates.fx.montageExisting"), blind: t("estimates.fx.montageBlind"), base: t("estimates.fx.montageBase"),
     riga: t("estimates.fx.delivery"), near: t("estimates.fx.delivery"),
@@ -32,7 +32,7 @@ export function fxLabel(name: string, key: string | undefined): string {
   const byName: Record<string, string> = {
     W: t("estimates.fx.width"), H: t("estimates.fx.height"), B: t("estimates.fx.cornice"), C: t("estimates.fx.width"), M: t("estimates.fx.meters"), L: t("estimates.fx.length"),
     A: t("estimates.fx.meters"), k: t("estimates.fx.ratio"), f: t("estimates.fx.ratio"), n: t("estimates.fx.count"), N: t("estimates.fx.count"), e: t("estimates.fx.edges"),
-    r: t("estimates.fx.rows"), c: t("estimates.fx.add"), add: t("estimates.fx.add"), p: t("estimates.fx.purchase"),
+    r: t("estimates.fx.rows"), x: t("estimates.fx.hem"), c: t("estimates.fx.add"), add: t("estimates.fx.add"), p: t("estimates.fx.purchase"),
   };
   return byName[name] ?? name;
 }

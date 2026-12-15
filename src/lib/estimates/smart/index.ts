@@ -543,6 +543,18 @@ function corniceLines(it: CorniceItem, ii: number, pos: SmartPosition, ctx: Ctx)
   return { lines: out, railM };
 }
 
+/** «Новый карниз от нас»: one chip per rail profile of the catalog (value «new:<key>:<rows>», rows 2 when the position has tulle + curtain). */
+function newCorniceOptions(ctx: Ctx, pos: SmartPosition): { value: string; label: string }[] {
+  const rows: 1 | 2 = pos.items.filter((x) => x.type === "curtain").length >= 2 ? 2 : 1;
+  const out: { value: string; label: string }[] = [];
+  for (const pr of ctx.R.prof) {
+    const p = ctx.P.price(`rail:${pr.key}`);
+    if (p === null || p === undefined) continue;
+    out.push({ value: `new:${pr.key}:${rows}`, label: why("opt.newCornice", { v: pr.veids, r: rows, p: eur(p) }) });
+  }
+  return out;
+}
+
 const PRODUCT = { curtains: "Aizkari", blinds: "Žalūzijas", both: "Aizkari, žalūzijas", roman: "Romiešu aizkari" } as const;
 
 function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): SmartPositionResult {
@@ -577,7 +589,7 @@ function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): 
       let sum = 0;
       if (railM) { const pm = ctx.P.price("montage:rail_m") ?? 0; sum += lineSum(railM, pm); parts.push(why("montage.rail", { m: fmt(railM), p: eur(pm) })); fxT.push("{M} × {r}"); fxV.M = railM; fxV.r = pm / 100; fxK.r = "price:montage:rail_m"; }
       else if (curtainW && m.existingCornice) { const pm = ctx.P.price("montage:existing_m") ?? 0; sum += lineSum(curtainW, pm); parts.push(why("montage.existing", { m: fmt(curtainW), p: eur(pm) })); fxT.push("{C} × {x}"); fxV.C = curtainW; fxV.x = pm / 100; fxK.x = "price:montage:existing_m"; }
-      else if (curtainW) ctx.assumptions.push({ key: "montage_curtains", position: pi, text: why("ask.montageCurtains", { m: fmt(curtainW), p: eur(ctx.P.price("montage:existing_m") ?? 0) }), options: [{ value: "existing", label: why("opt.existing") }, { value: "none", label: why("opt.noMontage") }] });
+      else if (curtainW) ctx.assumptions.push({ key: "montage_curtains", position: pi, text: why("ask.montageCurtains", { m: fmt(curtainW), p: eur(ctx.P.price("montage:existing_m") ?? 0) }), options: [{ value: "existing", label: why("opt.existing") }, ...newCorniceOptions(ctx, pos), { value: "none", label: why("opt.noMontage") }] });
       if (pieces) { sum += pieces * per; parts.push(why("montage.blinds", { n: pieces, p: eur(per) })); fxT.push("{N} × {b}"); fxV.N = pieces; fxV.b = per / 100; if (m.perBlindEur === undefined) fxK.b = "price:montage:blind"; }
       if (m.addEur) { sum += Math.round(m.addEur * 100); parts.push(why("montage.add", { p: fmt(m.addEur) })); fxT.push("{add}"); fxV.add = m.addEur; }
       if (sum) { montage = line("montage", "Montāžas maksa", "", 1, "", sum, 0, parts.join(" + ") + ` = ${eur(sum)} €`, -1); montage.fx = { t: fxT.join(" + "), v: fxV, k: fxK, unit: "eur" }; }

@@ -43,6 +43,8 @@ export type PoolCard = {
   needsDecision: boolean;
   /** the stored file is lost (assets.original_missing_at, owner 12.12): shown «Файл потерян — пришлите заново», never offered for a montage */
   lost?: boolean;
+  /** a video's length (assets.duration_sec): the badge on its thumbnail in the pickers (owner 15.12) */
+  durationSec?: number | null;
 };
 export type PoolPage = { items: PoolCard[]; nextCursor: string | null };
 
@@ -110,9 +112,9 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   // A viewer never gets materials with people (13): they only see `people_state = none`.
   // M1 review: nor possible minors, nor notes with special data (health), nor text/voice bodies.
   const viewerOnly = viewerOnlyOf(session);
-  const rows = (await db().select({ m: M, at: sql<string>`${d}`, lost: sql<boolean>`exists (select 1 from assets a where a.id = ${M.assetId} and a.original_missing_at is not null)` })
+  const rows = (await db().select({ m: M, at: sql<string>`${d}`, lost: sql<boolean>`exists (select 1 from assets a where a.id = ${M.assetId} and a.original_missing_at is not null)`, dur: sql<number | null>`(select a.duration_sec from assets a where a.id = ${M.assetId})` })
     .from(M).where(and(where(session, f), keyset, viewerOnly))
-    .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at), lost: r.lost === true }));
+    .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at), lost: r.lost === true, dur: r.dur == null ? null : Number(r.dur) }));
   const page = rows.slice(0, limit);
   const ids = page.map((r) => r.id);
   const organic = new Map((await checkMaterials(ids, "organic")).map((c) => [c.id, c.outcome]));
@@ -130,6 +132,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
       consent: { organic: o1 && !o1.ok ? o1.code : "ok", paid: o2 && !o2.ok ? o2.code : "ok" },
       needsDecision: pending,
       ...(m.lost ? { lost: true } : {}),
+      ...(m.kind === "video" && m.dur ? { durationSec: m.dur } : {}),
     };
   });
   const last = page[page.length - 1];

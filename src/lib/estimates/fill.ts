@@ -33,7 +33,9 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
     if (p.cornice || p.corniceM) items.push({ type: "cornice", profile: "KS balts", ...(p.corniceM ? { length: p.corniceM } : {}) });
     if (roman && p.romanTape) {
       const t = p.romanTape;
-      roman.tape = { placement: t.placement ?? "perimeter", ...(t.placement ? {} : { guessed: true }), ...price(t.priceEur), ...(t.name.trim() ? { name: t.name.trim() } : {}) };
+      // owner 15.12 (№431): a roman tape runs on 3 sides (both sides + bottom) unless the text says otherwise
+      roman.tape = { placement: t.placement ?? "sides3", ...(t.placement ? {} : { guessed: true }), ...price(t.priceEur), ...(t.name.trim() ? { name: t.name.trim() } : {}),
+        ...(t.workPriceEur != null ? { workPrice: Math.round(t.workPriceEur * 100) } : {}), ...(t.seams ? { seams: t.seams } : {}) };
     }
     for (const e of p.extras) {
       const text = `${e.name} ${e.variant}`;
@@ -42,7 +44,7 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
         if (isBlindText(text) || p.productType === "blinds") continue;
         if (isMechanismText(text)) { if (e.priceEur !== null) roman.mechanismPrice = Math.round(e.priceEur * 100); continue; }
         if (isTapeText(text)) {
-          if (!roman.tape) roman.tape = { placement: "perimeter", guessed: true, ...price(e.priceEur), ...(e.variant.trim() ? { name: e.variant.trim() } : {}) };
+          if (!roman.tape) roman.tape = { placement: "sides3", guessed: true, ...price(e.priceEur), ...(e.variant.trim() ? { name: e.variant.trim() } : {}) };
           continue;
         }
       }
@@ -97,8 +99,12 @@ export function applyChoice(input: SmartPosition, a: { key: string; item?: numbe
   else if (a.key === "panels" && it?.type === "curtain") it.panels = value === "1" ? 1 : 2;
   else if (a.key === "cut" && it?.type === "curtain") it.cut = value === "height" ? "height" : "width";
   else if (a.key === "roman_rate" && it?.type === "roman") it.sewingRate = Number(value);
-  else if (a.key === "tape_place" && it?.type === "roman" && it.tape && (value === "perimeter" || value === "vertical" || value === "bottom")) it.tape = { ...it.tape, placement: value, guessed: undefined };
-  else if (a.key === "tape_work" && it?.type === "roman" && it.tape && Number.isFinite(Number(value))) it.tape = { ...it.tape, workPrice: Math.max(0, Math.round(Number(value))) };
+  else if (a.key === "tape_place" && it?.type === "roman" && it.tape && (value === "sides3" || value === "perimeter" || value === "vertical" || value === "bottom")) it.tape = { ...it.tape, placement: value, guessed: undefined };
+  // «Другая»: the price cell stays empty, marked «впишите цену»
+  else if (a.key === "tape_work" && it?.type === "roman" && it.tape && value === "other") it.tape = { ...it.tape, workPrice: null };
+  else if (a.key === "tape_work" && it?.type === "roman" && it.tape && value.trim() !== "" && Number.isFinite(Number(value))) it.tape = { ...it.tape, workPrice: Math.max(0, Math.round(Number(value))) };
+  // «Лента по краям?»: one click adds the tape on 3 sides, «Нет» drops the question
+  else if (a.key === "tape_add" && it?.type === "roman") { if (value === "none") { delete it.tape; it.noTape = true; } else { it.tape = { placement: "sides3" }; delete it.noTape; } }
   else if (a.key === "montage_curtains") p.montage = value === "none" ? { ...(p.montage ?? {}), price: 0 } : { ...(p.montage ?? {}), existingCornice: true };
   else if (a.key === "montage_min") p.montage = { ...(p.montage ?? {}), perBlindEur: Number(value) || 25 };
   return p;
@@ -128,7 +134,7 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
     const slots = new Set<string>();
     let ei = 0;
     for (const l of res.lines) {
-      const key = BLOCK_KEY[l.kind];
+      const key = l.slot ?? BLOCK_KEY[l.kind];
       // as toDoc: the first line of a kind fills the block slot, a second one (2nd roman blind's sewing) is a «Papildus» row
       if (key && !slots.has(`${l.item}:${key}`)) {
         slots.add(`${l.item}:${key}`);

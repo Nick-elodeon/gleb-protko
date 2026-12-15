@@ -48,8 +48,10 @@ export const EstimateParseOutput = z.object({
       priceEur: z.number().min(0).max(10000).nullable().default(null).meta({ title: "Цена ткани за метр, €", description: "Только если цена ткани названа в тексте («цена за метр ткани 18 евро»)" }),
     })).max(6).default([]),
     romanTape: z.object({
-      placement: z.enum(["perimeter", "vertical", "bottom"]).nullable().default(null).meta({ title: "Как идёт лента", description: "perimeter — по периметру / по всему периметру / вокруг; vertical — по вертикали / по бокам / по краям; bottom — снизу / по низу; null — не сказано" }),
+      placement: z.enum(["sides3", "perimeter", "vertical", "bottom"]).nullable().default(null).meta({ title: "Как идёт лента", description: "sides3 — по трём сторонам / по бокам и низу / П-образно; perimeter — по периметру / по всему периметру / вокруг; vertical — по вертикали / по бокам / по краям; bottom — снизу / по низу; null — не сказано" }),
       priceEur: z.number().min(0).max(10000).nullable().default(null).meta({ title: "Цена ленты за метр, €", description: "Только если названа" }),
+      workPriceEur: z.number().min(0).max(1000).nullable().default(null).meta({ title: "Цена пришива за метр шва, €", description: "«шитьё 3.5», «пришив 4 евро» — только если названа" }),
+      seams: z.number().int().min(1).max(4).nullable().default(null).meta({ title: "Швов на полосу", description: "«шов 2», «в два шва» — только если сказано" }),
       name: z.string().max(160).default("").meta({ title: "Лента", description: "Название / код ленты и где она находится, как в тексте («Houles 31152, каталог Houles»)" }),
     }).nullable().default(null).meta({ title: "Декоративная лента на римской", description: "Только для римской: пришив декоративной ленты, если сказан; иначе null" }),
     extras: z.array(z.object({
@@ -113,6 +115,8 @@ export function dropUnsupported(out: EstimateParseOutput, source: string): Estim
     for (const b of p.blocks) if (b.priceEur != null && !has(b.priceEur)) { b.priceEur = null; check.add("цена ткани"); }
     for (const b of p.blocks) if (b.rollWidthM != null && !has(b.rollWidthM)) b.rollWidthM = null;
     if (p.romanTape?.priceEur != null && !has(p.romanTape.priceEur)) { p.romanTape.priceEur = null; check.add("цена ленты"); }
+    if (p.romanTape?.workPriceEur != null && !has(p.romanTape.workPriceEur)) { p.romanTape.workPriceEur = null; check.add("цена пришива ленты"); }
+    if (p.romanTape?.seams != null && !has(p.romanTape.seams) && !/(?:дв\p{L}+|два)\s+шв/iu.test(source)) p.romanTape.seams = null;
     for (const e of p.extras) {
       if (e.priceEur !== null && !has(e.priceEur)) { e.priceEur = null; check.add("цена"); }
       if (e.qty !== null && e.qty > 1 && !has(e.qty)) { e.qty = null; check.add("кол-во"); }
@@ -134,7 +138,7 @@ export const estimateParserAgent = defineAgent({
     "Размеры бери только из текста; сантиметры переводи в метры (240 → 2.4). «2.40×2.60», «2,4 на 2,6» — ширина × высота. Не названо — null.",
     "Виды полотен: «тюль», «вуаль», Yildiz, Goksu, Peri, Vual — tulle; «плотные», «блэкаут», «затемнение», Blek, BO, Deko BO — blackout; «портьеры», бархат, коды «Mv…» — curtain; «римская» — roman.",
     "Всё, где есть «римск…» / «romieš…» (римские жалюзи, римские шторы, римская штора, romiešu žalūzijas / aizkari), — ОДНО изделие: римская штора (productType roman, блок roman), считается по одной системе: подъёмная система, ткань и, если сказано, пришив декоративной ленты. В позиции с римской НЕ бывает жалюзи: не добавляй жалюзи в extras и не ставь productType blinds. Подъёмную систему/механизм в extras не добавляй — она считается сама (цену, если названа, можно дать extra «Paceļamā sistēma» с priceEur).",
-    "Декоративная лента на римской — в romanTape: placement «по периметру», «по всему периметру», «вокруг» → perimeter; «по вертикали», «по бокам», «по краям» → vertical; «снизу», «по низу» → bottom; не сказано → null. priceEur — цена ленты за метр («лента 3 евро за метр», «цена ленты 2.5»), только если названа. name — название/код ленты и где она находится («из каталога …», «находится в …»), как в тексте. Ленту не добавляй в extras.",
+    "Декоративная лента на римской — в romanTape: placement «по трём сторонам», «по бокам и низу», «П-образно» → sides3; «по периметру», «по всему периметру», «вокруг» → perimeter; «по вертикали», «по бокам», «по краям» → vertical; «снизу», «по низу» → bottom; не сказано → null. priceEur — цена САМОЙ ленты за метр («лента 3 евро за метр», «цена ленты 2.5»), только если названа. workPriceEur — цена пришива/шитья за метр шва («шитьё 3.5», «пришив 4 €»), seams — швов на полосу («шов 2»). name — название/код ленты и где она находится («из каталога …», «находится в …»), как в тексте. Ленту не добавляй в extras. Если лента не упомянута — romanTape null.",
     "Цена ткани за метр, если названа («цена за метр ткани 18 евро»), — priceEur блока этой ткани. Ширина рулона ткани, если названа («ширина ткани 1.4», «рулон 140 см»), — rollWidthM. Для римской «2 полотна» про ткань (две ширины ткани) — это не две шторы: windows не меняй.",
     "Одна позиция = одно окно (или несколько одинаковых окон: windows). Тюль и плотные на одном окне — два блока одной позиции.",
     "Ткань называй как в facts.fabrics, если узнаётся (регистр и цвет как в тексте можно добавить); иначе как в тексте.",
@@ -163,8 +167,8 @@ const ROOMS: [RegExp, string][] = [
 ];
 const toM = (a: string, unit?: string) => { const v = Number(a.replace(",", ".")); return unit && /см|cm/i.test(unit) ? v / 100 : v >= 20 ? v / 100 : v; };
 
-/** «2.25 шириной и 1.7 высотой», «ширина 2.25, высота 1.7». */
-const WIDTH_HEIGHT = /(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:шириной|в ширину)\D{0,16}?(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:высотой|в высоту)|ширин\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)\D{0,16}?высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)/iu;
+/** «2.25 шириной и 1.7 высотой», «2.3 шириной, высота 1.8м» (№431), «ширина 2.25, высота 1.7». */
+const WIDTH_HEIGHT = /(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:шириной|в ширину)\D{0,16}?(?:(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:высотой|в высоту)|высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?))|ширин\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)\D{0,16}?высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)/iu;
 
 const TAPE_WORD = /(?<!\p{L})(?:декоратив\p{L}*\s+)?лент\p{L}*|(?<!\p{L})(?:dekoratīv\p{L}*\s+)?lent(?:e|a|as|i|u)(?!\p{L})/iu;
 /**
@@ -178,15 +182,23 @@ export function romanTapeOf(part: string): EstimateParseOutput["positions"][numb
   const tail = part.slice(m.index);
   const clause = tail.split(/[;\n]|\.(?!\d)|,\s*(?=(?:цен\p{L}*\s+(?:за\s+\p{L}+\s+)?ткан|ткан|римск|монтаж|достав|карниз|окн|жалюзи|штор|скидк|кухн|спальн|гостин|audum|montāž|piegād)\p{L}*)/iu)[0];
   const said = `${before} ${clause}`;
-  const placement = /периметр|вокруг|по кругу|perimetr|apkārt/iu.test(said) ? "perimeter" as const
+  // owner 15.12 (№431): «по трём сторонам», «по бокам и низу», «П-образно» — both sides and the bottom
+  const placement = /(?:трём|трем|три|3[\s-]*(?:м|х|ем)?)\s+сторон|по\s+бок\p{L}*\s+и\s+(?:по\s+)?низ|бок\p{L}*\s+и\s+низ|(?<!\p{L})[пuU][\s-]*образн|trīs\s+mal|3\s+mal|sānos\s+un\s+apakš/iu.test(said) ? "sides3" as const
+    : /периметр|вокруг|по кругу|perimetr|apkārt/iu.test(said) ? "perimeter" as const
     : /вертикал|по бок|по края|по сторон|с (?:двух|обеих) сторон|vertikāl|sānos|malās/iu.test(said) ? "vertical" as const
     : /снизу|по низу|внизу|по нижн|apakš/iu.test(said) ? "bottom" as const : null;
-  const price = /(\d+(?:[.,]\d+)?)\s*(?:евро|eur\p{L}*|€)/iu.exec(clause) ?? /цен\p{L}*\s*(?:(?:декоратив\p{L}*\s+)?лент\p{L}*\s*)?(?:[—:-]\s*)?(?:за\s+(?:метр|м)\s*)?(\d+(?:[.,]\d+)?)/iu.exec(clause) ?? (/цен\p{L}*\s*$/iu.test(before) ? /^\D{0,24}?(\d+(?:[.,]\d+)?)/u.exec(clause.slice(m[0].length)) : null);
+  // the sewing price («шитьё 3.5», «пришив ленты 4 евро», «работа 3,5 €/м») and the seams per strip («шов 2», «в два шва»)
+  const work = /(?:шить\p{L}*|шитьё|пошив\p{L}*|пришив\p{L}*|работ\p{L}*|šūšan\p{L}*)\s*(?:ленты\s*)?(?:[—:-]\s*|по\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:евро|eur\p{L}*|€)(?:\s*\/?\s*(?:за\s+)?(?:м|метр)\p{L}*)?)?/iu.exec(clause);
+  const seamM = /(?:шв\p{L}*|шов)\s*(?:[—:-]\s*)?(\d)(?!\d)|(\d)\s*шв\p{L}*|(один|одн\p{L}*|два|дв\p{L}+|три)\s+(?:шв|шов)/iu.exec(clause);
+  const seamWord: Record<string, number> = { один: 1, два: 2, три: 3 };
+  const seams = seamM ? Number(seamM[1] ?? seamM[2] ?? seamWord[seamM[3].toLowerCase()] ?? (/^одн/i.test(seamM[3]) ? 1 : /^дв/i.test(seamM[3]) ? 2 : NaN)) : NaN;
+  const rest = work ? clause.replace(work[0], " ") : clause;
+  const price = /(\d+(?:[.,]\d+)?)\s*(?:евро|eur\p{L}*|€)/iu.exec(rest) ?? /цен\p{L}*\s*(?:(?:декоратив\p{L}*\s+)?лент\p{L}*\s*)?(?:[—:-]\s*)?(?:за\s+(?:метр|м)\s*)?(\d+(?:[.,]\d+)?)/iu.exec(rest) ?? (/цен\p{L}*\s*$/iu.test(before) ? /^\D{0,24}?(\d+(?:[.,]\d+)?)/u.exec(rest.slice(m[0].length)) : null);
   // name / code right after the tape word («лента Houles 31152-9999»), and where it is («из каталога …», «находится в …»)
   const code = /^\s*((?:[A-Z][\p{L}\d-]*|\d{3,}[\p{L}\d-]*)(?:\s+(?:[A-Z][\p{L}\d-]*|[\d][\p{L}\d-]*))*)/u.exec(clause.slice(m[0].length))?.[1] ?? "";
   const where = /(?:из|в)\s+каталог\p{L}*\s+([^,;.]{1,60})|(?:наход\p{L}*|лежит|есть)\s+((?:в|на)\s+[^,;.]{1,60})/iu.exec(clause);
   const name = [code.trim(), where ? (where[1] ? `каталог ${where[1].trim()}` : where[2].trim()) : ""].filter(Boolean).join(", ").slice(0, 160);
-  return { placement, priceEur: price ? Number(price[1].replace(",", ".")) : null, name };
+  return { placement, priceEur: price ? Number(price[1].replace(",", ".")) : null, name, workPriceEur: work ? Number(work[1].replace(",", ".")) : null, seams: Number.isFinite(seams) && seams >= 1 && seams <= 4 ? seams : null };
 }
 
 /** Deterministic draft for when AI is unavailable: rooms split by «;» / new line / room words, sizes, fabrics by keyword. */
@@ -234,7 +246,7 @@ export function roughParse(text: string): EstimateParseOutput {
     positions.push({
       room, productType: roman ? "roman" : blinds && !blocks.length ? "blinds" : "curtains",
       windows: windows ? Math.max(1, Math.min(50, Number(windows[1]))) : 1,
-      widthM: size ? toM(size[1], size[3]) : ws ? toM(ws[1] ?? ws[3]) : null, heightM: size ? toM(size[2], size[3]) : ws ? toM(ws[2] ?? ws[4]) : null,
+      widthM: size ? toM(size[1], size[3]) : ws ? toM(ws[1] ?? ws[4]) : null, heightM: size ? toM(size[2], size[3]) : ws ? toM(ws[2] ?? ws[3] ?? ws[5]) : null,
       corniceM: cornice?.[1] ? toM(cornice[1]) : null, blocks, extras: blinds ? [{ name: "Žalūzija", variant: "", qty: 1, priceEur: null }] : [],
       romanTape: roman ? romanTapeOf(part) : null,
       cornice: !!cornice, note: "", toCheck: [],

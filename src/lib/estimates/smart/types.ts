@@ -52,14 +52,19 @@ export type RomanItem = {
   rollWidth?: number;
   /** Decorative tape sewn on (owner 10.12): where it runs, its price per metre and its name / code / where it is, as said. */
   tape?: RomanTape;
+  /** «Без ленты» chosen on the «Лента по краям?» question: no tape and no question. */
+  noTape?: boolean;
 };
 
 /**
- * «Пришив декоративной ленты» on a roman blind. Metres per blind: perimeter 2×(W+H), vertical 2×H (both sides), bottom W; up to
- * 0.1 m. `price` — cents per metre as said; absent → the catalog item matching `name`, else 0 with «needs price».
- * `workPrice` — sewing, cents per metre (absent → catalog `work:deco_tape`; 0 → no sewing line). `guessed` — placement not said.
+ * «Пришив декоративной ленты» on a roman blind (owner 10.12, 15.12 №431). Placement per blind: `sides3` — both sides and the bottom
+ * («П», 2H + W, the default), perimeter 2×(W+H), vertical 2×H, bottom W. Every tape strip has `seams` seams (default 2), so the
+ * sewing metres are seams × tape metres: 3 sides → «(H × 4) + (W × 2)» as the owner writes it. The tape material (2H + W up to 0.1)
+ * is a line only when the tape is named or priced. `price` — material cents per metre as said; absent → the catalog item matching
+ * `name`. `workPrice` — sewing cents per metre (absent → catalog `work:roman_tape` 3.50; 0 → no sewing; null → «другая», the
+ * owner types it). `guessed` — placement not said.
  */
-export type RomanTape = { placement: "perimeter" | "vertical" | "bottom"; price?: number; name?: string; workPrice?: number; guessed?: boolean };
+export type RomanTape = { placement: "sides3" | "perimeter" | "vertical" | "bottom"; price?: number; name?: string; workPrice?: number | null; seams?: number; guessed?: boolean };
 
 export type BlindItem = {
   type: "blind";
@@ -164,6 +169,8 @@ export type SmartLine = {
   fx?: Fx;
   /** A blind priced from a supplier: the link goes to the editor line. */
   supplier?: SupplierLink;
+  /** The block slot this line fills when its kind alone does not say it (roman tape sewing → «Lenta»). */
+  slot?: "fabric" | "work" | "tape" | "hooks";
 };
 
 /** A default the model took for a human choice, with the question the UI should ask. */

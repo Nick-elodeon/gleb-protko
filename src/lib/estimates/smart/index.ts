@@ -192,17 +192,12 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : undefined;
   // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
   const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
-  // owner 15.12 (№437): a NARROW roll (MV / Magic Velvet 1.40 m) is never cut in vertical drops — the fabric is turned (as the roman blind
-  // №427) and the curtain's height takes ⌈(H + allowance) ÷ roll⌉ widths of the roll sewn together; said otherwise in the text → as said
-  const narrowRoll = (rollSaid ?? base.dropWidth) <= 1.6 + 1e-9;
-  const cut: "width" | "height" = it.cut ?? (narrowRoll && it.drops === undefined ? "width" : maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
-  const roll = rollSaid ?? base.dropWidth;
-  const strips = narrowRoll && cut === "width" ? Math.max(1, Math.ceil(rq((Hmax + dropA) / roll) - 1e-9)) : 1;
+  const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
   if (!it.cut && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
     ctx.assumptions.push({ key: "cut", position: ctx.pi, item: ii, text: why("ask.cut", { fabric: it.fabric, h: fmt(Hmax), cut: why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight") }), options: [{ value: "width", label: why("opt.cutWidth") }, { value: "height", label: why("opt.cutHeight") }] });
   }
   const sumW = nw > 1 ? ops.map((o) => fmt(o.width)).join("+") : fmt(W);
-  let A: number, A1 = 0, L: number, edges: number, aWhy: string, lWhy: string;
+  let A: number, L: number, edges: number, aWhy: string, lWhy: string;
   // formula keys: where each coefficient lives (for «по умолчанию для новых смет»)
   const famKey = fam ? `smart:families.${fam.key}` : null;
   const kKey: Record<string, string> = it.ratio !== undefined ? {} : fam?.ratio ? { k: `${famKey}.ratio` } : { k: `smart:roleRatio.${role}` };
@@ -211,18 +206,15 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   if (cut === "width") {
     const a = base.allowance ?? ((fam?.role ?? role) === "tulle" ? R.allowance.light : R.allowance.dense);
     const raw = rq(W * k + a * nw);
-    A1 = ceilStep(raw, 0.1);
-    A = rq(A1 * strips);
-    L = rq(A1 + R.tapeExtraPerPiece * nw);
+    A = ceilStep(raw, 0.1);
+    L = rq(A + R.tapeExtraPerPiece * nw);
     edges = 2 * panels * nw;
     const aKey = base.allowance !== undefined && famKey ? `${famKey}.allowance` : `smart:allowance.${(fam?.role ?? role) === "tulle" ? "light" : "dense"}`;
     const a1 = base.allowance ?? ((fam?.role ?? role) === "tulle" ? R.allowance.light : R.allowance.dense);
-    aFx = { t: (nw > 1 ? "⌈{W} × {k} + {a} × {n}⌉₀.₁" : "⌈{W} × {k} + {a}⌉₀.₁") + (strips > 1 ? " × {s}" : ""), v: { W, k, a: a1, ...(nw > 1 ? { n: nw } : {}), ...(strips > 1 ? { s: strips } : {}) }, k: { ...kKey, a: aKey } };
-    lFx = { t: nw > 1 ? "{A} + {e} × {n}" : "{A} + {e}", v: { A: A1, e: R.tapeExtraPerPiece, ...(nw > 1 ? { n: nw } : {}) }, k: { e: "smart:tapeExtraPerPiece" } };
-    aWhy = narrowRoll
-      ? why("fabric.strips", { f: fam?.key === "mv" ? "MV" : it.fabric, kind: (fam?.role ?? role) === "velvet" ? "узкий бархат" : "узкая ткань", rw: fmt(roll), s: strips, sw: strips === 1 ? "ширина" : strips < 5 ? "ширины" : "ширин", w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), one: fmt(A1), q: fmt(A), h: fmt(Hmax), d: fmt(dropA), hc: fmt(rq(Hmax + dropA)) })
-      : why("fabric.width", { w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), q: fmt(A), max: maxH ? fmt(maxH) : "", h: fmt(Hmax) });
-    lWhy = why("tape.width", { a: fmt(A1), add: fmt(R.tapeExtraPerPiece * nw), q: fmt(L) });
+    aFx = { t: nw > 1 ? "⌈{W} × {k} + {a} × {n}⌉₀.₁" : "⌈{W} × {k} + {a}⌉₀.₁", v: { W, k, a: a1, ...(nw > 1 ? { n: nw } : {}) }, k: { ...kKey, a: aKey } };
+    lFx = { t: nw > 1 ? "{A} + {e} × {n}" : "{A} + {e}", v: { A, e: R.tapeExtraPerPiece, ...(nw > 1 ? { n: nw } : {}) }, k: { e: "smart:tapeExtraPerPiece" } };
+    aWhy = why("fabric.width", { w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), q: fmt(A), max: maxH ? fmt(maxH) : "", h: fmt(Hmax) });
+    lWhy = why("tape.width", { a: fmt(A), add: fmt(R.tapeExtraPerPiece * nw), q: fmt(L) });
   } else {
     const rw = rollSaid ?? base.dropWidth;
     // drops: gathered width ÷ drop width, up; a drop may gather a bit less (tolerance 0.2 drop: Deko 98/102, MV 35/57, Draper 23/28)
@@ -244,16 +236,14 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
       : { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
     lFx = { t: "{n} × {rw}", v: { n, rw }, k: rollSaid !== undefined ? {} : { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
   }
-  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; if (cut === "width") { A1 = rq(A / strips); L = rq(A1 + R.tapeExtraPerPiece * nw); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A: A1 } }; } }
+  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; if (cut === "width") { L = rq(A + R.tapeExtraPerPiece * nw); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
-  // sewn widths of a narrow roll: a horizontal join seam of one strip's length between each two
-  const joinM = strips > 1 ? rq((strips - 1) * A1) : 0;
-  const work0 = rq(H * edges + runM * passes + joinM);
+  const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
-  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (joinM ? why("work.join", { s: strips - 1, a: fmt(A1), q: fmt(joinM) }) : "") + (lined ? why("work.lined", { q: fmt(work) }) : "");
+  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
   const hooks = rq(W * R.hooksPerM);
-  const wFx: Fx = { t: (lined ? "({H} × {e} + {L} × {p}" : "{H} × {e} + {L} × {p}") + (joinM ? " + {j} × {x}" : "") + (lined ? ") × 2" : ""), v: { H, e: edges, L: runM, p: passes, ...(joinM ? { j: A1, x: strips - 1 } : {}) }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
+  const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
   const hFx: Fx = { t: "{W} × {h}", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);

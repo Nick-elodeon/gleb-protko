@@ -221,7 +221,10 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     const d = dropA;
     // typed metres → the drops they hold (so tape and sewing follow what the person wrote)
     const fromQty = it.fabricQty !== undefined && H > 0 ? Math.max(1, Math.round(it.fabricQty / (H + d))) : undefined;
-    const n = it.drops ?? fromQty ?? Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9));
+    // a PAIR on a narrow roll (MV 1.40): every panel gets whole drops — ⌈(W × k ÷ 2) ÷ roll − tolerance⌉ each, n = 2 × that (owner's sheet
+    // Tāme (427): 3.79 × 1.7 → 3 per panel = 6, 2.98 × 1.7 → 2 per panel = 4, 10 drops); a wide roll keeps the plain count
+    const narrowPair = panels === 2 && rw <= 1.6 + 1e-9;
+    const n = it.drops ?? fromQty ?? (narrowPair ? 2 * Math.max(1, Math.ceil(rq((W * k) / 2 / rw) - R.dropTolerance - 1e-9)) : Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9)));
     const rawA = rq((H + d) * n);
     A = base.ceilDrops ? ceilStep(rawA, 0.1) : rawA;
     L = rq(n * rw);

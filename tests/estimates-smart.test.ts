@@ -104,6 +104,16 @@ describe("smart estimate: rules", () => {
     expect(w.qty).toBe(rqf(2.69 * 8 + 5.6 * 3));
   });
 
+  it("MV pair on the narrow roll: whole drops per panel — sheet Tāme (427): 3.79 × 1.7 → 6 drops, 2.98 × 1.7 → 4, 10 in all, edges 20", () => {
+    const pos = (w: number) => suggestLines({ positions: [{ openings: [{ width: w, height: 2.79 }], items: [{ type: "curtain", fabric: "MV 2282", ratio: 1.7, panels: 2 }] }] }, CATALOG).positions[0].lines;
+    const a = pos(3.79), b = pos(2.98);
+    expect(a[0].fx!.v.n).toBe(6); expect(b[0].fx!.v.n).toBe(4);
+    expect(a[2].qty / 1.4 + b[2].qty / 1.4).toBeCloseTo(10, 5); // tape = drops × 1.4
+    expect(a[1].fx!.v.e + b[1].fx!.v.e).toBe(20); // sewing edges: 4 × ⌈n/2⌉
+    // one panel: whole count as before; a pair on a wide roll is unchanged
+    expect(suggestLines({ positions: [{ openings: [{ width: 3.79, height: 2.79 }], items: [{ type: "curtain", fabric: "MV 2282", ratio: 1.7, panels: 1 }] }] }, CATALOG).positions[0].lines[0].fx!.v.n).toBe(Math.ceil(3.79 * 1.7 / 1.4 - 0.2 - 1e-9));
+  });
+
   it("a curtain taller than the roll is cut in drops (Blek above 2.9 m)", () => {
     const r = suggestLines({ positions: [{ openings: [{ width: 2.5, height: 3.0 }], items: [{ type: "curtain", fabric: "Blek 43", ratio: 2, panels: 2 }] }] }, CATALOG);
     expect(r.positions[0].lines[0].why).toMatch(/полотнами/);

@@ -146,6 +146,7 @@ const CASES: Record<string, Case> = {
   "estimates/catalog POST": pol({ b: () => ({ op: "create", kind: "fabric", name: "X" }) }),
   "estimates/[id] PATCH": pol({ p: id("hEstimate"), b: (f) => ({ doc: f.hEstimate.doc, rev: 1 }) }),
   "estimates/[id] POST": pol({ p: id("hEstimate"), b: () => ({ action: "duplicate" }) }),
+  "estimates/[id]/images POST": pol({ p: id("hEstimate"), form: () => ({ file: file("a.png") }) }),
   "orders/[id]/ai POST": pol({ p: id("hOrder"), b: () => ({ action: "quote_draft" }) }),
   "orders/[id] PATCH": pol({ p: id("hOrder"), b: () => ({ note: "y" }) }),
   "orders POST": pol({ b: (f) => ({ kind: "sewing", contactId: f.hc.id, address: "Rīga", total: 1 }) }),

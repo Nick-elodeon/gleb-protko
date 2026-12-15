@@ -9,6 +9,8 @@ import {
 import { parseToDoc } from "@/lib/estimates/parse";
 import { captureDraft, learnedInfo, noteEdit, reparseEstimate, teachFromWords } from "@/lib/estimates/learn";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
+import { applyAssistant, assistantHistory, dismissAssistant, proposeAssistant } from "@/lib/estimates/assistant";
+import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT } from "@/lib/estimates/assistant-types";
 import type { Estimate } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +61,11 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("teach"), text: z.string().trim().min(4).max(300), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("reparse"), rev: z.number().int().min(1) }),
   // `resize`: the editor's own call after the window size / cornice / windows were typed (not a learning signal)
+  // «Помощник сметы» (src/lib/estimates/assistant-types.ts): a proposal for any free-form request, «Применить», «Отклонить», the chat
+  z.object({ action: z.literal("assistant"), text: z.string().trim().min(1).max(ASSISTANT_MAX_TEXT), images: z.array(z.string().max(40)).max(ASSISTANT_MAX_IMAGES).default([]), rev: z.number().int().min(1) }),
+  z.object({ action: z.literal("assistant_apply"), proposalId: z.string().max(40), rev: z.number().int().min(1), remember: z.boolean().optional() }),
+  z.object({ action: z.literal("assistant_dismiss"), proposalId: z.string().max(40) }),
+  z.object({ action: z.literal("assistant_history") }),
   z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40), resize: z.boolean().optional(),
     choice: z.object({ key: z.string().max(40), item: z.number().int().min(0).optional(), value: z.string().max(40) }).optional() }),
 ]);
@@ -88,6 +95,24 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
         return json({ estimate: view(s, r.estimate), parse: r.parse, learned: await learnedInfo(id) });
       } catch (err) { return stale(s, err); }
     }
+    case "assistant": {
+      try { return json(await proposeAssistant(id, { text: b.text, images: b.images, rev: b.rev }, s.userId)); } catch (err) { return stale(s, err); }
+    }
+    case "assistant_apply": {
+      try {
+        const r = await applyAssistant(id, { proposalId: b.proposalId, rev: b.rev, remember: b.remember }, s.userId);
+        // learning: positions filled from a description are its draft (as «Смета из описания»); any other change is an edit
+        if (r.fill) await captureDraft(id, { sourceText: r.fill.source, doc: r.estimate.doc, preNotes: r.preNotes, lessonIds: r.fill.lessonIds, append: r.fill.append })
+          .catch((err) => console.error("[estimate-learn] capture", (err as Error).message));
+        else await learnLater(id);
+        return json({ estimate: view(s, r.estimate), lessonId: r.lessonId, reapplied: r.reapplied, proposal: r.proposal, history: await assistantHistory(id) });
+      } catch (err) { return stale(s, err); }
+    }
+    case "assistant_dismiss": {
+      await dismissAssistant(id, b.proposalId);
+      return json({ history: await assistantHistory(id) });
+    }
+    case "assistant_history": return json({ history: await assistantHistory(id) });
     case "link_order": {
       await assertEstimateLinks(s, { orderId: b.orderId });
       return json({ estimate: view(s, await linkOrder(id, b.orderId)) });

@@ -496,5 +496,6 @@
   "estimates.win.rowDiscount": "Atlaide rindai…",
   "estimates.win.width": "Loga platums",
   "estimates.win.question": "{n, plural, zero{{n} jautājumi par logu} one{{n} jautājums par logu} other{{n} jautājumi par logu}}",
-  "estimates.fx.tapeLen": "lentes garums, m"
+  "estimates.fx.tapeLen": "lentes garums, m",
+  "estimates.fx.whole": "↑ noapaļots līdz veseliem"
 }

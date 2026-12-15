@@ -41,17 +41,17 @@ describe("smart estimate: sheet 424", () => {
       ["Audums", "Yildiz 102", 7, 1600, 11200], // H73 =D83*2+0.24
       ["Darbs", "", 18.98, 300, 5694], // H74 =(D84*2)+(H73*2)
       ["Lenta", "1:2", 7.1, 250, 1775], // H75 =H73+0.1
-      ["Furnitūra", "", 50.7, 6, 304], // H76 =D83*15
+      ["Furnitūra", "", 51, 6, 306], // H76 =D83*15 = 50.7 → whole hooks (owner 15.12: «как ты поставишь 0.7 крючка?»)
       ["Audums", "Blek 24 col 12", 5.4, 5200, 28080], // H81 =D83*1.5+0.33
       ["Darbs", "", 26.16, 350, 9156], // H82 =(D84*4)+(H81*3)
       ["Lenta", "1:1.5", 5.5, 250, 1375],
-      ["Furnitūra", "", 50.7, 6, 304],
+      ["Furnitūra", "", 52, 6, 312], // a pair: 2 × ⌈1.69 × 15⌉ = 2 × 26
       ["Sliedes", "KS, balts", 6.76, 2000, 13520], // H90 =D83*2
       ["Kronšteini", "10cm, balts", 7, 220, 1540],
       ["Plisētas žalūzijas", "Sona Bo graphite", 1, 12300, 12300],
       ["Plisētas žalūzijas", "Sona Bo graphite", 1, 11100, 11100],
     ]);
-    expect(p.total).toBe(112164); // K65 1121.644 → 1121.64
+    expect(p.total).toBe(112164 + 2 + 8); // K65 1121.644 + whole hooks (51 and 2 × 26 instead of 50.7 twice)
     expect(r.positions[0].lines[0].why).toContain("7 м");
   });
 
@@ -95,7 +95,7 @@ describe("smart estimate: rules", () => {
 
   it("dense heavy fabric: allowance 0.26 (Blek 3.38×1.5 → 5.4), pair = 4 edges, 3 passes", () => {
     const r = suggestLines({ positions: [{ openings: [{ width: 3.38, height: 2.49 }], items: [{ type: "curtain", fabric: "Blek 24", ratio: 1.5, panels: 2 }] }] }, CATALOG);
-    expect(r.positions[0].lines.map((l) => l.qty)).toEqual([5.4, 26.46, 5.5, 50.7]);
+    expect(r.positions[0].lines.map((l) => l.qty)).toEqual([5.4, 26.46, 5.5, 52]); // hooks: 2 × ⌈1.69 × 15⌉
   });
 
   it("velvet MV is cut in drops of 1.40: (H + 0.2) × n, tape n × 1.4, sewing H × 4⌈n/2⌉ + tape × 3", () => {

@@ -36,19 +36,19 @@ describe("estimate calculator (sheet formulas)", () => {
     const r = calcEstimate(sheet424(), DEFAULT_RULES, CATALOG);
     const p = r.positions[0];
     const [t, b] = p.blocks;
-    expect(t.lines.map((l) => l.qty)).toEqual([7, 18.98, 7.1, 50.7]); // H73..H76
-    expect(t.lines.map((l) => l.total)).toEqual([11200, 5694, 1775, 304]);
-    expect(t.total).toBe(18973); // K77 189.732
-    expect(b.lines.map((l) => l.qty)).toEqual([5.4, 26.16, 5.5, 50.7]);
+    expect(t.lines.map((l) => l.qty)).toEqual([7, 18.98, 7.1, 51]); // H73..H76 (hooks whole: the sheet's 50.7 → 51)
+    expect(t.lines.map((l) => l.total)).toEqual([11200, 5694, 1775, 306]);
+    expect(t.total).toBe(18975); // K77 189.732 + 2 cents of the whole 51st hook
+    expect(b.lines.map((l) => l.qty)).toEqual([5.4, 26.16, 5.5, 51]);
     expect(b.lines[0].price).toBe(5200); // «Blek 24 col 12» → catalog «Blek 24», not «Blek»
-    expect(b.total).toBe(38915); // K85 389.152
+    expect(b.total).toBe(38917); // K85 389.152 + the whole hook
     expect(p.extras[0].qty).toBe(6.76); // =D83*2
     expect(p.extrasTotal).toBe(38460); // K95 384.6
     expect(p.montageAuto).toBe(10816); // rails 6.76 m × 16 €
     expect(p.montage).toBe(15816);
-    expect(p.total).toBe(112164); // K65 1121.644
-    expect(t.vat).toBe(vatInside(18973, 21));
-    expect(r.total).toBe(112164 + 2000); // + delivery Riga 20 €
+    expect(p.total).toBe(112168); // K65 1121.644 + whole hooks
+    expect(t.vat).toBe(vatInside(18975, 21));
+    expect(r.total).toBe(112168 + 2000); // + delivery Riga 20 €
   });
 
   it("summary: windows multiply, delivery zone, discount, PVN 21/121, prepayments", () => {
@@ -60,7 +60,7 @@ describe("estimate calculator (sheet formulas)", () => {
     const r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
     expect(r.windows).toBe(2);
     expect(r.montage).toBe(15816 * 2);
-    expect(r.total).toBe(112164 * 2 + 3000);
+    expect(r.total).toBe(112168 * 2 + 3000);
     expect(r.discount).toBe(Math.round(r.total * 0.1));
     expect(r.totalWithDiscount).toBe(r.total - r.discount);
     expect(r.vat).toBe(Math.round((r.totalWithDiscount * 21) / 121));

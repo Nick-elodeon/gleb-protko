@@ -58,7 +58,7 @@ function plainWord(name: string, key: string | undefined, line: string): string 
   const tape = line === "tape" || line === "work";
   const byName: Record<string, string> = {
     W: t("estimates.fx.p.width"), H: t("estimates.fx.p.height"), B: t("estimates.fx.p.cornice"), L: tape ? t("estimates.fx.p.tape") : t("estimates.fx.p.length"), M: t("estimates.fx.p.meters"),
-    A: t("estimates.fx.p.fabric"), C: t("estimates.fx.p.curtainsWidth"), n: t("estimates.fx.p.drops"), N: t("estimates.fx.p.pieces"), e: tape && line === "tape" ? t("estimates.fx.p.tapeExtra") : t("estimates.fx.p.edges"),
+    A: t("estimates.fx.p.fabric"), C: t("estimates.fx.p.curtainsWidth"), n: t("estimates.fx.p.drops"), N: line === "hooks" ? t("estimates.fx.p.drops") : t("estimates.fx.p.pieces"), e: tape && line === "tape" ? t("estimates.fx.p.tapeExtra") : t("estimates.fx.p.edges"),
     p: t("estimates.fx.p.passes"), r: line === "rail" ? t("estimates.fx.p.rows") : t("estimates.fx.p.perM"), k: t("estimates.fx.p.ratio"), f: t("estimates.fx.p.ratio"), a: t("estimates.fx.p.allowance"),
     d: t("estimates.fx.p.allowance"), t: t("estimates.fx.p.top"), x: t("estimates.fx.p.hem"), rw: t("estimates.fx.p.roll"), h: line === "work" ? t("estimates.fx.p.edges") : t("estimates.fx.p.hooksPerM"),
     b: t("estimates.fx.p.perBlind"), c: t("estimates.fx.p.add"), add: t("estimates.fx.p.add"),
@@ -82,6 +82,9 @@ export function plainFormula(fx: Fx, line = ""): string {
   });
   return notes.length ? `${text} (${notes.join(", ")})` : text;
 }
+
+/** A count of pieces rounded up to whole ones (⌈…⌉ without a step, round()): the card says «↑ округлено до целых». */
+const WHOLE = /⌈[^⌉]*⌉(?![₀-₉.])|round\(/;
 
 /** «2,4 × 2 + 0,18 = 5» as shown: numbers with a comma, the value in euros for money cells. */
 export const shownValue = (v: number, eur?: boolean) => (eur ? (v / 100).toFixed(2) : fnum(v)).replace(".", ",");
@@ -135,6 +138,7 @@ export function FxCard({ title, line, f, value, eur, why, note, disabled, editin
           {open && fx && !bad ? renderFx(fx, nums) : f.text} = <b className="text-white">{open && preview !== null ? shownValue(eur ? Math.round(preview * 100) : preview, eur) : shownValue(value, eur)}</b>
         </div>
       )}
+      {fx && WHOLE.test(fx.t) && <div className="text-micro text-white/75" data-fx-whole="">{t("estimates.fx.whole")}</div>}
       {f?.hand && <div className="text-micro text-white/75">{t("estimates.fx.handHint")}</div>}
       {why && <div className="text-white/85">{why}</div>}
       {note && <div className="text-[#F6C77A]">{note}</div>}

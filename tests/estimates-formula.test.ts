@@ -86,7 +86,7 @@ describe("formula of every automatic number (calc)", () => {
     check(tape.f, tape.qty);
     expect(work.f!.text).toBe(`2.6 × 2 + ${fab.qty} × 2`);
     check(work.f, work.qty);
-    expect(hooks.f!.text).toBe("2.4 × 15");
+    expect(hooks.f!.text).toBe("⌈2.4 × 15⌉"); // pieces: whole, up
     check(hooks.f, hooks.qty);
     // coefficients name where they live (for «по умолчанию для новых смет»)
     expect(fab.f!.fx!.k).toMatchObject({ f: "rules:kinds.tulle.fold", a: "rules:kinds.tulle.allowance" });
@@ -139,7 +139,7 @@ describe("smart lines carry their formulas into the document", () => {
     expect(tulle[0].qty).toBe(5);
     expect(tulle[2].f!.text).toBe("5 + 0.1");
     expect(tulle[1].f!.text).toMatch(/^2\.6 × \d+ \+ 5\.1 × \d+$/);
-    expect(tulle[3].f!.text).toBe("2.4 × 15");
+    expect(tulle[3].f!.text).toBe("⌈2.4 × 15⌉");
     for (const b of p.blocks) for (const l of b.lines) if (l.qty) { expect(l.f, `${b.kind} ${l.key}`).not.toBeNull(); expect(evalFormula(l.f!.text)).toBeCloseTo(l.qty, 4); }
     const rails = p.extras.find((e, i) => doc.positions[0].extras[i].name === "Sliedes")!;
     expect(rails.f!.text).toBe("2.4 × 2");

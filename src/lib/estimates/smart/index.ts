@@ -251,9 +251,17 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
   const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
-  const hooks = rq(W * R.hooksPerM);
+  // hooks are pieces (owner 15.12: «как ты поставишь 0.7 крючка?»): whole hooks per curtain panel, up — a pair of 3.38 m on 15/m is
+  // 2 × ⌈1.69 × 15⌉ = 2 × 26 = 52, not 50.7; several windows of one width count their panels together
+  const hookPanels = panels * nw;
+  const sameW = ops.every((o) => Math.abs(o.width - ops[0].width) < 1e-9);
+  const hooks = sameW
+    ? hookPanels * Math.ceil(rq((W / hookPanels) * R.hooksPerM) - 1e-9)
+    : ops.reduce((s, o) => s + panels * Math.ceil(rq((o.width / panels) * R.hooksPerM) - 1e-9), 0);
   const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
-  const hFx: Fx = { t: "{W} × {h}", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
+  const hFx: Fx = sameW
+    ? (hookPanels > 1 ? { t: "⌈{W} ÷ {N} × {h}⌉ × {N}", v: { W, N: hookPanels, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } } : { t: "⌈{W} × {h}⌉", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } })
+    : { t: ops.map((_, i) => (panels > 1 ? `⌈{W${i + 1}} ÷ {N} × {h}⌉ × {N}` : `⌈{W${i + 1}} × {h}⌉`)).join(" + "), v: { ...Object.fromEntries(ops.map((o, i) => [`W${i + 1}`, o.width])), ...(panels > 1 ? { N: panels } : {}), h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
   const tapeFound = lookup(ctx.catalog, ["tape"], tapeLabel);

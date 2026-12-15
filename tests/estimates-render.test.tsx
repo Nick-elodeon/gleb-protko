@@ -167,7 +167,7 @@ describe("estimate screens", () => {
     const html = renderToStaticMarkup(<EstimateEditor initial={{ ...view, doc: sd }} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
     expect(html).not.toContain("Показать формулы");
     expect(html).toContain('data-formula="⌈2.4 × 2 + 0.18⌉₀.₁ = 5"');
-    expect(html).toMatch(/data-formula="2\.4 × 15 = 36"/);
+    expect(html).toMatch(/data-formula="⌈2\.4 × 15⌉ = 36"/);
     expect((html.match(/data-fx="auto"/g) ?? []).length).toBeGreaterThanOrEqual(10);
     expect((html.match(/data-fx="hand"/g) ?? []).length).toBe(1);
     expect(html).toContain('data-formula="2.4 × 2 + 0.8 = 5,6"');

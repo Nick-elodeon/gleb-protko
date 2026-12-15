@@ -496,5 +496,6 @@
   "estimates.win.rowDiscount": "Скидка на строку…",
   "estimates.win.width": "Ширина окна",
   "estimates.win.question": "{n, plural, one{{n} вопрос по окну} few{{n} вопроса по окну} many{{n} вопросов по окну} other{{n} вопроса по окну}}",
-  "estimates.fx.tapeLen": "длина ленты, м"
+  "estimates.fx.tapeLen": "длина ленты, м",
+  "estimates.fx.whole": "↑ округлено до целых"
 }

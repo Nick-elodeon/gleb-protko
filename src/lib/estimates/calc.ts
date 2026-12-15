@@ -133,7 +133,7 @@ export function autoFormulas(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Posit
     fabric,
     work: { t: "{H} × {h} + {M} × {m}", v: { H: h, h: k.workHeight, M: m, m: k.workMeters }, k: { h: `${kp}.workHeight`, m: `${kp}.workMeters` } },
     tape: k.tape && m ? { t: "{M} + {e}", v: { M: m, e: rules.tapeExtra }, k: { e: "rules:tapeExtra" } } : null,
-    hooks: k.hooks ? { t: rules.hooksRound === "ceil" ? "⌈{B} × {h}⌉" : "{B} × {h}", v: { B: base, h: rules.hooksPerMeter }, k: { h: "rules:hooksPerMeter" } } : null,
+    hooks: k.hooks ? { t: "⌈{B} × {h}⌉", v: { B: base, h: rules.hooksPerMeter }, k: { h: "rules:hooksPerMeter" } } : null,
   };
 }
 
@@ -160,7 +160,8 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
   const work = r2(h * k.workHeight + m * k.workMeters);
   const tape = k.tape && m ? r2(m + rules.tapeExtra) : 0;
   const rawHooks = k.hooks ? base * rules.hooksPerMeter : 0;
-  const hooks = rules.hooksRound === "ceil" ? Math.ceil(rawHooks - 1e-9) : r2(rawHooks);
+  // hooks are pieces: always whole, up (owner 15.12 «как ты поставишь 0.7 крючка?»); `hooksRound` is kept for old stored rules
+  const hooks = Math.ceil(r3(rawHooks) - 1e-9);
   return { fold, fabric, work, tape, hooks };
 }
 
@@ -233,10 +234,15 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
   return { id: b.id, kind: b.kind, fold: q.fold, base: baseOf(p), lines, total, vat: vatInside(total, rules.vatRate), cost: lines.reduce((s, l) => s + l.cost, 0) };
 }
 
-export function extraAutoQty(e: Pick<ExtraInput, "auto">, p: Pick<PositionInput, "cornice" | "width" | "height">): number | null {
+/** A unit counted in whole pieces (gab., шт., kompl.): its automatic quantity is rounded up. */
+export const isPieceUnit = (unit: string | null | undefined) => /^\s*(gab|шт|pcs|kompl|компл)/iu.test(unit ?? "");
+
+export function extraAutoQty(e: Pick<ExtraInput, "auto"> & { unit?: string }, p: Pick<PositionInput, "cornice" | "width" | "height">): number | null {
   if (!e.auto) return null;
   const b = e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : pos(p.width) * pos(p.height);
-  return b ? r2(b * e.auto.k + e.auto.add) : 0;
+  if (!b) return 0;
+  const q = r3(b * e.auto.k + e.auto.add);
+  return isPieceUnit(e.unit) ? Math.ceil(q - 1e-9) : r2(q);
 }
 
 export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMode">, rules: EstimateRules, catalog: readonly CatalogItem[]): PositionResult {
@@ -244,7 +250,7 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
   const extras: ExtraResult[] = p.extras.map((e) => {
     const qtyAuto = extraAutoQty(e, p);
     const qty = e.qty ?? qtyAuto ?? 0;
-    const auto: Fx | null = e.auto && qtyAuto !== null ? { t: "{B} × {k} + {c}", v: { B: e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : r3(pos(p.width) * pos(p.height)), k: e.auto.k, c: e.auto.add } } : null;
+    const auto: Fx | null = e.auto && qtyAuto !== null ? { t: isPieceUnit(e.unit) ? "⌈{B} × {k} + {c}⌉" : "{B} × {k} + {c}", v: { B: e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : r3(pos(p.width) * pos(p.height)), k: e.auto.k, c: e.auto.add } } : null;
     const priceF = e.supplier?.fx && e.price ? formulaOf(e.price, { fx: e.supplier.fx, eur: true }) : null;
     return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto }), priceF };
   });

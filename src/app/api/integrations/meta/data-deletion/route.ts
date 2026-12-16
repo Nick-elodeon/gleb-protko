@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { env } from "@/lib/env";
 import { appSecretForCallbacks, deletionStatusUrl, parseSignedRequest, revokeByMetaUser } from "@/lib/content/publish/oauth";
 
 /**
@@ -14,8 +15,11 @@ export async function POST(req: Request) {
   return NextResponse.json({ url: deletionStatusUrl(r.code), confirmation_code: r.code });
 }
 
-/** Status page for the confirmation code (Meta shows this link to the person). */
+/** Old status link (requests answered before 16.12): sends the person to the public status page. */
 export async function GET(req: Request) {
   const code = new URL(req.url).searchParams.get("code") ?? "";
-  return new NextResponse(/^[0-9a-f]{16}$/.test(code) ? "Запрос на удаление данных выполнен: токены доступа удалены." : "Код не найден.", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  const u = new URL("/data-deletion", env().APP_URL);
+  u.searchParams.set("code", code);
+  u.searchParams.set("lang", "en");
+  return NextResponse.redirect(u, 308);
 }

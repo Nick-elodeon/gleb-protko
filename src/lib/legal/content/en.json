@@ -1,0 +1,226 @@
+{
+  "ui": {
+    "language": "Language",
+    "privacy": "Privacy Policy",
+    "terms": "Terms of Service",
+    "deletion": "Data deletion",
+    "updated": "Last updated: 16 December 2026",
+    "regNo": "Reg. No.",
+    "vat": "VAT",
+    "address": "Legal address",
+    "email": "E-mail",
+    "contents": "Contents"
+  },
+  "privacy": {
+    "title": "Privacy Policy",
+    "lead": "This policy explains how SIA «Homestory» handles personal data of people who contact HomeStory (curtains, blinds, cornices, installation, dry cleaning) and Polar Recovery Club (sauna and cold plunge) through Instagram Direct, Facebook Messenger, WhatsApp, e-mail, Telegram and the forms on our websites. It also covers the Meta app «HomeStory agent», which our staff use to read and answer those messages in one inbox.",
+    "sections": [
+      {
+        "h": "1. Who is responsible",
+        "p": [
+          "The controller is SIA «Homestory», registration No. 44103132266, VAT LV44103132266, legal address Brīvības iela 148A-2, Rīga, Latvia. Contact for all privacy matters: {email}."
+        ]
+      },
+      {
+        "h": "2. What we receive and store",
+        "p": [
+          "When you write to us (or to Polar Recovery Club) we receive the message and store it together with your contact record:"
+        ],
+        "ul": [
+          "your name or profile name and the identifier your messaging service gives us (for example an Instagram or Messenger user ID, a WhatsApp number, a Telegram ID);",
+          "the phone number or e-mail address, if you write it to us or the service provides it;",
+          "the text of the conversation and the files you send (photos, documents, voice messages) with the time they were sent;",
+          "details you give us to prepare a quote or a booking (for example window sizes, address of installation, preferred time);",
+          "for Polar Recovery Club, if a booking requires it, a health questionnaire you fill in yourself. Health information is never sent to notifications and is used only to check that a visit is safe for you."
+        ],
+        "p2": [
+          "Through the Meta app we receive only what Meta delivers for the pages and Instagram business accounts that we run: messages sent to those accounts, their sender identifiers and public profile name. We do not read your personal profile, friends, posts or messages to anyone else."
+        ]
+      },
+      {
+        "h": "3. Why we use it and on what legal basis",
+        "ul": [
+          "To answer your enquiry and prepare a quote, measurement, order or booking: steps at your request before a contract and performance of a contract (GDPR Art. 6(1)(b)).",
+          "To run the inbox, keep a history of the conversation, assign it to a colleague and remind us to reply on time, to protect our business against spam and abuse, and to improve our service: our legitimate interest (Art. 6(1)(f)).",
+          "To send you news and offers: only with your consent (Art. 6(1)(a)), which you can withdraw at any time by writing STOP or by e-mail.",
+          "To keep accounting and tax records of orders and payments: legal obligation (Art. 6(1)(c))."
+        ]
+      },
+      {
+        "h": "4. How messages are handled",
+        "p": [
+          "Messages arrive in one shared inbox used by our staff. A member of staff reads them and replies manually. Nothing is sent to you automatically except a short notice outside working hours (for example «we will answer in the morning») and replies that a colleague has approved.",
+          "To save time we use AI assistance that suggests a draft reply, classifies the request (for example curtains, installation, dry cleaning, sauna booking) and summarises long conversations. The AI service is operated by an AI service provider acting as our processor. A draft is never sent without a person reading and approving it, and no decision with legal or similar effect on you is taken by AI alone. Voice messages may be converted to text by the same kind of processor."
+        ]
+      },
+      {
+        "h": "5. What we do not do",
+        "ul": [
+          "We do not sell or rent personal data.",
+          "We do not use the content of your messages to target advertising, and we do not build advertising audiences from it.",
+          "We do not send you a binding price automatically. Prices are valid only in an estimate that a person has sent you."
+        ]
+      },
+      {
+        "h": "6. Who else receives data (processors and platforms)",
+        "ul": [
+          "Meta Platforms Ireland Ltd. and its affiliates, as the operator of Instagram, Facebook Messenger and WhatsApp: the messaging platform through which you write to us. Meta acts under its own privacy policy for your use of its services.",
+          "A hosting provider with servers in the European Union, where the panel and its database run.",
+          "E-mail service providers that send and receive e-mail for us.",
+          "An AI service provider acting as our processor, to prepare draft replies, classify requests and transcribe voice messages.",
+          "Telegram, when you write to us there, as the operator of that messenger.",
+          "Authorities and professional advisers (for example accountants), where the law requires or where needed to establish or defend a legal claim."
+        ],
+        "p2": [
+          "Some of these providers may process data outside the EU/EEA. Where this happens we require appropriate safeguards, such as standard contractual clauses."
+        ]
+      },
+      {
+        "h": "7. How long we keep data",
+        "p": [
+          "We keep data while it is needed for the purpose above and then delete it. The periods currently set by the company are:"
+        ],
+        "ul": [
+          "enquiries that did not lead to an order, payment or booking: the contact record and messages are erased after 24 months without activity;",
+          "conversations of customers: messages are deleted 36 months after the last message, if there has been no order, payment or visit in that time;",
+          "health questionnaire details at Polar Recovery Club: 12 months after your last visit;",
+          "orders, estimates and payment documents: for as long as accounting and tax law requires;",
+          "marketing consent: until you withdraw it."
+        ],
+        "p2": [
+          "Access tokens that connect our Meta pages to the inbox are deleted immediately when the connection is removed or when Meta sends us a data deletion or deauthorisation request. You can ask us to delete your data earlier at any time (section 9)."
+        ]
+      },
+      {
+        "h": "8. Your rights",
+        "p": [
+          "Under the GDPR you have the right to access your data and receive a copy, to have it corrected, to have it erased, to restrict or object to its use (in particular where we rely on legitimate interest), to receive the data you gave us in a portable format, and to withdraw consent at any time. We answer within 30 days. You also have the right to complain to the supervisory authority: Datu valsts inspekcija (Data State Inspectorate), Elijas iela 17, Rīga, LV-1050, {link:dvi}."
+        ]
+      },
+      {
+        "h": "9. How to ask us to delete your data",
+        "p": [
+          "Write to {email} from the e-mail address or tell us the account you used to contact us (Instagram or Facebook name, WhatsApp number or Telegram name), and say that you want your data deleted. We confirm your identity, delete the conversations, files and contact record that we are not obliged to keep by law, and reply to you within 30 days.",
+          "Full instructions, including the request through Meta, are on the page {link:deletion}. If you removed our app from your Facebook or Instagram settings and Meta asked us to delete your data, the status of that request is shown on the same page by your confirmation code."
+        ]
+      },
+      {
+        "h": "10. Security",
+        "p": [
+          "Access to the inbox needs a personal login, each colleague sees only the sections and businesses assigned to them, connection keys to Meta and other services are stored encrypted, traffic is encrypted with HTTPS, and changes of customer records are logged."
+        ]
+      },
+      {
+        "h": "11. Changes",
+        "p": [
+          "If we change this policy we publish the new version on this page and update the date at the top. Our Terms of Service are at {link:terms}."
+        ]
+      }
+    ]
+  },
+  "terms": {
+    "title": "Terms of Service",
+    "lead": "These terms apply to contacting HomeStory and Polar Recovery Club through messaging channels (Instagram Direct, Facebook Messenger, WhatsApp, e-mail, Telegram, website forms) and to the internal panel that our staff use to answer you.",
+    "sections": [
+      {
+        "h": "1. Who we are",
+        "p": [
+          "The service is provided by SIA «Homestory», registration No. 44103132266, VAT LV44103132266, legal address Brīvības iela 148A-2, Rīga, Latvia, e-mail {email}. We operate HomeStory (curtains, blinds, cornices, installation, dry cleaning) and Polar Recovery Club (sauna and cold plunge)."
+        ]
+      },
+      {
+        "h": "2. Customers who write to us",
+        "ul": [
+          "A message to us is an enquiry. It does not create a contract by itself; an order or booking is made only when you and we both confirm it.",
+          "Your messages are answered by our staff. We aim to reply in working hours, but we do not guarantee a response time or availability of any channel.",
+          "AI may help our staff prepare drafts, but every reply is read and approved by a person before it is sent.",
+          "Prices and delivery terms are binding only when they are stated in an estimate or booking confirmation that we have sent you. A price mentioned in passing in a chat is informational.",
+          "Please do not send unlawful, abusive or unrelated material, and do not send sensitive data that we have not asked for. We may stop answering abusive messages.",
+          "Polar Recovery Club procedures are not medical treatment. Tell us about relevant health conditions and follow the instructions of the staff."
+        ]
+      },
+      {
+        "h": "3. Staff use of the panel and Meta channels",
+        "ul": [
+          "Only people authorised by SIA «Homestory» may use the panel, with their personal login. Logins are not shared.",
+          "Staff may use the inbox only to answer customers and prepare quotes and bookings, and must follow the Privacy Policy, the rules of Meta Platforms for Instagram and Messenger (including the messaging window rules) and applicable law.",
+          "Staff must not send bulk or promotional messages through the inbox to people who have not given consent."
+        ]
+      },
+      {
+        "h": "4. Personal data",
+        "p": [
+          "How we process personal data is described in the Privacy Policy at {link:privacy}. To have your data deleted see {link:deletion}."
+        ]
+      },
+      {
+        "h": "5. Liability",
+        "p": [
+          "Messaging services belong to third parties (Meta, Telegram, e-mail providers) and may be interrupted or delay messages. We are not liable for such interruptions. Nothing in these terms limits liability that cannot be limited by law or your consumer rights."
+        ]
+      },
+      {
+        "h": "6. Governing law and disputes",
+        "p": [
+          "These terms are governed by the law of the Republic of Latvia. Disputes are resolved by the courts of Latvia, without limiting the mandatory rights of consumers in their country of residence. You can also contact the Consumer Rights Protection Centre (PTAC) of Latvia."
+        ]
+      },
+      {
+        "h": "7. Changes",
+        "p": [
+          "We may update these terms. The current version is always at this address, with the date of the last update at the top."
+        ]
+      }
+    ]
+  },
+  "deletion": {
+    "title": "Data deletion",
+    "lead": "You can ask SIA «Homestory» (HomeStory and Polar Recovery Club) to delete the personal data we hold about you at any time.",
+    "sections": [
+      {
+        "h": "How to request deletion",
+        "ul": [
+          "Send an e-mail to {email} with the subject «Delete my data».",
+          "Tell us how we know you: the Instagram or Facebook name you wrote from, the WhatsApp number, the Telegram name or the e-mail address. If you used several channels, list them.",
+          "We may ask you to confirm that the account is yours before we delete anything."
+        ]
+      },
+      {
+        "h": "What we delete",
+        "ul": [
+          "the conversations you had with us in the inbox, including files, photos and voice messages;",
+          "your contact record: name, profile identifiers, phone number, e-mail, notes;",
+          "your health questionnaire at Polar Recovery Club, if you filled one in;",
+          "your consents and subscriptions for news and offers (we keep only a note that you opted out, so that we do not write to you again)."
+        ]
+      },
+      {
+        "h": "What we may have to keep",
+        "p": [
+          "Accounting documents of orders and payments (invoices, estimates that became contracts) that the law obliges us to keep. They are kept only for that purpose and for the required period, then deleted."
+        ]
+      },
+      {
+        "h": "Timeframe",
+        "p": [
+          "We complete the deletion and confirm it by e-mail within 30 days of receiving your request. Backups are overwritten in the normal cycle."
+        ]
+      },
+      {
+        "h": "Request through Facebook or Instagram",
+        "p": [
+          "If you connected our app «HomeStory agent» to your Facebook or Instagram account, you can remove it in Settings → Apps and websites (Facebook) or Apps and websites (Instagram) and ask Meta to delete the data. Meta then notifies us automatically, we revoke and delete all access keys of your account at once, and Meta shows you a confirmation code and a link to this page. This does not delete the messages you sent to us earlier: for those, send us the e-mail described above and quote your confirmation code if you have one."
+        ]
+      },
+      {
+        "h": "Contact and complaints",
+        "p": [
+          "Questions: {email}. You can complain to the Data State Inspectorate (Datu valsts inspekcija), {link:dvi}. Our Privacy Policy: {link:privacy}."
+        ]
+      }
+    ],
+    "statusTitle": "Status of your deletion request",
+    "statusOk": "Request received. Any access keys connected to your Meta account have been revoked and deleted. Confirmation code: {code}. To delete the messages and contact record you have with us, e-mail {email} and quote this code. We complete such requests within 30 days.",
+    "statusUnknown": "We could not find a request with this code. Check the link, or e-mail {email}."
+  }
+}

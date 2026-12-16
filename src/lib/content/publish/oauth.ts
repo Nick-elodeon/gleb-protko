@@ -137,7 +137,8 @@ export async function revokeByMetaUser(metaUserId: string, reason: string): Prom
   const code = createHmac("sha256", stateKey()).update(`del:${metaUserId}`).digest("hex").slice(0, 16);
   return { revoked: n, code };
 }
-export const deletionStatusUrl = (code: string) => `${env().APP_URL.replace(/\/$/, "")}/api/integrations/meta/data-deletion?code=${code}`;
+/** The status link Meta shows the person: the public page /data-deletion (instructions plus the status of this confirmation code). */
+export const deletionStatusUrl = (code: string) => `${env().APP_URL.replace(/\/$/, "")}/data-deletion?code=${code}&lang=en`;
 export const appSecretForCallbacks = () => metaApp().secret ?? "";
 
 // ------------------------------------------------------------------ discovery through the Meta Ads system user token

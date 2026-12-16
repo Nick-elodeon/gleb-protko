@@ -543,5 +543,8 @@
   "estimates.photo.n": "Фото {n}",
   "estimates.photo.remove": "Убрать фото",
   "estimates.photo.working": "Читаю фото…",
-  "estimates.assistant.ask.attach": "Подкладка / лента: не уточнено, в какую штору — поставил в блок «{fabric}»."
+  "estimates.assistant.ask.attach": "Подкладка / лента: не уточнено, в какую штору — поставил в блок «{fabric}».",
+  "estimates.why.hand": "Вписано вручную: {calc}.",
+  "estimates.why.system": "Расчёт системы (его вернёт «{back}»): {value}",
+  "estimates.why.oldRules": "посчитано по правилам на момент создания сметы — в новых сметах формула другая"
 }

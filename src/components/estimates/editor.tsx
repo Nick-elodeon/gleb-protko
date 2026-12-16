@@ -49,9 +49,10 @@ type Saved = { doc: EstimateDoc; rev: number };
 type Learned = { rules: string[]; hasText: boolean };
 const sameDoc = (a: EstimateDoc, b: EstimateDoc) => JSON.stringify(a) === JSON.stringify(b);
 
-export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false } }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
+export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false }, oldRules: oldRules0 }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
   /** «Правило для новых смет…» of a formula card: the owner and the estimators (service.canEditRules). */ canRules?: boolean;
-  /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned }) {
+  /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned;
+  /** Rows whose system value the current rules would compute differently (why-rules.ts): their card says so. */ oldRules?: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const saveDefault = useCallback(async (key: string, value: number) => {
@@ -61,6 +62,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const [doc, setDocState] = useState<EstimateDoc>(initial.doc);
   /** The estimate's frozen rules (rates, montage, delivery); replaced by «Обновить цены из прайса». */
   const [rules, setRules] = useState<EstimateRules>(rules0);
+  // «Обновить цены из прайса» keeps the estimate's own methods: the rows stay «by the rules of the estimate's day»
+  const oldRules = useMemo(() => new Set(oldRules0 ?? []), [oldRules0]);
   const [meta, setMeta] = useState({ rev: initial.rev, status: initial.status, orderId: initial.orderId, orderNumber: initial.orderNumber, quoteId: initial.quoteId, contactId: initial.contactId ?? null });
   const [save, setSave] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [conflict, setConflict] = useState(false);
@@ -617,7 +620,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       {empty && canWrite && <EmptyPhotoZone onFiles={(f) => toAssistant(f, true)} />}
       {/* ---------------- the windows */}
       {doc.positions.map((p, pi) => (
-        <WindowBlock key={p.id} p={p} pi={pi} pr={r.positions[pi]} ro={ro} rules={rules} active={pi === activePi && doc.positions.length > 1} sel={sel} recalc={recalc}
+        <WindowBlock key={p.id} p={p} pi={pi} pr={r.positions[pi]} ro={ro} rules={rules} oldRules={oldRules} active={pi === activePi && doc.positions.length > 1} sel={sel} recalc={recalc}
           montageOn={doc.montageMode === "with"} collapsed={collapsed.has(p.id)} onCollapse={(v) => toggle(setCollapsed, p.id, v)}
           set={(fn, tag) => setPos(pi, fn, tag)} onResize={() => markResize(p.id)} pickLine={pickLine} pickExtra={pickExtra} menu={winMenu(p, pi)}
           select={(tg) => setSel(tg)} onActivate={() => { if (activePi !== pi) setActivePi(pi); }}

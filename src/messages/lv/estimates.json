@@ -543,5 +543,8 @@
   "estimates.photo.n": "Foto {n}",
   "estimates.photo.remove": "Noņemt foto",
   "estimates.photo.working": "Lasu foto…",
-  "estimates.assistant.ask.attach": "Odere / lente: nav norādīts, kuram aizkaram — ielikts blokā «{fabric}»."
+  "estimates.assistant.ask.attach": "Odere / lente: nav norādīts, kuram aizkaram — ielikts blokā «{fabric}».",
+  "estimates.why.hand": "Ievadīts ar roku: {calc}.",
+  "estimates.why.system": "Sistēmas aprēķins (to atjaunos «{back}»): {value}",
+  "estimates.why.oldRules": "aprēķināts pēc noteikumiem tāmes izveides brīdī — jaunās tāmēs formula ir cita"
 }

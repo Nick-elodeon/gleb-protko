@@ -374,6 +374,14 @@ async function main() {
   });
   await b.schedule(Q.suppliersNightly, "20 3 * * *", null, { tz, retryLimit: 0, expireInSeconds: 60 * 60 });
 
+  // Clients: ways to reach everyone are written down, pairs that look like one person are suggested («Возможный дубль»), expired merge logs are cleaned.
+  await b.work(Q.contactDuplicates, { localConcurrency: 1 }, async () => {
+    const { sweepDuplicates } = await import("@/lib/crm/identity");
+    const r = await sweepDuplicates();
+    console.log("[contact-duplicates]", JSON.stringify(r));
+  });
+  await b.schedule(Q.contactDuplicates, "10 4 * * *", null, { tz, retryLimit: 0, expireInSeconds: 30 * 60 });
+
   // Estimates learn from the owner's corrections (src/lib/estimates/learn.ts): due sessions 2 min after the last edit, a 5-minute sweep.
   await b.work(Q.estimateLearn, { localConcurrency: 1 }, async () => {
     const { runDueLearning } = await import("@/lib/estimates/learn");

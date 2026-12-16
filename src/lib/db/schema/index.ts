@@ -42,6 +42,7 @@ export * from "./channels";
 export * from "./search";
 export * from "./suppliers";
 export * from "./inbox";
+export * from "./identity";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

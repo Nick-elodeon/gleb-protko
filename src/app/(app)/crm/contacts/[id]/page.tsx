@@ -33,16 +33,19 @@ import { HealthBlock } from "@/components/consent/health-block";
 import { HealthBadgePill } from "@/components/consent/health-badge";
 import { healthBadge } from "@/lib/health/service";
 import { canSeeBadge } from "@/lib/health/access";
+import { DuplicateBanner, UndoMerges } from "@/components/crm/dedupe";
+import { ReachBlock } from "@/components/crm/reach";
+import { ClientHistory, pickHistoryFilter } from "@/components/crm/history";
 import { t as tl } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["overview", "polar", "homestory", "files", "activity"] as const;
+const TABS = ["overview", "polar", "homestory", "history", "files", "activity"] as const;
 const INACTIVE_DAYS = 90;
 
 const isPolarOf = (c: { businesses: string[] }, bookings: number) => c.businesses.includes("polar") || bookings > 0;
 
-export default async function ContactPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function ContactPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; f?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   if (!isUuid(id)) notFound();
@@ -60,6 +63,8 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
     db().select({ id: schema.bookings.id, at: schema.bookings.startsAt, title: schema.bookings.serviceTitle }).from(schema.bookings).where(and(eq(schema.bookings.contactId, id), eq(schema.bookings.status, "booked"), gt(schema.bookings.startsAt, now))).orderBy(asc(schema.bookings.startsAt)).limit(1),
     getSession(), getScope(),
   ]);
+  const estimates = await db().select({ id: schema.estimates.id, number: schema.estimates.number, title: schema.estimates.title, status: schema.estimates.status, totalCents: schema.estimates.totalCents })
+    .from(schema.estimates).where(eq(schema.estimates.contactId, id)).orderBy(desc(schema.estimates.updatedAt)).limit(20);
   const quotes = orders.length ? await db().select().from(schema.quotes).where(inArray(schema.quotes.orderId, orders.map((o) => o.id))).orderBy(desc(schema.quotes.createdAt)) : [];
   const [polarPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "polar"), sql`voided_at is null`));
   const [hsPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "homestory"), sql`voided_at is null`));
@@ -112,6 +117,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
     { key: "overview", label: tl("common.common.obzor") },
     ...(isPolar ? [{ key: "polar", label: tl("clients.id.polarZapisiIAbonementy"), count: bookings.filter((b) => b.status === "booked").length }] : []),
     ...(isHs ? [{ key: "homestory", label: tl("clients.id.homestoryZakazyIKp"), count: orders.filter((o) => !["done", "cancelled"].includes(o.stage)).length, alert: debtCents > 0 }] : []),
+    { key: "history", label: tl("dedupe.history.tab") },
     { key: "files", label: tl("common.common.fayly") },
     { key: "activity", label: tl("common.common.aktivnost") },
   ];
@@ -149,6 +155,8 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
 
       <div className="mb-4"><NextStep situation={step.situation} why={step.why} primary={stepAction}
         others={[{ label: tl("clients.common.zapisatZvonokIliSoobschenie"), href: `/inbox/new?contact=${contact.id}` }, ...(isPolar ? [{ label: tl("clients.id.zapisVPolar"), href: `/bookings/new?contact=${contact.id}` }] : []), ...(isHs ? [{ label: tl("clients.id.zakazHomestory"), href: `/orders/new?contact=${contact.id}` }] : [])].filter((o) => o.href !== stepAction?.href)} /></div>
+
+      <div id="duplicate"><DuplicateBanner contactId={contact.id} /></div>
 
       <EntityTabs tabs={tabs} active={active} />
 
@@ -189,6 +197,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
                   : editor;
               })()}
             </div>
+            <ReachBlock contactId={contact.id} />
             <ConsentsBlock contactId={contact.id} canEdit={canEditProfile} />
             {isPolar && <HealthBlock contactId={contact.id} />}
             {(deals.length > 0 || convs.length > 0) && (
@@ -197,6 +206,17 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
                   {deals.map((d) => <EntityChip key={d.id} type="deal" id={d.id} label={d.title} />)}
                   {convs.slice(0, 3).map((c) => <EntityChip key={c.id} type="conversation" id={c.id} label={`${CHANNEL_LABEL[c.channel]} · ${BIZ[c.business].short}`} />)}
                 </div></div>
+            )}
+            {(deals.length > 0 || estimates.length > 0 || orders.length > 0) && (
+              <div className="card p-4" data-testid="deals-estimates">
+                {deals.length > 0 && <><h3 className="mb-1.5 text-label font-semibold text-muted">{tl("dedupe.deals.title")}</h3>
+                  <ul className="mb-3 divide-y divide-line">{deals.slice(0, 6).map((d) => <li key={d.id}><Link href={`/crm/deals/${d.id}`} className="flex items-baseline gap-2 py-1.5 text-sm hover:text-primary"><span className="min-w-0 flex-1 truncate">{d.title}</span><span className="shrink-0 text-xs text-muted">{d.status === "open" ? stageLabel(d.stage, d.business) : d.status === "won" ? tl("clients.common.vyigrana") : tl("clients.common.proigrana")}</span>{Number(d.value) > 0 && totals && <Money value={d.value} className="num shrink-0 text-xs font-semibold" />}</Link></li>)}</ul></>}
+                {(estimates.length > 0 || orders.length > 0) && <><h3 className="mb-1.5 text-label font-semibold text-muted">{tl("dedupe.deals.estimates")}</h3>
+                  <ul className="divide-y divide-line">
+                    {estimates.map((e) => <li key={e.id}><Link href={`/orders/estimates/${e.id}`} className="flex items-baseline gap-2 py-1.5 text-sm hover:text-primary"><span className="min-w-0 flex-1 truncate">{e.status === "draft" ? tl("dedupe.deals.draft") : tl("dedupe.deals.estimate", { n: e.number })}{e.title ? ` · ${e.title}` : ""}</span>{totals && e.totalCents > 0 && <span className="num shrink-0 text-xs font-semibold">{fmtMoney(e.totalCents)}</span>}</Link></li>)}
+                    {orders.slice(0, 6).map((o) => <li key={o.id}><Link href={`/orders/${o.id}`} className="flex items-baseline gap-2 py-1.5 text-sm hover:text-primary"><span className="min-w-0 flex-1 truncate">{tl("dedupe.deals.order", { n: o.number })}, {ORDER_KIND_LABEL[o.kind].toLowerCase()}</span><span className="shrink-0 text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}</span></Link></li>)}
+                  </ul></>}
+              </div>
             )}
             {showData && <Link href={`/crm/contacts/${contact.id}/data`} className="btn-ghost min-h-[44px] w-full justify-center">{tl("clients.common.dannyeKlienta")}</Link>}
             <div className="card p-4"><div className="mb-3 text-sm font-semibold">{tl("clients.id.deystviya")}</div><ContextActions contactId={contact.id} business={primaryBiz} businesses={contact.businesses.length ? contact.businesses : undefined} contactName={contact.name} /></div>
@@ -279,6 +299,11 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
           </section>
         </div>
       )}
+
+      {active === "history" && (<>
+        <UndoMerges contactId={contact.id} />
+        <ClientHistory contactId={contact.id} filter={pickHistoryFilter(sp.f)} baseHref={`/crm/contacts/${contact.id}?tab=history`} />
+      </>)}
 
       {active === "files" && <EntityFiles type="contact" id={contact.id} />}
 

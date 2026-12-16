@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { evalFormula, FormulaError, isFormula, prettyFormula, renderFx, subStep, withValues, originalFx, type Fx } from "@/lib/estimates/formula";
 import { calcEstimate, formulaOf } from "@/lib/estimates/calc";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
+import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { newBlock, newDoc, newExtra, newPosition } from "@/lib/estimates/blank";
 import { EstimateDoc, type CatalogItem } from "@/lib/estimates/types";
 import { fillDoc, refillPosition, smartPositionOf } from "@/lib/estimates/fill";
@@ -129,7 +130,8 @@ describe("smart lines carry their formulas into the document", () => {
   ] }], montage: true, delivery: { zone: "riga" as const } };
   const base = newDoc();
   base.positions = [];
-  const { doc } = fillDoc(input, DEFAULT_RULES, CATALOG, base);
+  // «Кронштейны отдельной строкой: да» («Правила»): the brackets row and its formula are checked here
+  const { doc } = fillDoc(input, { ...DEFAULT_RULES, smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } }, CATALOG, base);
   const r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
   const p = r.positions[0];
 

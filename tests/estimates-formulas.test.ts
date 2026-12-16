@@ -12,6 +12,7 @@ import { fxOfFormula, wordsFormula } from "@/lib/estimates/formulas/display";
 import { suggestLines, SMART_CATALOG_SEED, type SmartInput, type SmartItem, type SmartPosition } from "@/lib/estimates/smart";
 import { calcEstimate, autoQuantities } from "@/lib/estimates/calc";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
+import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { newBlock, newDoc, newExtra, newPosition } from "@/lib/estimates/blank";
 import { sellBy } from "@/lib/suppliers/formula";
 import { anwisSellBy, DEFAULT_ANWIS_RULES, anwisSell } from "@/lib/suppliers/anwis/formula";
@@ -121,7 +122,8 @@ describe("parity: version 1 of every slot is exactly the code (ESTIMATE_FORMULA_
     const r = rnd(20261216);
     for (let i = 0; i < 3000; i++) {
       const input = randomInput(r);
-      expect(() => suggestLines(input, CATALOG, DEFAULT_RULES), JSON.stringify(input)).not.toThrow();
+      // every other one with «Кронштейны отдельной строкой: да» («Правила»), so the brackets slot is reached too
+      expect(() => suggestLines(input, CATALOG, i % 2 ? { ...DEFAULT_RULES, smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } } : DEFAULT_RULES), JSON.stringify(input)).not.toThrow();
     }
   });
   it("2000 random editor blocks and montages (calc.ts) and supplier prices", () => {

@@ -336,11 +336,16 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
 
 /** The repeat of a patterned fabric (owner 16.12), m: the code's number behind the registry slot «fabric.repeat» (version 1). */
 export const REPEAT_M = 0.5;
-/** Is the fabric patterned: said on the item (true / false), else its family's mark (IKS 968A). */
-export const isPatterned = (it: Pick<CurtainItem, "patterned">, fam: Pick<CompiledFamily, "patterned"> | null) => it.patterned ?? fam?.patterned ?? false;
+/** «С рисунком» of the price list (owner 16.12): ticked / unticked on the fabric's row; undefined — not set there. */
+export function catalogPatterned(catalog: readonly CatalogItem[], fabric: string): boolean | undefined {
+  const v = lookup(catalog, ["fabric"], fabric)?.item.data?.patterned;
+  return typeof v === "boolean" ? v : undefined;
+}
+/** Is the fabric patterned: said on the item (true / false), else the price list's «с рисунком», else its family's mark (IKS 968A). */
+export const isPatterned = (it: Pick<CurtainItem, "patterned">, fam: Pick<CompiledFamily, "patterned"> | null, listed?: boolean) => it.patterned ?? listed ?? fam?.patterned ?? false;
 /** The repeat added once to a fabric line: slot «fabric.repeat» on «с_рисунком». */
 function repeatOf(ctx: Ctx, it: CurtainItem, fam: CompiledFamily | null, seen: Custom[]): number {
-  const pat = isPatterned(it, fam);
+  const pat = isPatterned(it, fam, catalogPatterned(ctx.catalog, it.fabric));
   return rq(sv(ctx, "fabric.repeat", { pat: pat ? 1 : 0 }, pat ? REPEAT_M : 0, seen));
 }
 /** «; + 0.50 раппорт (ткань с рисунком) = 7.4 м» — the repeat in the fabric line's «why». */
@@ -735,7 +740,9 @@ function corniceLines(it: CorniceItem, ii: number, pos: SmartPosition, ctx: Ctx)
   markCustom(out[0], cR);
   if (railCost !== null) ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: railCost, sum: lineSum(railM, railCost), why: why("cost.tkalns") });
   else ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: null, sum: null, why: why("cost.unknown") });
-  if (it.brackets !== false && (pr.bracket || (it.brackets && it.brackets.price !== undefined))) {
+  // brackets only when said («8 кронштейнов») or when «Правила» → «Кронштейны отдельной строкой: да» (owner 16.12: default no)
+  const saidBrackets = !!it.brackets && typeof it.brackets === "object";
+  if (it.brackets !== false && (saidBrackets || R.bracketsLine === true) && (pr.bracket || (it.brackets && it.brackets.price !== undefined))) {
     const cB: Custom[] = [];
     const auto = sv(ctx, "cornice.brackets", { B: L, bpm: R.bracketsPerM }, Math.max(2, Math.round(L * R.bracketsPerM)), cB);
     const qty = (it.brackets && it.brackets.qty) ?? auto;

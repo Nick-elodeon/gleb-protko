@@ -238,6 +238,18 @@ export async function saveDefault(key: string, value: number, who: string): Prom
   return { key, value };
 }
 
+/**
+ * «Правила» → «Кронштейны отдельной строкой: да / нет» (owner 16.12; default no): stored as `rules.smart.bracketsLine`, read by the fill of
+ * NEW estimates (saved estimates keep their frozen rules).
+ */
+export async function saveBracketsLine(on: boolean, who: string): Promise<{ bracketsLine: boolean }> {
+  const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));
+  const stored = { ...((r?.rules ?? {}) as Record<string, unknown>) };
+  const { smartRulesOf } = await import("./smart/rules");
+  await saveRules({ ...stored, smart: { ...smartRulesOf(stored.smart), bracketsLine: on } }, `brackets line ${on ? "on" : "off"}: ${who}`);
+  return { bracketsLine: on };
+}
+
 export async function calcContext(): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
   const [catalog, formulas] = await Promise.all([loadCatalog(), currentFormulas()]);
   const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));

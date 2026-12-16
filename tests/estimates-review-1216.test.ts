@@ -9,6 +9,7 @@ import { applyChoice, fillDoc, mergeHandEdits, refillPosition, smartPositionOf, 
 import { calcEstimate } from "@/lib/estimates/calc";
 import { extraKey, newBlock, newDoc, newExtra, newPosition } from "@/lib/estimates/blank";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
+import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { applyOps, diffDocs } from "@/lib/estimates/assistant-ops";
 import { markExtras } from "@/lib/estimates/assistant";
 import { SMART_CATALOG_SEED, type SmartInput, type SmartPosition } from "@/lib/estimates/smart";
@@ -18,7 +19,8 @@ import seed from "@/lib/estimates/seed-catalog.json";
 import type { CatalogItem, EstimateDoc, PositionInput } from "@/lib/estimates/types";
 
 const CATALOG = [...SMART_CATALOG_SEED.map((x) => ({ ...x, id: x.code })), ...(seed as { items: Omit<CatalogItem, "id">[] }).items.map((i) => ({ ...i, id: i.code }))] as CatalogItem[];
-const R = DEFAULT_RULES;
+/** «Кронштейны отдельной строкой: да» («Правила», owner 16.12; default no): these cases are about the bracket row. */
+const R = { ...DEFAULT_RULES, smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } };
 
 /** №437 as the fill made it: Viesistaba 3.78 × 2.494 (Serim 28 tulle 1:2, MV 2282 pair 1:1.7 cut by height, KS balts), 2.98 × 2.79. */
 function doc437(): EstimateDoc {

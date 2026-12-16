@@ -15,13 +15,16 @@ import { buildSmartDoc, checkModelOutput, EstimateParseOutput, roughParse, smart
 import { smartInputFromParse } from "@/lib/estimates/fill";
 import { newDoc } from "@/lib/estimates/blank";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
+import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { suggestLines, SMART_CATALOG_SEED, type CurtainItem, type SmartLine, type SmartPosition } from "@/lib/estimates/smart";
 import { colourOf, cornicePhraseOf, corniceOf, fabricPriceOf, heightsOf, isRealFact, ownText, panelsOf, ratioOf, sidePanelOf, waveTapeOf, windowsOf } from "@/lib/estimates/said";
 import type { CatalogItem } from "@/lib/estimates/types";
 import { renderFx } from "@/lib/estimates/formula";
 
 const CATALOG = SMART_CATALOG_SEED.map((x) => ({ ...x, id: x.code })) as CatalogItem[];
-const run = (out: EstimateParseOutput) => suggestLines(smartInputOf(out), CATALOG);
+/** «Кронштейны отдельной строкой: да» («Правила»): the cases check the bracket colour that goes with the rail. */
+const BR = { ...DEFAULT_RULES, smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } };
+const run = (out: EstimateParseOutput) => suggestLines(smartInputOf(out), CATALOG, BR);
 const lines = (out: EstimateParseOutput, pi = 0) => run(out).positions[pi].lines;
 const one = (l: SmartLine[], kind: SmartLine["kind"]) => { const f = l.filter((x) => x.kind === kind); expect(f, kind).toHaveLength(1); return f[0]; };
 const docOf = (out: EstimateParseOutput) => { const d = newDoc({}, DEFAULT_RULES); d.positions = []; return buildSmartDoc(out, DEFAULT_RULES, CATALOG, d).doc; };

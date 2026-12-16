@@ -13,6 +13,8 @@ import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS, type BlockKind, type CatalogKind, type EstimateRules } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
+import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
+import { TULLE_HALF } from "@/lib/estimates/ux-chips";
 import { t } from "@/i18n";
 
 type Tab = "fabric" | "tape" | "service" | "tkalns" | "roman" | "rates" | "montage" | "delivery";
@@ -20,6 +22,10 @@ const eur = (c: number | null | undefined) => (c === null || c === undefined ? "
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const KIND_LABEL = (k: BlockKind) => ({ tulle: t("estimates.ui.kindTulle"), curtain: t("estimates.ui.kindCurtain"), blackout: t("estimates.ui.kindBlackout"), roman: t("estimates.ui.kindRoman"), other: t("estimates.ui.kindOther") })[k];
+const foldName = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** «С рисунком» of a fabric row: ticked / unticked here, else the fabric family's mark (IKS 968A) — what the estimate counts with. */
+const patternedOf = (x: CatalogRow) => typeof x.data.patterned === "boolean" ? x.data.patterned
+  : DEFAULT_SMART_RULES.families.some((f) => f.patterned && (() => { try { return new RegExp(f.pattern, "u").test(foldName(x.name)); } catch { return false; } })());
 const SERVICE_KINDS: CatalogKind[] = ["service", "rail", "blind", "hardware"];
 const SERVICE_LABEL = (k: string) => ({ service: t("estimates.prices.kService"), rail: t("estimates.prices.kRail"), blind: t("estimates.prices.kBlind"), hardware: t("estimates.prices.kHardware") } as Record<string, string>)[k] ?? k;
 
@@ -43,6 +49,17 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
       const r = await api<{ item: CatalogRow }>("/api/estimates/catalog", { method: "POST", body: { op: "create", kind, name: t("estimates.prices.newName"), ...extra } });
       setItems((xs) => [r.item, ...xs]);
       setQ("");
+    } catch (e) { toast.error(e); }
+  };
+  /** «−50 % всем найденным» / «без скидки»: the steady discount of every fabric the search shows (a group: «peri», «tull»…). */
+  const groupDiscount = async (d: number) => {
+    const list = rows.filter((x) => x.active && (num(x.data.discount) ?? 0) !== d);
+    if (!list.length || !window.confirm(d ? t("estux.group.halfConfirm", { n: list.length, d: TULLE_HALF }) : t("estux.group.noneConfirm", { n: list.length }))) return;
+    try {
+      const done = await Promise.all(list.map((x) => api<{ item: CatalogRow }>("/api/estimates/catalog", { method: "POST", body: { op: "update", id: x.id, data: { discount: d } } })));
+      const byId = new Map(done.map((r) => [r.item.id, r.item]));
+      setItems((xs) => xs.map((x) => byId.get(x.id) ?? x));
+      toast.ok(t("estux.group.done", { n: done.length }));
     } catch (e) { toast.error(e); }
   };
   const saveRules = async (next: EstimateRules) => {
@@ -91,6 +108,12 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
           <label className="flex items-center gap-1.5 text-small"><input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} />{t("estimates.prices.showRemoved")}</label>
           {!ro && tab !== "roman" && <button type="button" className="btn-ghost" onClick={() => void create(tab === "service" ? "service" : (tab as CatalogKind), tab === "fabric" ? { data: { blockKind: "curtain" } } : {})}>+ {t("estimates.prices.add")}</button>}
           <span className="text-micro text-muted">{t("estimates.prices.count", { n: rows.length })}</span>
+          {!ro && tab === "fabric" && q.trim() && rows.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1.5" data-group-discount="">
+              <button type="button" className="btn-quiet" onClick={() => void groupDiscount(TULLE_HALF)}>{t("estux.group.half", { d: TULLE_HALF, n: rows.length })}</button>
+              <button type="button" className="btn-quiet" onClick={() => void groupDiscount(0)}>{t("estux.group.none")}</button>
+            </span>
+          )}
         </div>
       )}
 
@@ -98,7 +121,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
       {tab === "fabric" && (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[1000px] text-small">
-            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th><Th r>{t("estimates.prices.sell")}</Th><Th r>{t("estimates.prices.steadyDiscount")}</Th>{canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th /></tr></thead>
+            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th><Th r>{t("estimates.prices.sell")}</Th><Th r>{t("estimates.prices.steadyDiscount")}</Th>{canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th>{t("estux.pattern.col")}</Th><Th /></tr></thead>
             <tbody>
               {rows.map((x) => (
                 <tr key={x.id} className={clsx("border-t border-line", !x.active && "opacity-50")}>
@@ -115,6 +138,8 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
                   <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollWidth")} disabled={ro} value={num(x.data.rollWidth)} max={10} onChange={(v) => void patch(x.id, { data: { rollWidth: v } })} /></td>
                   <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollHeight")} disabled={ro} value={num(x.data.rollHeight)} max={10} onChange={(v) => void patch(x.id, { data: { rollHeight: v } })} /></td>
                   <td className="w-20 px-2"><NumCell label={t("estimates.prices.ratio")} disabled={ro} value={num(x.data.fold)} max={6} onChange={(v) => void patch(x.id, { data: { fold: v } })} /></td>
+                  <td className="w-24 px-2"><label className="inline-flex items-center gap-1.5 whitespace-nowrap text-micro text-ink-2" title={t("estux.pattern.colHint")}>
+                    <input type="checkbox" aria-label={`${t("estux.pattern.col")}: ${x.name}`} disabled={ro} checked={patternedOf(x)} onChange={(e) => void patch(x.id, { data: { patterned: e.target.checked } })} />+0,50</label></td>
                   <td className="w-16 px-2 text-center">{removeBtn(x)}</td>
                 </tr>
               ))}

@@ -33,6 +33,9 @@ export const SLOTS: readonly SlotDef[] = [
   S("curtain.passes", "curtain", "count", ["hem", "tp", "hp", "p0", "velvet", "tulle", "blackout"], "если(подгиб > 0; проходы_ленты + проходы_подгиба; проходы_обычно)"),
   S("curtain.edges", "curtain", "count", ["hcut", "n", "N", "drops"], "если(крой_по_высоте; если(полотна = 2; 4 × округлить_вверх(отрезы ÷ 2); 2 × отрезы); 2 × полотна × окна)"),
   S("curtain.work", "curtain", "m", ["H", "edges", "A", "L", "p", "lined", "byA", "velvet", "tulle", "blackout"], "(высота × швы + если(по_ткани; ткань; лента) × проходы) × если(подкладка; 2; 1)"),
+  // owner 16.12: «если ткань с рисунком — у неё обязательно будет раппорт; добавлять 50 см ко всему объёму этой ткани» — once per fabric
+  // line of a block (curtain / tulle / blackout and the main fabric of a combined curtain), never per drop; metres typed by hand win
+  S("fabric.repeat", "curtain", "m", ["pat"], "если(с_рисунком; 0.5; 0)"),
   S("curtain.hooks", "curtain", "pcs", ["W", "n", "hpm"], "полотна × округлить_вверх(ширина ÷ полотна × крючков_на_метр)", "window"),
   // ---- combined curtain: main fabric on top + a band of another fabric at the bottom (owner 16.12, №439; smart/index.ts comboLines)
   S("combo.pieces", "combo", "count", ["W", "k", "rw", "n"], "макс(полотна; округлить(ширина × сборка ÷ ширина_рулона); округлить_вверх(ширина × 1.7 ÷ ширина_рулона))"),
@@ -136,7 +139,7 @@ const EXAMPLE: Record<string, number> = {
   H: 2.6, W: 2.4, B: 2.4, L: 5.1, A: 5, n: 2, k: 2, N: 1, rw: 1.4, a: 0.25, d: 0.3, top: 0.1, hem: 0, drops: 4, tol: 0.2, e: 0.1, edges: 4, p: 3, tp: 2, hp: 3, p0: 3,
   lined: 0, byA: 0, hcut: 0, tulle: 0, velvet: 0, blackout: 0, ceilA: 1, hpm: 15, step: 0.05, pieces: 1, blinds: 1, s3: 1, per: 0, vert: 0, bottom: 0, sm: 2,
   cell: 40, mk: 2.42, area: 2, pm2: 60, minp: 60, rows: 2, bpm: 1.7, curtains: 2, rail: 4.8, prm: 16, cw: 0, ex: 0, pex: 10, pb: 30, add: 0, zone: 20,
-  join: 2.1, flat: 9, deco: 1, base: 2.4, kh: 2, km: 2, hasTape: 1, hasHooks: 1, radd: 0.35, pmb: 0, pur: 61.78, vat: 1.21, disc: 0.3, list: 100,
+  join: 2.1, flat: 9, deco: 1, pat: 1, base: 2.4, kh: 2, km: 2, hasTape: 1, hasHooks: 1, radd: 0.35, pmb: 0, pur: 61.78, vat: 1.21, disc: 0.3, list: 100,
 };
 /** The example values of the words a slot reads. */
 export function exampleVars(key: string): EvalVars {

@@ -25,6 +25,7 @@
   "formulas.slot.curtain.edges": "Вертикальные швы (кромки)",
   "formulas.slot.curtain.work": "Пошив (м)",
   "formulas.slot.curtain.hooks": "Крючки (шт., на одно окно)",
+  "formulas.slot.fabric.repeat": "Раппорт ткани с рисунком (м, один раз на ткань блока)",
   "formulas.slot.combo.pieces": "Куски основной ткани (по высотам)",
   "formulas.slot.combo.sewn": "Ширина сшитого полотна (м)",
   "formulas.slot.combo.flat": "Ширина полотна (м)",

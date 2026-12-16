@@ -25,6 +25,7 @@
   "formulas.slot.curtain.edges": "Vertikālās šuves (malas)",
   "formulas.slot.curtain.work": "Šūšana (m)",
   "formulas.slot.curtain.hooks": "Āķi (gab., vienam logam)",
+  "formulas.slot.fabric.repeat": "Raksta raports audumam ar rakstu (m, vienreiz uz bloka audumu)",
   "formulas.slot.combo.pieces": "Pamatauduma gabali (pēc augstuma)",
   "formulas.slot.combo.sewn": "Sašūtā auduma platums (m)",
   "formulas.slot.combo.flat": "Auduma platums (m)",

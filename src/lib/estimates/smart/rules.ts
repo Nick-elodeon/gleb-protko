@@ -30,6 +30,8 @@ export const SmartFamily = z.object({
   ceilDrops: z.boolean().optional(),
   /** Height range where both cuts are seen: the UI asks. */
   ambiguous: z.tuple([m, m]).optional(),
+  /** A patterned fabric (owner 16.12): it has a repeat → +0.50 m once to its metres (registry slot «fabric.repeat»). */
+  patterned: z.boolean().optional(),
 });
 export type SmartFamily = z.infer<typeof SmartFamily>;
 
@@ -96,6 +98,8 @@ export const DEFAULT_SMART_RULES: SmartRules = {
     { key: "luxe", pattern: "^luxe vel", role: "velvet", maxH: 2.8, dropWidth: 2.8 },
     { key: "draper", pattern: "^draper", role: "curtain", maxH: 3.35, dropWidth: 3.1, workKey: "draper", tapeLabel: "1:2", passes: 5, dropAllowance: 0.3, allowance: 0.7 },
     { key: "angelo", pattern: "^(elara|angelo)", role: "blackout", maxH: 2.8, dropWidth: 2.8 },
+    // IKS 968A is patterned (owner 16.12, смета №439: main fabric 6.90 + 0.50 repeat = 7.40); otherwise as the IKS family
+    { key: "iks968", pattern: "^iks\\s*968", role: "curtain", maxH: 3.09, dropWidth: 2.8, ambiguous: [2.9, 3.1], patterned: true },
     { key: "iks", pattern: "^(iks|10[2-5]\\d\\b)", role: "curtain", maxH: 3.09, dropWidth: 2.8, ambiguous: [2.9, 3.1] },
     { key: "client", pattern: "^klienta", role: "curtain", maxH: 2.95, dropWidth: 2.8 },
   ],

@@ -65,6 +65,8 @@ export const CTX_WORDS = {
   join: { ru: "стык", lv: "salaidums", alias: ["высота_стыка", "salaiduma_augstums"] },
   flat: { ru: "плоская_ширина", lv: "plakanais_platums", alias: ["ширина_полотна"] },
   deco: { ru: "с_декором", lv: "ar_dekoru", alias: ["с_бахромой"] },
+  // a patterned fabric has a repeat (owner 16.12): +0.50 once to that fabric's metres
+  pat: { ru: "с_рисунком", lv: "ar_rakstu", alias: ["с_раппортом"] },
 } as const satisfies Record<string, { ru: string; lv: string; alias: readonly string[] }>;
 export type CtxKey = keyof typeof CTX_WORDS;
 export const CTX_KEYS = Object.keys(CTX_WORDS) as CtxKey[];

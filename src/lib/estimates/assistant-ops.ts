@@ -41,6 +41,7 @@ export const ItemSet = z.object({
   rollWidth: z.number().positive().max(5).meta({ description: "Ширина ткани (рулона), м" }),
   passes: z.number().int().min(1).max(12).meta({ description: "Горизонтальных швов" }),
   hem: z.number().positive().max(0.5).meta({ description: "Двойной подгиб низа, м" }),
+  patterned: z.boolean().meta({ description: "Ткань с рисунком / с раппортом («ткань с рисунком», «у неё раппорт», «ar rakstu»): true → к метрам этой ткани один раз + 0.50 раппорт; false — однотонная (без раппорта)" }),
   priceEur: eurN.nullable().meta({ description: "Цена за единицу, € (ткань — за метр, жалюзи — за штуку, карниз — за метр); null — вернуть цену из прайса" }),
   discount: z.number().min(0).max(100).meta({ description: "Скидка на строку, %" }),
   workPriceEur: eurN.meta({ description: "Цена пошива за метр строчки, €" }),
@@ -245,6 +246,7 @@ export function setItemFields(it: SmartItem, s: ItemSet): void {
     if (s.rollWidth !== undefined) it.rollWidth = s.rollWidth;
     if (s.passes !== undefined) it.passes = s.passes;
     if (s.hem !== undefined) it.hem = s.hem;
+    if (s.patterned !== undefined) it.patterned = s.patterned;
     if (s.workPriceEur !== undefined) it.workPrice = cents(s.workPriceEur);
     if (s.tape === null) delete it.tape; else if (s.tape !== undefined) it.tape = s.tape;
     if (s.tapePriceEur !== undefined) it.tapePrice = cents(s.tapePriceEur);

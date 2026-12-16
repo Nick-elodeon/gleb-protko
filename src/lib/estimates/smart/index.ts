@@ -271,6 +271,10 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     lFx = { t: "{n} × {rw}", v: { n, rw }, k: rollSaid !== undefined ? {} : { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
   }
   if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; cF.length = 0; if (cut === "width") { cL.length = 0; L = sv(ctx, "curtain.tape.width", { A, e: R.tapeExtraPerPiece, N: nw, n: panels }, rq(A + R.tapeExtraPerPiece * nw), cL); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
+  // owner 16.12: a patterned fabric has a repeat — + 0.50 m ONCE to this fabric line (the tape, sewing and lining keep the plain metres);
+  // metres typed by hand win (nothing is added on top)
+  const cR: Custom[] = [];
+  const rep = it.fabricQty !== undefined ? 0 : repeatOf(ctx, it, fam, cR);
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
@@ -302,8 +306,9 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const workKey = base.workKey ?? (wRole === "tulle" ? "tulle" : wRole === "velvet" ? "velvet" : "dense");
   const workP = it.workPrice !== undefined ? { price: it.workPrice, needs: false } : priced(ctx, `work:${workKey}`);
   const hookP = priced(ctx, "hook");
+  if (rep && aFx) aFx = { ...aFx, t: `${aFx.t} + {r}`, v: { ...aFx.v, r: rep } };
   const out: SmartLine[] = [
-    line("fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, aWhy + (fp.discountPct ? why("disc.steady", { d: fmt(fp.discountPct) }) : "") + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined),
+    line("fabric", "Audums", it.fabric, rq(A + rep), "m", fp.price, fp.discountPct, aWhy + repeatWhy(rep, A) + (fp.discountPct ? why("disc.steady", { d: fmt(fp.discountPct) }) : "") + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined),
   ];
   if (lined) out.push(liningLine(ctx, it.lining!, A, ii));
   const np = (p: { needs: boolean }) => (p.needs ? why("needs.price") : "");
@@ -318,16 +323,28 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     else if (l.kind === "tape" && lFx) l.fx = lFx;
     else if (l.kind === "work") l.fx = wFx;
     else if (l.kind === "hooks") l.fx = hFx;
-    if (l.kind === "fabric") markCustom(l, cF, cD);
+    if (l.kind === "fabric") markCustom(l, cF, [...cD, ...cR]);
     else if (l.kind === "tape") markCustom(l, cL);
     else if (l.kind === "work") markCustom(l, cW, cP);
     else if (l.kind === "hooks") markCustom(l, cH.slice(-1));
   }
   const hookCost = ctx.P.cost("hook");
   ctx.cost.push({ name: "Furnitūra", qty: hooks, unitCost: hookCost, sum: hookCost === null ? null : lineSum(hooks, hookCost), why: why("cost.hooks") });
-  ctx.cost.push({ name: `Audums ${it.fabric}`, qty: A, unitCost: null, sum: null, why: why("cost.unknown") });
+  ctx.cost.push({ name: `Audums ${it.fabric}`, qty: rq(A + rep), unitCost: null, sum: null, why: why("cost.unknown") });
   return out;
 }
+
+/** The repeat of a patterned fabric (owner 16.12), m: the code's number behind the registry slot «fabric.repeat» (version 1). */
+export const REPEAT_M = 0.5;
+/** Is the fabric patterned: said on the item (true / false), else its family's mark (IKS 968A). */
+export const isPatterned = (it: Pick<CurtainItem, "patterned">, fam: Pick<CompiledFamily, "patterned"> | null) => it.patterned ?? fam?.patterned ?? false;
+/** The repeat added once to a fabric line: slot «fabric.repeat» on «с_рисунком». */
+function repeatOf(ctx: Ctx, it: CurtainItem, fam: CompiledFamily | null, seen: Custom[]): number {
+  const pat = isPatterned(it, fam);
+  return rq(sv(ctx, "fabric.repeat", { pat: pat ? 1 : 0 }, pat ? REPEAT_M : 0, seen));
+}
+/** «; + 0.50 раппорт (ткань с рисунком) = 7.4 м» — the repeat in the fabric line's «why». */
+const repeatWhy = (rep: number, A: number) => (rep ? why("fabric.repeat", { r: rep.toFixed(2), q: fmt(rq(A + rep)) }) : "");
 
 /** Combined curtain (owner 16.12, №439): the code's numbers behind the registry slots «combo.*» (version 1 = these). */
 export const COMBO = { mainRoll: 3, mainAdd: 0.2, bottomAdd: 0.2, trimAddPerPanel: 0.2, liningAdd: 0.3, tapeAddPerPanel: 0.2, linedWork: 1.5, minFold: 1.7, tapePasses: 2, joinPasses: 2, hemPasses: 1, trimPasses: 2 } as const;
@@ -378,7 +395,11 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
   // owner 16.12: the sewn width is the rail × fold (the last piece is cut down), never more than the pieces give →
   // the velvet bottom, blackout lining, decorative and heading tape run along it (3.85 × 2 = 7.70 → velvet 7.90)
   const sewn = sv(ctx, "combo.sewn", { flat, W, k }, rq(Math.min(flat, W * k)), cF);
-  const A = joinOk ? sv(ctx, "combo.fabric", { pieces, join: join!, H }, rq(pieces * (join! + COMBO.mainAdd)), cF) : 0;
+  const A0 = joinOk ? sv(ctx, "combo.fabric", { pieces, join: join!, H }, rq(pieces * (join! + COMBO.mainAdd)), cF) : 0;
+  // metres typed by hand win; else a patterned main fabric gets its repeat once (№439: IKS 968A 6.90 + 0.50 = 7.40)
+  const cR: Custom[] = [];
+  const rep = it.fabricQty === undefined && joinOk ? repeatOf(ctx, it, fam, cR) : 0;
+  const A = it.fabricQty ?? rq(A0 + rep);
   const B = sv(ctx, "combo.bottom", { flat: sewn, H, join: joinOk ? join! : H }, rq(sewn + COMBO.bottomAdd), cB);
   // the bottom band is taken along its length and turned up to the join: its roll must hold the band twice
   const band = joinOk ? rq(H - join!) : null;
@@ -411,9 +432,9 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
   const piecesWhy = why("combo.pieces", { w: fmt(W), k: fmt(k), rw: fmt(rw), raw: fmt(rq((W * k) / rw)), n: pieces, flat: fmt(flat), f: fmt(fold) });
   const out: SmartLine[] = [];
   const main = line("fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct,
-    (joinOk ? why("combo.fabric", { n: pieces, join: fmt(join!), add: fmt(COMBO.mainAdd), q: fmt(A) }) : why("combo.noJoin")) + "; " + piecesWhy + np(fp), ii, nd(fp));
-  if (joinOk) main.fx = { t: "{n} × ({j} + {a})", v: { n: pieces, j: join!, a: COMBO.mainAdd } };
-  markCustom(main, cF.filter((c) => c.key === "combo.fabric"), cF.filter((c) => c.key !== "combo.fabric"));
+    (it.fabricQty !== undefined ? why("src.manualQty", { auto: fmt(A0) }) : joinOk ? why("combo.fabric", { n: pieces, join: fmt(join!), add: fmt(COMBO.mainAdd), q: fmt(A0) }) + repeatWhy(rep, A0) : why("combo.noJoin")) + "; " + piecesWhy + np(fp), ii, nd(fp));
+  if (joinOk && it.fabricQty === undefined) main.fx = rep ? { t: "{n} × ({j} + {a}) + {r}", v: { n: pieces, j: join!, a: COMBO.mainAdd, r: rep } } : { t: "{n} × ({j} + {a})", v: { n: pieces, j: join!, a: COMBO.mainAdd } };
+  if (it.fabricQty === undefined) markCustom(main, cF.filter((c) => c.key === "combo.fabric"), [...cF.filter((c) => c.key !== "combo.fabric"), ...cR]);
   out.push(main);
   const bl = line("bottom", "Audums (apakša)", b.fabric.trim(), B, "m", bp.price, bp.discountPct, why("combo.bottom", { flat: fmt(sewn), add: fmt(COMBO.bottomAdd), q: fmt(B), band: band !== null ? fmt(band) : "?" }) + np(bp), ii, nd(bp));
   bl.fx = { t: "{F} + {a}", v: { F: flat, a: COMBO.bottomAdd } };

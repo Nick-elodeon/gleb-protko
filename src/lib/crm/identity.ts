@@ -167,10 +167,12 @@ export async function findByIdentities(items: IdentityInput[], q: Q = db()): Pro
   const phones = by("phone"), emails = by("email"), igIds = by("ig_id"), tgIds = by("tg_id");
   const idConds = list.map((i) => and(eq(I.kind, i.kind), eq(I.value, i.value)));
   const viaIdent = await q.select({ contactId: I.contactId, kind: I.kind }).from(I).where(or(...idConds));
-  const direct = await q.select({ id: C.id }).from(C).where(or(
+  // only kinds that are card fields; none of them (e.g. only a Messenger PSID) — no query (an empty `or()` would match every card)
+  const fieldConds = [
     phones.length ? inArray(C.phone, phones) : undefined, emails.length ? inArray(C.email, emails) : undefined,
     igIds.length ? inArray(C.igUserId, igIds) : undefined, tgIds.length ? inArray(C.telegramId, tgIds) : undefined,
-  ));
+  ].filter((x) => x !== undefined);
+  const direct = fieldConds.length ? await q.select({ id: C.id }).from(C).where(or(...fieldConds)) : [];
   const via = new Map<string, Set<IdentityKind>>();
   for (const r of viaIdent) (via.get(r.contactId) ?? via.set(r.contactId, new Set()).get(r.contactId)!).add(r.kind);
   for (const r of direct) if (!via.has(r.id)) via.set(r.id, new Set());

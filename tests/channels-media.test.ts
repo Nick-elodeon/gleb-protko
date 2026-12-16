@@ -324,6 +324,25 @@ describe("шаблоны WhatsApp", () => {
     await out.syncTemplates(list.accountId!);
     expect((await out.approvedTemplates("homestory")).templates[0].id).toBe(list.templates[0].id);
   });
+
+  it("sendWhatsAppTemplate (mig-all): approved template to any number; the team invite uses `team_invite` when Meta approved it", async () => {
+    const { sendWhatsAppTemplate } = await import("@/lib/crm/channels");
+    await expect(sendWhatsAppTemplate("homestory", "+371 2000 0099", "team_invite", ["Анна", "https://x", "72"])).rejects.toThrow(/не одобрен/);
+    await expect(sendWhatsAppTemplate("homestory", "12", "zamer_reminder", ["a", "b"])).rejects.toThrow(/Неверный номер/);
+    await expect(sendWhatsAppTemplate("homestory", "+371 2000 0099", "zamer_reminder", ["Анна"])).rejects.toThrow(/заполните все поля/);
+    calls.length = 0;
+    expect(await sendWhatsAppTemplate("homestory", "+371 2000 0099", "zamer_reminder", ["Анна", "завтра"])).toMatch(/^wamid\./);
+    expect(calls.find((c) => c.url.endsWith("/1110001/messages"))!.body).toMatchObject({ to: "37120000099", type: "template", template: { name: "zamer_reminder" } });
+    templates.push({ name: "team_invite", language: "ru", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "{{1}}, вас пригласили: {{2}} ({{3}} ч)" }] });
+    await out.approvedTemplates("homestory", { refresh: true });
+    const { deliverInvite } = await import("@/lib/team/invite-send");
+    calls.length = 0;
+    const o = await deliverInvite({ channel: "whatsapp", contact: "+371 2000 0098", nameHint: "", businesses: ["homestory"], locale: "ru" } as never, "https://panel/invite/abc");
+    expect(o).toEqual({ status: "sent", channel: "whatsapp" });
+    const sent = calls.find((c) => c.url.endsWith("/1110001/messages"))!.body as { template: { name: string; components: { parameters: { text: string }[] }[] } };
+    expect(sent.template.name).toBe("team_invite");
+    expect(sent.template.components[0].parameters.map((x) => x.text)).toEqual(["коллега", "https://panel/invite/abc", "72"]);
+  });
 });
 
 describe("Facebook Messenger", () => {
@@ -348,6 +367,54 @@ describe("Facebook Messenger", () => {
     const contacts = await D().select().from(S().contacts).where(eq(S().contacts.id, conv.contactId));
     expect(contacts[0].name).toBe("Ilze B.");
     expect(await D().select().from(S().contacts).where(eq(S().contacts.source, "messenger"))).toHaveLength(1);
+  });
+
+  it("mig-all: the PSID is an identity of the client (merge / duplicates see it); WhatsApp wa_id too", async () => {
+    const conv = await convOf("messenger", "PSID1");
+    const ids = await D().select().from(S().contactIdentities).where(eq(S().contactIdentities.contactId, conv.contactId));
+    expect(ids.find((i) => i.kind === "messenger_psid")).toMatchObject({ value: "PSID1", channel: "messenger", business: "homestory" });
+    const wa = await convOf("whatsapp", "37120000001");
+    const waIds = await D().select().from(S().contactIdentities).where(eq(S().contactIdentities.contactId, wa.contactId));
+    expect(waIds.find((i) => i.kind === "wa_id")?.value).toBe("37120000001");
+  });
+
+  it("mig-all: Messenger / Instagram to a page or account no business owns → «Не распределено» (files noted, not downloaded)", async () => {
+    const { listUnrouted } = await import("@/lib/crm/unrouted");
+    const { resolveBusinessForAccount } = await import("@/lib/crm/routing");
+    expect(await resolveBusinessForAccount("messenger", "PAGE_HS")).toBe("homestory");
+    expect(await resolveBusinessForAccount("facebook", "PAGE_HS")).toBe("homestory");
+    expect(await resolveBusinessForAccount("messenger", "PAGE_X")).toBeNull();
+    const before = (await listUnrouted()).length;
+    calls.length = 0;
+    await hooks.handleMeta({ object: "page", entry: [{ id: "PAGE_X", time: Date.now(), messaging: [{ sender: { id: "PSIDX" }, recipient: { id: "PAGE_X" }, timestamp: Date.now(), message: { mid: "mid.x1", text: "Привет", attachments: [{ type: "image", payload: { url: "https://scontent.xx.fbcdn.net/v/x.png" } }] } }] }] } as never);
+    await hooks.handleMeta({ object: "instagram", entry: [{ id: "IG_X", time: Date.now(), messaging: [{ sender: { id: "IGU1" }, recipient: { id: "IG_X" }, timestamp: Date.now(), message: { mid: "ig.x1", text: "Цена?" } }] }] } as never);
+    const q = await listUnrouted();
+    expect(q.length - before).toBe(2);
+    expect(q.find((m) => m.channel === "messenger")).toMatchObject({ accountId: "PAGE_X", threadId: "PSIDX" });
+    expect(q.find((m) => m.channel === "messenger")!.text).toMatch(/Привет\n\[файлов: 1/);
+    expect(q.find((m) => m.channel === "instagram")).toMatchObject({ accountId: "IG_X", text: "Цена?" });
+    expect(calls.some((c) => c.url.includes("fbcdn"))).toBe(false);
+    expect(await convOf("messenger", "PSIDX")).toBeUndefined();
+  });
+
+  it("mig-all: «Переезд» sees the connected channels of «Каналы»", async () => {
+    const { liveChannels } = await import("@/lib/import/bitrix/migration");
+    const live = await liveChannels();
+    expect(live.facebook).toBe(true); // Messenger page of HomeStory is connected above
+    expect(live.whatsapp).toBe(true); // HomeStory (Meta) and Polar (360dialog) numbers are connected above
+    expect(live.instagram).toBe(false); // no Instagram account of either business
+  });
+
+  it("mig-all: «Сделать смету из переписки» takes the photos the panel stored (WhatsApp / Messenger files)", async () => {
+    const conv = await convOf("messenger", "PSID1");
+    const sharp = (await import("sharp")).default;
+    const real = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#ccc" } }).jpeg().toBuffer();
+    const f = await media.storeDialogFile({ buf: real, name: "okno.jpg", conversationId: conv.id, business: "homestory", actor: owner });
+    await D().insert(S().messages).values({ conversationId: conv.id, direction: "in", text: "", attachments: [{ url: `/api/attachments/${f.attachmentId}`, mime: f.mime, kind: "image", attachmentId: f.attachmentId, assetId: f.assetId }] });
+    const { estimateFromConversation } = await import("@/lib/crm/estimate-from-chat");
+    const session = { userId: owner.id, role: "owner", name: "Глеб", job: "owner", businesses: ["polar", "homestory"], flags: { finance: true, health: true, export: true, approve: true }, approveLimitCents: null, features: {} } as never;
+    const e = await estimateFromConversation(conv.id, session);
+    expect(e.photos).toBeGreaterThanOrEqual(1);
   });
 
   it("ответ: в окне — RESPONSE; после 24 ч с правом — HUMAN_AGENT; после 7 дней — не уходит", async () => {

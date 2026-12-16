@@ -1,0 +1,22 @@
+{
+  "push.card.denied": "Paziņojumi ir aizliegti pārlūka iestatījumos. Atļaujiet tos šai vietnei un atjaunojiet lapu.",
+  "push.card.disable": "Izslēgt",
+  "push.card.enable": "Ieslēgt paziņojumus",
+  "push.card.enabled": "Gatavs, paziņojumi ieslēgti",
+  "push.card.failed": "Neizdevās ieslēgt paziņojumus",
+  "push.card.iphone": "iPhone tālrunī vispirms spiediet «Kopīgot» → «Pievienot sākuma ekrānam» un atveriet paneli no sākuma ekrāna. Tad atgriezieties šeit.",
+  "push.card.lead": "Jauna ziņa vai pieteikums parādīsies ekrānā arī tad, kad panelis ir aizvērts.",
+  "push.card.on": "Paziņojumi ieslēgti",
+  "push.card.privacy": "Paziņojumā ir tikai «Jauna ziņa» un klienta vārds, bez sarakstes teksta. Klusās stundas no profila tiek ņemtas vērā.",
+  "push.card.title": "Ieslēgt paziņojumus šajā tālrunī",
+  "push.card.unsupported": "Šī pārlūkprogramma nevar sūtīt paziņojumus.",
+  "push.err.endpoint": "Šī paziņojumu adrese nederēs.",
+  "push.sound.off": "Skaņa izslēgta",
+  "push.sound.on": "Skaņa ieslēgta",
+  "push.tab.inbox": "Ienākošie",
+  "push.title.assigned": "Jums piešķirta sarakste · {brand}",
+  "push.title.lead": "Jauns pieteikums · {brand}",
+  "push.title.newMessage": "Jauna ziņa · {brand}",
+  "push.welcome.body": "Šeit nāks jaunas ziņas un pieteikumi.",
+  "push.welcome.title": "Paziņojumi ieslēgti"
+}

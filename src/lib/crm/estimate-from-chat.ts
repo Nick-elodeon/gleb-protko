@@ -30,6 +30,17 @@ async function photoBytes(url: string): Promise<Buffer | null> {
   } catch { return null; }
 }
 
+/** 0056: a photo the panel already stored (WhatsApp / IG / Messenger / Telegram / mail files → `assets`): bytes from the storage. */
+async function storedPhoto(assetId: string): Promise<Buffer | null> {
+  try {
+    const [a] = await db().select({ key: schema.assets.storageKey, bytes: schema.assets.bytes }).from(schema.assets).where(eq(schema.assets.id, assetId));
+    if (!a || (a.bytes ?? 0) > MAX_BYTES) return null;
+    const { getObject } = await import("../storage");
+    const buf = await getObject(a.key);
+    return buf.length && buf.length <= MAX_BYTES ? buf : null;
+  } catch { return null; }
+}
+
 export type ChatEstimate = { estimateId: string; positions: number; photos: number; mode: string | null };
 
 export async function estimateFromConversation(conversationId: string, s: Session): Promise<ChatEstimate> {
@@ -56,9 +67,9 @@ export async function estimateFromConversation(conversationId: string, s: Sessio
   }
   let photos = 0;
   const { storeEstimateImage } = await import("../estimates/assistant");
-  for (const a of msgs.flatMap((m) => m.attachments).filter((x) => /^image/i.test(x.mime) || x.mime === "image")) {
+  for (const a of msgs.flatMap((m) => m.attachments).filter((x) => !x.failed && !x.pending && (/^image/i.test(x.mime) || x.mime === "image" || x.kind === "image"))) {
     if (photos >= MAX_PHOTOS) break;
-    const buf = await photoBytes(a.url);
+    const buf = a.assetId ? await storedPhoto(a.assetId) : await photoBytes(a.url);
     if (!buf) continue;
     try { await storeEstimateImage(e.id, { buf, name: a.name ?? "photo.jpg", mime: a.mime.includes("/") ? a.mime : "image/jpeg" }, s.userId); photos++; } catch { /* not an image: skip */ }
   }

@@ -85,6 +85,7 @@ export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings/team", get label() { return tl("team.page.title"); }, icon: "users" },
   { href: "/settings/routing", get label() { return tl("inbox.routing.title"); }, icon: "chat" },
   { href: "/settings/channels", get label() { return tl("channels.page.title"); }, icon: "inbox" },
+  { href: "/settings/migration", get label() { return tl("migration.page.title"); }, icon: "check" },
   { href: "/settings/integrations", get label() { return tl("nav.navConfig.socseti"); }, icon: "chat" },
   { href: "/settings/catalog", get label() { return tl("nav.navConfig.katalogICeny"); }, icon: "order", only: "homestory" },
   { href: "/settings/schedule", get label() { return tl("nav.navConfig.raspisaniePolar"); }, icon: "calendar", only: "polar" },
@@ -194,7 +195,7 @@ export type V2Item = {
 /** Названия — §3.5. */
 export const V2_ITEMS: Record<V2Id, V2Item> = {
   today: { id: "today", href: "/", get label() { return tl("nav.common.segodnya"); }, icon: "sun", badge: "decisions", match: ["/decisions"], needs: "today", get hint() { return tl("nav.navConfig.chtoZhdetVashegoResheniya"); } },
-  clients: { id: "clients", href: "/inbox", get label() { return tl("common.common.klienty"); }, icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts"], needs: "clients", get hint() { return tl("nav.navConfig.zayavkiPerepiskaVseKlienty"); } },
+  clients: { id: "clients", href: "/inbox", get label() { return tl("common.common.klienty"); }, icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts", "/crm/leads"], needs: "clients", get hint() { return tl("nav.navConfig.zayavkiPerepiskaVseKlienty"); } },
   money: { id: "money", href: "/finance/report", get label() { return tl("common.common.dengi"); }, icon: "euro", match: ["/finance"], needs: "money", get hint() { return tl("nav.navConfig.itogMesyacaPlatezhiScheta"); } },
   ai: { id: "ai", href: "/autopilot", get label() { return tl("common.common.chtoSdelalIi"); }, icon: "autopilot", match: ["/autopilot"], needs: "ai", get hint() { return tl("nav.navConfig.zhurnalIChtoDovereno"); } },
   content: { id: "content", href: "/content/plan", get label() { return tl("common.common.kontent"); }, icon: "image", match: ["/content"], needs: "content", get hint() { return tl("nav.navConfig.planMaterialyOpublikovano"); } },
@@ -280,7 +281,7 @@ export const ALL_SECTIONS: AllSection[] = [
   { id: "today", get title() { return tl("nav.common.segodnya"); }, needs: "today", rows: [{ href: "/", get label() { return tl("nav.common.segodnya"); } }] },
   { id: "clients", get title() { return tl("common.common.klienty"); }, needs: "clients", rows: [
     // lint-copy-allow: название вкладки из словаря 03-spec §3.5
-    { href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); } }] },
+    { href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/leads", get label() { return tl("inbox.leads.title"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); } }] },
   { id: "money", get title() { return tl("common.common.dengi"); }, needs: "money", rows: [
     { href: "/finance", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance/report", get label() { return tl("nav.navConfig.otchet"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); } },
     { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); } }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, action: "finance.read", flag: "money.bank" }, { href: "/analytics", get label() { return tl("nav.navConfig.vseCifry"); }, action: "finance.read" }] },
@@ -320,7 +321,7 @@ export function allSections(allowed: NavItemId[], scope: Scope, features: Record
 /** Вкладки разделов нового меню (§3.1): один уровень, ≤5, показываются на страницах-списках. */
 export const SECTIONS_V2: Section[] = [
   // lint-copy-allow: название вкладки из словаря 03-spec §3.5
-  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); }, match: ["/crm/contacts"] }], show: ["/inbox", "/crm/contacts"] },
+  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/leads", get label() { return tl("inbox.leads.title"); }, match: ["/crm/leads"] }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); }, match: ["/crm/contacts"] }], show: ["/inbox", "/crm/leads", "/crm/contacts"] },
   { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [
     { href: "/finance", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance/report", get label() { return tl("nav.navConfig.otchet"); } },
     { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] },

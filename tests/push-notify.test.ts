@@ -202,6 +202,34 @@ describe("the generic hook", () => {
   });
 });
 
+describe("mig-all: a client message reaches the phone, not Telegram", () => {
+  it("ingestInbound → `lead` / `new_message` rows are pushed at once; Telegram skips them (and the hourly digest too)", async () => {
+    await subscribe(me.id);
+    const { NOTIFICATION_KINDS } = await import("@/lib/db/schema");
+    expect(NOTIFICATION_KINDS).toEqual(expect.arrayContaining(["new_message", "conversation_assigned", "lead", "lead_unrouted"]));
+    const tg = await import("@/lib/notify/telegram");
+    const at = new Date("2026-12-14T10:00:00Z");
+    for (const mode of ["instant", "important", "hourly"]) {
+      expect(tg.deliveryDecision({ notifyMode: mode, quietHours: null } as never, "new_message", at)).toBe("skip");
+      expect(tg.deliveryDecision({ notifyMode: mode, quietHours: null } as never, "lead", at)).toBe("skip");
+    }
+    expect(tg.deliveryDecision({ notifyMode: "important", quietHours: null } as never, "conversation_assigned", at)).toBe("send");
+    expect(tg.deliveryDecision({ notifyMode: "instant", quietHours: null } as never, "lead_unrouted", at)).toBe("send");
+    // the owner is the only one: a new Polar client writes in working hours → a `lead` row for the owner, pushed now, no client text
+    await dbm.db().update(dbm.schema.users).set({ role: "owner", job: "owner" } as never).where(eq(dbm.schema.users.id, me.id));
+    const { ingestInbound } = await import("@/lib/crm/service");
+    await ingestInbound({ business: "polar", channel: "whatsapp", threadId: "37129990001", contact: { name: "Рута", phone: "+37129990001" }, text: SECRET, externalMessageId: "wa:push-1", at: new Date() });
+    const rows = await dbm.db().select().from(dbm.schema.notifications).where(eq(dbm.schema.notifications.userId, me.id));
+    const lead = rows.find((r) => r.kind === "lead")!;
+    expect(lead).toBeTruthy();
+    expect(lead.deliveredTgAt).toBeNull();
+    expect(JSON.stringify(lead)).not.toContain("давление");
+    const pushedNow = calls.length;
+    expect(pushedNow).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(calls.map((c) => decrypt(c.body, ua.ecdh, ua.authSecret)))).not.toContain("давление");
+  });
+});
+
 describe("subscribe API", () => {
   const sub = (b: unknown, m = "POST") => import("@/app/api/push/subscribe/route").then((r) => (m === "POST" ? r.POST : r.DELETE)(new Request("https://polar.example.com/api/push/subscribe", { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) })));
   it("saves the phone, sends one welcome push (title only), moves the phone to the person who signs in", async () => {

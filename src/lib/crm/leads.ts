@@ -271,8 +271,8 @@ export async function assignConversation(conversationId: string, userId: string,
 
 /**
  * Новое сообщение клиента → строка уведомления `new_message` ответственному (нет ответственного — владельцам) и событие
- * `inbox.new_message` (пуш подключит агент «push»). Polar: только «Новое сообщение · Polar», без имени и текста. Сами
- * уведомления здесь не доставляются (иначе Telegram получал бы каждое сообщение).
+ * `inbox.new_message`. Polar: только «Новое сообщение · Polar», без текста. Доставляет вызывающий (`ingestInbound` → `deliverMany`):
+ * `new_message` / `lead` уходят только пушем на телефон (`PUSH_ONLY_KINDS` в notify/telegram — Telegram их не получает).
  */
 export async function notifyNewMessage(p: { conversation: Pick<Conversation, "id" | "business" | "assigneeId">; contactName: string; preview: string; messageId: string; lead?: boolean }): Promise<string[]> {
   const { ownerIds } = await import("../engine/consumers");

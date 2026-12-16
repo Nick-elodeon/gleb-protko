@@ -1,5 +1,6 @@
 "use client";
 import clsx from "clsx";
+import { createContext, useContext } from "react";
 import { t } from "@/i18n";
 import { SECTION_KEYS } from "@/lib/auth/sections";
 import { DAY_KEYS, type Biz, type DayKey, type PresetInfo, type Sections, type ShiftCfg } from "./team-api";
@@ -56,10 +57,33 @@ export function SectionsFields({ value, onChange, disabled }: { value: Sections;
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+/** Hours of the businesses as the server read them (`inbox_routing`): `{ mon: ["09:00","18:00"] | null, … }`. */
+export type BizWeeks = Partial<Record<Biz, Partial<Record<DayKey, [string, string] | null>>>>;
+export const BizWeeksContext = createContext<BizWeeks | null>(null);
+
+const hm = (v: string) => v.replace(/^0(\d)/, "$1").replace(/:00$/, "");
+/** «Пн–Пт 9–18, Сб 10–14» / «каждый день 8–22» from a week of hours. */
+export function weekSummary(w: Partial<Record<DayKey, [string, string] | null>>): string {
+  const span = (d: DayKey) => { const v = w[d]; return v ? `${hm(v[0])}–${hm(v[1])}` : null; };
+  if (DAY_KEYS.every((d) => span(d) && span(d) === span("mon"))) return `${t("team.shift.everyDay")} ${span("mon")}`;
+  const parts: string[] = [];
+  for (let i = 0; i < DAY_KEYS.length;) {
+    const cur = span(DAY_KEYS[i]);
+    let j = i;
+    while (j + 1 < DAY_KEYS.length && span(DAY_KEYS[j + 1]) === cur) j++;
+    if (cur) parts.push(`${dayLabel(DAY_KEYS[i])}${j > i ? `–${dayLabel(DAY_KEYS[j])}` : ""} ${cur}`);
+    i = j + 1;
+  }
+  return parts.join(", ") || t("team.shift.dayOff");
+}
+
 /** Working hours: «Как у бизнеса» or own shifts per weekday, plus vacation ranges. */
 export function ShiftFields({ value, onChange, businesses }: { value: ShiftCfg; onChange: (v: ShiftCfg) => void; businesses: Biz[] }) {
   const own = value.mode === "own";
-  const bizHint = businesses.length >= 2 ? t("team.shift.bizBoth") : businesses[0] === "polar" ? t("team.shift.bizPolar") : t("team.shift.bizHome");
+  const weeks = useContext(BizWeeksContext);
+  const bizHint = weeks
+    ? (businesses.length ? businesses : (["homestory"] as Biz[])).filter((b) => weeks[b]).map((b) => `${b === "polar" ? "Polar" : "HomeStory"}: ${weekSummary(weeks[b]!)}.`).join(" ")
+    : businesses.length >= 2 ? t("team.shift.bizBoth") : businesses[0] === "polar" ? t("team.shift.bizPolar") : t("team.shift.bizHome");
   const setDay = (d: DayKey, v: [string, string] | null) => onChange({ ...value, week: { ...value.week, [d]: v } });
   return (
     <fieldset>

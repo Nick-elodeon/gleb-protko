@@ -89,7 +89,7 @@ describe("invite by e-mail", () => {
 });
 
 describe("invite by WhatsApp", () => {
-  it("falls back to a wa.me link with the text filled in while no template sender exists", async () => {
+  it("falls back to a wa.me link with the text filled in while the number is not connected (no approved `team_invite`)", async () => {
     const r = await (await post({ nameHint: "Кристине", job: "admin", businesses: ["polar"], channel: "whatsapp", contact: "+371 2000 0000" })).json();
     expect(r.outcome.status).toBe("fallback");
     expect(r.outcome.channel).toBe("whatsapp");
@@ -180,6 +180,25 @@ describe("isOnShift / onShiftUsers on the database", () => {
     await shift.saveShift(anna.id, { mode: "own", week: { mon: ["14:00", "22:00"] } });
     expect(await shift.isOnShift(anna.id, mon11)).toBe(false);
     expect(await shift.isOnShift(anna.id, new Date("2026-12-14T13:00:00Z"))).toBe(true);
+  });
+  it("mig-all: «как у бизнеса» reads the inbox «Распределение» hours (one source); inbox callers pass the business", async () => {
+    const anna = await mkUser("anna@t.l");
+    const sat12 = new Date("2026-12-19T10:00:00Z"); // Saturday 12:00 Riga
+    expect(await shift.isOnShift(anna.id, sat12)).toBe(true); // HomeStory Sat 10–14 (seeded)
+    expect(await shift.shiftEndsAt(anna.id, sat12, "homestory")).toBe("14:00");
+    const { saveRoutingSettings, clearRoutingCache, routingSettings } = await import("@/lib/crm/routing");
+    const cur = await routingSettings("homestory");
+    try {
+      await saveRoutingSettings("homestory", { hours: { ...cur.hours, "6": null } }, owner.id);
+      clearRoutingCache();
+      expect(await shift.isOnShift(anna.id, sat12)).toBe(false);
+      expect(await shift.shiftEndsAt(anna.id, sat12, "homestory")).toBeNull();
+      expect((await shift.businessWeek("homestory")).sat).toBeNull();
+    } finally { await saveRoutingSettings("homestory", { hours: cur.hours }, owner.id); clearRoutingCache(); }
+    // the owner works both: for a Polar lead at 20:00 Polar's hours count, not HomeStory's
+    const mon20 = new Date("2026-12-14T18:00:00Z");
+    expect(await shift.isOnShift(owner.id, mon20, "polar")).toBe(true);
+    expect(await shift.isOnShift(owner.id, mon20, "homestory")).toBe(false);
   });
   it("«Сейчас» for the team table comes from the same state", async () => {
     const anna = await mkUser("anna@t.l");

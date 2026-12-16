@@ -26,6 +26,7 @@ import { listServices, serviceName } from "@/lib/crm/services";
 import { countUnrouted } from "@/lib/crm/unrouted";
 import { t as tl } from "@/i18n";
 import { mediaViews } from "@/lib/channels/media";
+import { SoundToggle } from "@/components/shell/sound-toggle";
 
 const PAGE = 100;
 
@@ -193,7 +194,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         <div className="border-b border-line px-3 pb-2 pt-3">
           <div className="mb-2 flex items-center justify-between px-1"><h1 className="text-lg font-semibold">{tl("clients.common.inboks")}</h1>
             <div className="flex items-center gap-0.5">
-              {/* MERGE: <SoundToggle /> (src/components/shell/sound-toggle.tsx, ветка агента «team») — сюда, перед «Звонок» */}
+              <SoundToggle />
               <Link href="/inbox/new" className="btn-primary mr-1 min-h-[44px] min-w-[44px] px-2.5 py-1 text-small" aria-label={tl("clients.common.zapisatZvonokIliSoobschenie")} title={tl("clients.common.zapisatZvonokIliSoobschenie")}><Icon name="plus" className="h-4 w-4" /><span className="hidden lg:inline xl:hidden 2xl:inline">{tl("clients.view.zvonok")}</span></Link>
               <details className="relative">
                 <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-small font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? tl("clients.common.kanal") : tl("clients.common.kanal")} ▾</summary>

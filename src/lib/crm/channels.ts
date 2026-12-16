@@ -125,3 +125,25 @@ export function channelConfigured(business: Business, channel: Conversation["cha
     default: return false;
   }
 }
+
+/**
+ * Send an approved WhatsApp template from the business number to any phone (no dialog, no 24-hour window): the system messages of the
+ * panel itself, e.g. the team invitation (`team_invite`, lib/team/invite-send). Uses the number of «Каналы» (Meta Cloud API or
+ * 360dialog, `lib/channels/whatsapp`). Throws ChannelError when the number is not connected, the template is not approved by Meta
+ * (the caller falls back to a wa.me link) or a variable is empty. Returns the provider message id.
+ */
+export async function sendWhatsAppTemplate(business: Business, to: string, templateName: string, vars: string[], opts: { language?: string } = {}): Promise<string> {
+  const { approvedTemplates } = await import("../channels/outbound");
+  const { waConnFor, waSendTemplate } = await import("../channels/whatsapp");
+  const phone = to.replace(/[^\d]/g, "");
+  if (phone.length < 8) throw new ChannelError("Неверный номер WhatsApp");
+  const c = await waConnFor(business);
+  if (!c) throw new ChannelError("WhatsApp не подключён в «Каналах»", true);
+  const { templates } = await approvedTemplates(business);
+  const same = templates.filter((t) => t.name === templateName);
+  const tpl = same.find((t) => opts.language && t.language.toLowerCase().startsWith(opts.language.toLowerCase())) ?? same[0];
+  if (!tpl) throw new ChannelError(`Шаблон «${templateName}» ещё не одобрен Meta`, true);
+  const params = vars.slice(0, tpl.vars).map((v) => v.trim());
+  if (params.length < tpl.vars || params.some((v) => !v)) throw new ChannelError(`Шаблон «${templateName}»: заполните все поля (${tpl.vars})`);
+  return waSendTemplate(c, phone, { name: tpl.name, language: tpl.language, params });
+}

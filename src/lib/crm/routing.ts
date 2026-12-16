@@ -2,36 +2,15 @@
  * Распределение входящих (16.12): какой бизнес у номера / аккаунта, рабочие часы и минуты первого ответа бизнеса.
  *
  * `resolveBusinessForAccount(channel, accountId)` — единственное место, где номер WhatsApp / id Instagram / страница превращается
- * в бизнес. Сначала таблица `channel_accounts` (её строит агент «media»; пока её нет — шаг пропускается), затем прежняя
- * привязка из переменных окружения. null — «Не распределено»: сообщение не теряется, оно ждёт владельца в очереди.
+ * в бизнес: аккаунты «Каналов» (`channel_accounts` через `lib/channels/accounts`), затем прежняя привязка из переменных окружения. null — «Не распределено»: сообщение не теряется, оно ждёт владельца в очереди.
  */
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, InboxRouting, WeekHours } from "../db/schema";
 import { env } from "../env";
+import { CHANNEL_KINDS, type ChannelKind } from "../db/schema/channels";
 
 export type RoutingChannel = "whatsapp" | "instagram" | "messenger" | "facebook" | "email" | "telegram" | (string & {});
-
-/** Таблица каналов агента «media»: `channel_accounts(channel, account_id, business)`. Пока её нет — null без ошибки. */
-let tableSeen: { at: number; ok: boolean } | null = null;
-async function hasChannelAccounts(): Promise<boolean> {
-  if (tableSeen && Date.now() - tableSeen.at < 60_000) return tableSeen.ok;
-  const rows = (await db().execute(sql`select to_regclass('public.channel_accounts') is not null as ok`)) as unknown as { ok: boolean }[];
-  tableSeen = { at: Date.now(), ok: Boolean(rows[0]?.ok) };
-  return tableSeen.ok;
-}
-
-async function fromChannelAccounts(channel: string, accountId: string): Promise<Business | null | undefined> {
-  if (!accountId || !(await hasChannelAccounts())) return undefined;
-  try {
-    const rows = (await db().execute(sql`select business::text as business from channel_accounts
-      where channel::text = ${channel} and account_id = ${accountId} limit 1`)) as unknown as { business: string | null }[];
-    const b = rows[0]?.business;
-    return b === "polar" || b === "homestory" ? b : rows.length ? null : undefined;
-  } catch {
-    return undefined; // таблицы ещё нет (или другая схема): прежняя привязка из окружения
-  }
-}
 
 function fromEnv(channel: string, accountId: string): Business | null {
   const e = env();
@@ -42,10 +21,21 @@ function fromEnv(channel: string, accountId: string): Business | null {
   return null;
 }
 
-/** Бизнес номера / аккаунта канала или null («Не распределено»). */
+const isKind = (c: string): c is ChannelKind => (CHANNEL_KINDS as readonly string[]).includes(c);
+
+/**
+ * Бизнес номера / аккаунта канала или null («Не распределено»). Один путь для WhatsApp / Instagram / Messenger / Telegram / почты:
+ * `channel_accounts` («Каналы», `lib/channels/accounts` — строка таблицы, иначе то, что знает сервер), страница Messenger — ещё и
+ * как страница лид-форм (та же страница Facebook), затем прежняя привязка из окружения.
+ */
 export async function resolveBusinessForAccount(channel: RoutingChannel, accountId: string): Promise<Business | null> {
-  const t = await fromChannelAccounts(channel, accountId);
-  if (t !== undefined) return t;
+  if (!accountId) return null;
+  const kind = channel === "facebook" ? "messenger" : channel;
+  if (isKind(kind)) {
+    const { businessForAccount } = await import("../channels/accounts");
+    const b = (await businessForAccount(kind, accountId)) ?? (kind === "messenger" ? await businessForAccount("lead_ads", accountId) : null);
+    if (b) return b;
+  }
   return fromEnv(channel, accountId);
 }
 

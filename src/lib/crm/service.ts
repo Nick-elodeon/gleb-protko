@@ -19,6 +19,7 @@ import { revokeAllMarketing } from "../consent/service";
 import { isStopMessage } from "../consent/purposes";
 import { applyUnsubscribeIntent } from "../consent/unsubscribe";
 import { routingSettings } from "./routing";
+import { deliverMany } from "../notify";
 import { addWorkingMinutes } from "./working-hours";
 import { autoLead, notifyNewMessage, suggestLead } from "./leads";
 import { routingAutoReply } from "./autoreply";
@@ -160,8 +161,19 @@ export async function ingestInbound(p: {
     const [dup] = await db().select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.externalId, p.externalMessageId));
     if (dup) return { duplicate: true as const };
   }
-  const known = p.contactId ? (await db().select().from(schema.contacts).where(eq(schema.contacts.id, p.contactId)))[0] : undefined;
+  // 0057 × 0056: the thread id of WhatsApp (wa_id) / Messenger (PSID) is an identity of the person — merge / duplicates see it
+  const threadIds: IdentityInput[] = p.channel === "messenger" ? [{ kind: "messenger_psid", value: p.threadId }] : p.channel === "whatsapp" ? [{ kind: "wa_id", value: p.threadId }] : [];
+  let known = p.contactId ? (await db().select().from(schema.contacts).where(eq(schema.contacts.id, p.contactId)))[0] : undefined;
+  // a PSID is not a contact field: the person already known by it (also after a merge) is the client of this message
+  if (!known && p.channel === "messenger") {
+    const hits = await findByIdentities(threadIds).catch(() => []);
+    if (hits.length) known = pickMostRecent(hits).contact;
+  }
   const contact = known ?? await findOrCreateContact(p.business, p.channel, p.contact);
+  if (threadIds.length) {
+    await recordIdentities(db(), contact.id, threadIds.map((i) => ({ ...i, channel: channelKey(p.channel, i.kind), business: p.business, source: "inbound" as const })))
+      .catch((e) => console.error("[crm] thread identity", e));
+  }
   const cv = schema.conversations;
   const [existing] = await db().select({ id: cv.id, status: cv.status }).from(cv).where(and(eq(cv.channel, p.channel), eq(cv.externalId, p.threadId), eq(cv.business, p.business)));
   const preview = (p.text || (p.attachments?.length ? "Вложение" : "")).slice(0, 140);
@@ -213,7 +225,9 @@ export async function ingestInbound(p: {
       if (lead) await suggestLead(conv.id, null, at).catch((e) => console.error("[leads] suggest", e));
     }
     // уведомление для пуша: новая заявка → `lead`, иначе → `new_message` (+ событие inbox.new_message)
-    await notifyNewMessage({ conversation: conv, contactName: contact.name, preview, messageId: msg.id, lead: Boolean(lead) }).catch((e) => console.error("[leads] new_message", e));
+    // … and it goes to the phones now (web push; never Telegram — `PUSH_ONLY_KINDS`; quiet hours / mode of each person respected)
+    const ids = await notifyNewMessage({ conversation: conv, contactName: contact.name, preview, messageId: msg.id, lead: Boolean(lead) }).catch((e) => { console.error("[leads] new_message", e); return [] as string[]; });
+    if (ids.length) await deliverMany(ids);
     // Ночь / выходной: один автоответ за закрытый период (шаблон бизнеса, обычный путь отправки).
     await routingAutoReply(conv.id, at).catch((e) => console.error("[autoreply]", (e as Error).message));
   }

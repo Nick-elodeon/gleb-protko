@@ -1,4 +1,6 @@
 /** «Звук» for new inbound messages while the panel is open: a per-browser choice (localStorage), on by default. */
+import { t } from "@/i18n";
+
 const KEY = "gp.sound.muted";
 export const SOUND_EVENT = "gp:sound-pref";
 export const soundMuted = (): boolean => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
@@ -25,6 +27,6 @@ export function playChime(): void {
 /** Pure: the title with the counter in front; the previous counter is replaced, 0 removes it. */
 export function titleWithCount(title: string, n: number, inboxPath: boolean): string {
   const bare = title.replace(/^\(\d+\+?\)\s+/, "");
-  const base = inboxPath && !bare.includes(" · ") ? `Входящие · ${bare}` : bare;
+  const base = inboxPath && !bare.includes(" · ") ? `${t("push.tab.inbox")} · ${bare}` : bare;
   return n > 0 ? `(${n > 99 ? "99+" : n}) ${base}` : base;
 }

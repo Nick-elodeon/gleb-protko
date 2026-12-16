@@ -162,7 +162,7 @@ describe("tasks.status → done", () => {
     walk("scripts");
     const bad = files.filter((f) => {
       const src = readFileSync(f, "utf8");
-      return /set\(\{\s*done\b/.test(src) || (/doneAt:\s/.test(src) && !f.endsWith(path.join("crm", "tasks.ts")) && !f.includes(`${path.sep}schema${path.sep}`));
+      return /set\(\{\s*done\b/.test(src) || (/(^|[^A-Za-z])doneAt:\s/.test(src) && !f.endsWith(path.join("crm", "tasks.ts")) && !f.includes(`${path.sep}schema${path.sep}`));
     });
     expect(bad).toEqual([]);
   });

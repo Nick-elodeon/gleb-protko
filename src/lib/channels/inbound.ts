@@ -8,7 +8,8 @@
  *  - `history` — the chats of the phone (up to 6 months) after onboarding: imported quietly (no «ждёт ответа», no tasks, no AI, no
  *    notifications), files of the history are not downloaded (a line says so);
  *  - `smb_app_state_sync` — the contacts of the phone app: added to the clients of the business (never deleted).
- * Business of a message: the account it came to (`channel_accounts`, env as fallback); unknown → nothing is stored.
+ * Business of a message: the account it came to — `resolveBusinessForAccount` (lib/crm/routing: `channel_accounts`, env as fallback);
+ * unknown → the message waits in «Не распределено» (`unrouted_messages`, owner picks the business; files are not downloaded there).
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
@@ -16,7 +17,9 @@ import { env } from "../env";
 import type { Business, MessageAttachment } from "../db/schema";
 import { ingestInbound, findOrCreateContact } from "../crm/service";
 import { onInstagram, onWhatsApp, type IgReferral, type WaReferral } from "../tracking/messaging";
-import { businessForAccount, getAccount, touchInbound } from "./accounts";
+import { getAccount, touchInbound } from "./accounts";
+import { resolveBusinessForAccount } from "../crm/routing";
+import { queueUnrouted } from "../crm/unrouted";
 import { waConnForPhone, waDownload, type WaConn } from "./whatsapp";
 import { attachInboundMedia, downloadUrl, mediaPreview, pendingOf, MEDIA_LIMIT, MEDIA_LIMIT_VIDEO, type MediaSource } from "./media";
 import { callJson } from "./http";
@@ -71,8 +74,19 @@ export function waMedia(m: WaMessage, conn: WaConn | null): MediaSource[] {
 /** One `changes[]` item of a `whatsapp_business_account` webhook. Returns how many messages were stored. */
 export async function handleWhatsAppChange(field: string, value: WaValue): Promise<number> {
   const phoneId = value.metadata?.phone_number_id ?? "";
-  const business = (await businessForAccount("whatsapp", phoneId)) ?? (await learnPhoneId(phoneId, value.metadata?.display_phone_number));
-  if (!business) return 0;
+  const business = (await resolveBusinessForAccount("whatsapp", phoneId)) ?? (await learnPhoneId(phoneId, value.metadata?.display_phone_number));
+  if (!business) {
+    // a number no business owns: the client's messages wait for the owner (echoes / history / phone contacts of it are not kept)
+    let q = 0;
+    if (field === "messages") for (const m of value.messages ?? []) {
+      const text = waText(m);
+      if (text === null) continue;
+      const files = waMedia(m, null).length;
+      const name = value.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
+      if (await queueUnrouted({ channel: "whatsapp", accountId: phoneId, threadId: m.from, contact: { name, phone: `+${m.from}` }, text: unroutedText(text, files), externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) })) q++;
+    }
+    return q;
+  }
   const conn = await waConnForPhone(phoneId).catch(() => null);
   let n = 0;
   if (field === "messages") {
@@ -190,8 +204,8 @@ const metaLinks = (atts: NonNullable<MsgrEvent["message"]>["attachments"]) =>
 
 /** Instagram Direct (object=instagram): the business by the IG account the message came to. */
 export async function handleInstagramEntry(entry: { id: string; messaging?: Record<string, unknown>[] }): Promise<number> {
-  const business = await businessForAccount("instagram", entry.id);
-  if (!business) return 0;
+  const business = await resolveBusinessForAccount("instagram", entry.id);
+  if (!business) return queueMetaUnrouted("instagram", entry, (m) => ({ igUserId: m.sender.id }), "ig");
   let n = 0;
   for (const ev of entry.messaging ?? []) {
     const m = ev as MsgrEvent;
@@ -214,7 +228,22 @@ export async function handleInstagramEntry(entry: { id: string; messaging?: Reco
 
 /** The business of a Facebook Page: its Messenger account, else the page known for lead ads (same page). */
 export async function businessOfPage(pageId: string): Promise<Business | null> {
-  return (await businessForAccount("messenger", pageId)) ?? (await businessForAccount("lead_ads", pageId));
+  return resolveBusinessForAccount("messenger", pageId);
+}
+
+/** Text of a message kept in «Не распределено»: its files are not downloaded there (no business = no storage), a line says so. */
+const unroutedText = (text: string, files: number) => [text, files ? `[файлов: ${files} — не сохранены, номер не привязан к бизнесу]` : ""].filter(Boolean).join("\n");
+
+/** IG / Messenger messages to an account no business owns → «Не распределено» (echoes skipped). */
+async function queueMetaUnrouted(channel: "instagram" | "messenger", entry: { id: string; messaging?: Record<string, unknown>[] }, contact: (m: MsgrEvent) => Record<string, string>, prefix: string): Promise<number> {
+  let q = 0;
+  for (const ev of entry.messaging ?? []) {
+    const m = ev as MsgrEvent;
+    if (!m.message || m.message.is_echo || m.sender.id === entry.id) continue;
+    const text = [m.message.text ?? "", ...metaLinks(m.message.attachments)].filter(Boolean).join("\n");
+    if (await queueUnrouted({ channel, accountId: entry.id, threadId: m.sender.id, contact: contact(m), text: unroutedText(text, metaMedia(m.message.attachments).length), externalMessageId: `${prefix}:${m.message.mid}`, at: new Date(m.timestamp) })) q++;
+  }
+  return q;
 }
 
 /**
@@ -223,7 +252,7 @@ export async function businessOfPage(pageId: string): Promise<Business | null> {
  */
 export async function handleMessengerEntry(entry: { id: string; messaging?: Record<string, unknown>[] }): Promise<number> {
   const business = await businessOfPage(entry.id);
-  if (!business) return 0;
+  if (!business) return queueMetaUnrouted("messenger", entry, () => ({}), "fb");
   let n = 0;
   for (const ev of entry.messaging ?? []) {
     const m = ev as MsgrEvent;

@@ -60,7 +60,7 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ h
       {head}
       {handover && <HandoverPanel personId={handover} />}
       <ExecutorPicker options={execs} current={executor?.id ?? null} />
-      <TeamView people={people} invites={items} meId={s.userId} presets={presets} />
+      <TeamView people={people} invites={items} meId={s.userId} presets={presets} bizWeeks={weeks} />
     </div>
   );
 }

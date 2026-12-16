@@ -69,6 +69,11 @@ export async function botUsername(): Promise<string | null> {
 
 /** «Только упоминания и назначения» (important) still gets these. */
 export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted", "security_alert", "client_unsubscribed", "conversation_assigned"];
+/**
+ * 16.12 «Входящие»: every client message / new request is a phone push (web push), never a Telegram message — Telegram stays for
+ * the important kinds (assignment, unrouted lead…). These rows are not sent, not deferred and not put in the hourly digest.
+ */
+export const PUSH_ONLY_KINDS: NotificationKind[] = ["new_message", "lead"];
 /** Critical kinds (critic P1-22; M1-10 marketing alarms 2, 3, 6, 7): never skipped by the notify mode, never held back by quiet hours or the hourly digest. */
 export const CRITICAL_KINDS: NotificationKind[] = ["ops_alert", "mkt_alarm", "mkt_autopause", "mkt_connection", "mkt_killswitch"];
 export type NotifyMode = "instant" | "important" | "hourly";
@@ -91,6 +96,7 @@ export function inQuietHours(q: { from: string; to: string } | null | undefined,
 export type Decision = "send" | "defer" | "skip";
 export function deliveryDecision(u: Pick<User, "notifyMode" | "quietHours">, kind: NotificationKind, now: Date): Decision {
   if (CRITICAL_KINDS.includes(kind)) return "send";
+  if (PUSH_ONLY_KINDS.includes(kind)) return "skip";
   const mode = (u.notifyMode as NotifyMode) || "instant";
   if (CRITICAL_KINDS.includes(kind)) return "send";
   if (mode === "important" && !IMPORTANT_KINDS.includes(kind)) return "skip";
@@ -194,7 +200,7 @@ export async function flushDeferred(now = new Date()): Promise<{ sent: number; d
     const pending = await db().select().from(n).where(and(eq(n.userId, u.id), isNull(n.deliveredTgAt), isNull(n.resolvedAt), gt(n.createdAt, new Date(now.getTime() - 24 * 3600_000))))
       .orderBy(asc(n.createdAt)).limit(50);
     const mode = (u.notifyMode as NotifyMode) || "instant";
-    const list = pending.filter((p) => mode !== "important" || IMPORTANT_KINDS.includes(p.kind));
+    const list = pending.filter((p) => !PUSH_ONLY_KINDS.includes(p.kind) && (mode !== "important" || IMPORTANT_KINDS.includes(p.kind)));
     if (!list.length) continue;
     if (mode !== "hourly") {
       for (const p of list) if ((await deliverTelegram(p.id, now)) === "sent") sent++;

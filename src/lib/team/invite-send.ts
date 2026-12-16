@@ -1,7 +1,7 @@
 /**
  * The system sends the invitation (0058): by e-mail from the business box, or by WhatsApp from the business number.
  * WhatsApp to a new number is outside the 24-hour window, so it needs an approved template: `sendWhatsAppTemplate(business, to, templateName, vars)`
- * (built by the templates package, exported from `crm/channels`). While it does not exist — or the number is not connected — the owner gets
+ * (exported from `crm/channels`, «Каналы» number + approved template). When the number is not connected or the template is not approved, the owner gets
  * a `wa.me` link with the text filled in («Открыть WhatsApp») and the copy-link button stays as before.
  * Nothing here is sent without the owner pressing «Отправить приглашение» / «Отправить снова».
  */
@@ -44,7 +44,7 @@ export function inviteTexts(p: { locale: Locale; name: string; business: Busines
   return withLocale(l, () => ({ subject: t("team.send.subject", vars), body: p.name ? t("team.send.body", vars) : t("team.send.bodyNoName", vars) }));
 }
 
-type TemplateFn = (business: Business, to: string, templateName: string, vars: string[]) => Promise<unknown>;
+type TemplateFn = (business: Business, to: string, templateName: string, vars: string[], opts?: { language?: string }) => Promise<unknown>;
 async function templateSender(): Promise<TemplateFn | null> {
   const mod = (await import("../crm/channels")) as unknown as { sendWhatsAppTemplate?: TemplateFn };
   return typeof mod.sendWhatsAppTemplate === "function" ? mod.sendWhatsAppTemplate : null;
@@ -79,7 +79,7 @@ export async function deliverInvite(inv: Pick<TeamInvite, "channel" | "contact" 
     const send = await templateSender();
     if (!send) return { status: "fallback", channel: "whatsapp", reason: t("team.send.noTemplate"), waLink };
     try {
-      await send(business, to, INVITE_TEMPLATE, [inv.nameHint || "", url, String(INVITE_TTL_MS / 3600_000)]);
+      await send(business, to, INVITE_TEMPLATE, [inv.nameHint || withLocale(locale, () => t("team.send.waNameFallback")), url, String(INVITE_TTL_MS / 3600_000)], { language: locale });
       return { status: "sent", channel: "whatsapp" };
     } catch (e) {
       return { status: "fallback", channel: "whatsapp", reason: (e as Error).message || t("team.send.waFailed"), waLink };

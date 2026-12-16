@@ -11,11 +11,13 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { DisableDialog } from "./disable-dialog";
 import { InviteDialog, LinkDialog, type SendOutcome } from "./invite-dialog";
 import { PersonDialog } from "./person-dialog";
+import { BizWeeksContext, type BizWeeks } from "./access-settings";
 import { raw, SECTION_NAMES, type InviteItem, type NowState, type Person, type PresetInfo } from "./team-api";
 import { bizLabel, jobLabel, lastSeen, langLabel, leftText, whenText } from "./text";
 
 /** «Настройки → Команда»: люди, приглашения по ссылке, отключение. Только владелец. */
-export function TeamView({ people, invites, meId, presets }: { people: Person[]; invites: InviteItem[]; meId: string; presets: PresetInfo[] }) {
+/** `bizWeeks`: the live hours of the businesses («Настройки → Распределение»), shown under «Как у бизнеса». */
+export function TeamView({ people, invites, meId, presets, bizWeeks }: { people: Person[]; invites: InviteItem[]; meId: string; presets: PresetInfo[]; bizWeeks?: BizWeeks }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
@@ -53,6 +55,7 @@ export function TeamView({ people, invites, meId, presets }: { people: Person[];
   const active = people.filter((p) => p.active);
   const onShift = active.filter((p) => p.now.state === "on").length;
   return (
+    <BizWeeksContext.Provider value={bizWeeks ?? null}>
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary min-h-[44px] w-full sm:w-auto" onClick={() => setInviting(true)}>{t("team.invite.button")}</button>
@@ -126,6 +129,7 @@ export function TeamView({ people, invites, meId, presets }: { people: Person[];
         confirmLabel={t("team.invites.revoke")} cancelLabel={t("team.cancel")} onConfirm={async () => { if (revoke) await doRevoke(revoke); }} />
       {link && <LinkDialog open onClose={() => setLink(null)} title={link.title} url={link.url} expiresText={t("team.invite.expiresIn")} note={link.outcome ? undefined : t("team.reset.note")} outcome={link.outcome} contact={link.contact} />}
     </div>
+    </BizWeeksContext.Provider>
   );
 }
 

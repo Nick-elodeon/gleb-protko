@@ -7,7 +7,6 @@ import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSetting, setSetting } from "@/lib/settings";
 import type { MigrationPlan } from "@/lib/settings-defaults";
-import { channelConfigured } from "@/lib/crm/channels";
 import { BITRIX_SYSTEM as SYS } from "./protocol";
 import { lastDoneRun } from "./export";
 
@@ -107,21 +106,31 @@ export const ROUTES: { id: RouteId; status: RouteStatus }[] = [
 
 export type LiveChannels = { mail: boolean; whatsapp: boolean; instagram: boolean; facebook: boolean };
 
-/** Что уже подключено в панели (по настройкам каналов). Любая ошибка чтения — «не знаем»: страница показывает статические статусы. */
+/**
+ * Что уже подключено в панели. Источник — «Каналы» (`channel_accounts` + то, что настроено на сервере, `lib/channels/accounts`):
+ * WhatsApp / Instagram — «готово», когда номер / аккаунт подключён у обоих бизнесов; Facebook — подключена страница Messenger;
+ * почта — подключённый ящик. Прежние признаки (ключ ящика, «Войти через Meta») остаются запасными; env учитывается через
+ * `envAccounts`. Ошибка чтения — «не знаем».
+ */
 export async function liveChannels(): Promise<LiveChannels> {
   const out: LiveChannels = { mail: false, whatsapp: false, instagram: false, facebook: false };
   try {
+    const { listAccounts, envAccounts } = await import("../../channels/accounts");
+    const rows = [...(await listAccounts()), ...envAccounts()].filter((a) => a.status === "connected");
+    const both = (ch: string) => (["homestory", "polar"] as const).every((b) => rows.some((a) => a.channel === ch && a.business === b));
+    out.whatsapp = both("whatsapp");
+    out.instagram = both("instagram");
+    out.facebook = rows.some((a) => a.channel === "messenger");
+    out.mail = rows.some((a) => a.channel === "email");
+  } catch { /* не знаем */ }
+  try {
     const mail = await db().select({ id: schema.integrationCredentials.id }).from(schema.integrationCredentials).where(and(eq(schema.integrationCredentials.provider, "mail_box"), eq(schema.integrationCredentials.status, "active"))).limit(1);
-    out.mail = mail.length > 0;
+    out.mail = out.mail || mail.length > 0;
   } catch { /* не знаем */ }
   try {
     const soc = await db().select({ channel: schema.socialConnections.channel }).from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), inArray(schema.socialConnections.channel, ["instagram", "facebook"])));
-    out.instagram = soc.some((s) => s.channel === "instagram");
-    out.facebook = soc.some((s) => s.channel === "facebook");
-  } catch { /* не знаем */ }
-  try {
-    out.whatsapp = channelConfigured("homestory", "whatsapp") && channelConfigured("polar", "whatsapp");
-    out.instagram = out.instagram || (channelConfigured("homestory", "instagram") && channelConfigured("polar", "instagram"));
+    out.instagram = out.instagram || soc.some((s) => s.channel === "instagram");
+    out.facebook = out.facebook || soc.some((s) => s.channel === "facebook");
   } catch { /* не знаем */ }
   return out;
 }

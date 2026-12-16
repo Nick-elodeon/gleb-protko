@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { calcContext, contextFor, estimateFor, stripCostRules, canReadEstimates, canSeeCost, canWriteEstimates, canEditRules } from "@/lib/estimates/service";
+import { calcContext, contextFor, estimateFor, pricesChanged, stripCostRules, canReadEstimates, canSeeCost, canWriteEstimates, canEditRules } from "@/lib/estimates/service";
 import { EstimateEditor } from "@/components/estimates/editor";
 import { learnedInfo } from "@/lib/estimates/learn";
 import { oldRuleRows } from "@/lib/estimates/why-rules";
@@ -27,6 +27,8 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
   ]);
   // rows whose system value the rules in force now would compute differently (the card says «по правилам на момент создания сметы»)
   const oldRules = row.rulesSnap ? await calcContext().then((c) => oldRuleRows(row.doc, rules, c.rules, c.catalog)).catch(() => []) : [];
+  // «Прайс изменился — обновить?»: only for an estimate still being worked on, by people who can write
+  const priceNote = canWriteEstimates(s) && (row.status === "draft" || row.status === "ready") ? await pricesChanged(row).catch(() => false) : false;
   const cost = canSeeCost(s);
   const co = await getSetting("homestory.company");
   const c = co.name ? co : SHEET_COMPANY;
@@ -38,7 +40,7 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
     <div className="mx-auto w-full max-w-[1320px]">
       <EstimateEditor key={e.id}
         initial={{ id: e.id, number: e.number, status: e.status, rev: e.rev, orderId: e.orderId, orderNumber: order?.number ?? null, quoteId: e.quoteId, contactId: e.contactId, doc: e.doc, updatedAt: e.updatedAt.toISOString() }}
-        rules={cost ? rules : stripCostRules(rules)} catalog={cat} canWrite={canWriteEstimates(s)} canCost={cost} canRules={canEditRules(s)} requisites={requisites} learned={learned} oldRules={oldRules} />
+        rules={cost ? rules : stripCostRules(rules)} catalog={cat} canWrite={canWriteEstimates(s)} canCost={cost} canRules={canEditRules(s)} requisites={requisites} learned={learned} oldRules={oldRules} pricesChanged={priceNote} />
     </div>
   );
 }

@@ -84,11 +84,12 @@ export function Panel({ id, title, onClose, children, footer, tall }: { id: Pane
 /** Count shown on the rail: the open questions and the warnings of the calculation. */
 export const openCount = (doc: EstimateDoc, r: EstimateResult) => questionsOf(doc).length + r.warnings.length;
 
-export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, onKeepAll, onShow, onEdit, warnText, focus }: {
+export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, onKeepAll, onShow, onEdit, onShowWarning, warnText, focus }: {
   doc: EstimateDoc; r: EstimateResult; ro: boolean; busy: string | null; onClose: () => void;
   onAnswer: (q: Question, value: string) => void; onKeep: (q: Question) => void; onKeepAll: () => void;
   /** Scroll to the question's row and point at it; `onEdit` also puts the cursor into its cell. */
   onShow: (q: Question) => void; onEdit: (q: Question) => void;
+  /** «Показать» of a «Важно» item: scroll to its line. */ onShowWarning: (w: Warning) => void;
   warnText: (w: Warning) => string;
   /** The row whose questions are asked about (from its amber dot): those first. */ focus?: string | null;
 }) {
@@ -100,15 +101,23 @@ export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, on
       footer={all.length > 1 && !ro ? <div className="flex justify-end px-3 py-2"><button type="button" className="btn-ghost min-h-10" onClick={onKeepAll}>{t("estimates.q.keepAll", { n: all.length })}</button></div> : undefined}>
       {n === 0 && <p className="px-4 py-10 text-center text-body text-ok-text" data-q-empty="">{t("estimates.q.none")}</p>}
       {r.warnings.length > 0 && (
-        <div className="border-b border-line px-4 py-3">
-          <div className="text-micro text-muted">{t("estimates.q.warnings")}</div>
-          <ul className="mt-1 space-y-1.5">
+        <div className="border-b border-line px-4 py-3" data-q-important="">
+          <div className="text-small font-semibold text-warn-text">{t("estuxe.q.important", { n: r.warnings.length })}</div>
+          <p className="text-micro text-muted">{t("estuxe.q.importantHint")}</p>
+          <ul className="mt-1.5 space-y-1.5">
             {r.warnings.map((w, i) => (
-              <li key={i} className="flex items-start gap-2 text-small">
+              <li key={i} className="flex items-start gap-2 text-small" data-warning={w.code}>
                 <span className="flex-1 text-warn-text">⚠ {warnText(w)}</span>
+                <button type="button" className="min-h-9 shrink-0 rounded-full border border-line px-3 text-small hover:border-ink" onClick={() => onShowWarning(w)}>{t("estuxe.q.show")}</button>
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {qs.length > 0 && (
+        <div className="border-b border-line bg-stone/50 px-4 py-2" data-q-check="">
+          <div className="text-small font-semibold">{t("estuxe.q.check", { n: qs.length })}</div>
+          <p className="text-micro text-muted">{t("estuxe.q.checkHint")}</p>
         </div>
       )}
       {qs.map((q) => {
@@ -134,6 +143,7 @@ export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, on
                 {!q.options.length && row && (
                   <button type="button" onClick={() => onEdit(q)} className="min-h-9 rounded-full border border-line px-3 text-small hover:border-ink">{t("estimates.q.edit")}</button>
                 )}
+                {row && <button type="button" onClick={() => onShow(q)} className="min-h-9 rounded-full px-3 text-small text-ink-2 underline-offset-2 hover:underline">{t("estuxe.q.show")}</button>}
               </div>
             )}
           </div>

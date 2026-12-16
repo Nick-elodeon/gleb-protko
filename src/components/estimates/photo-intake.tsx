@@ -14,7 +14,9 @@ export function usePickedPhotos() {
   const [photos, setPhotos] = useState<Picked[]>([]);
   const [over, setOver] = useState(false);
   const add = (files: FileList | File[] | null | undefined) => {
-    const all = [...(files ?? [])].filter(isImageFile);
+    const given = [...(files ?? [])];
+    const all = given.filter(isImageFile);
+    if (all.length < given.length) toast.show({ text: t("estuxe.photo.notImage"), tone: "neutral" });
     if (!all.length) return;
     const room = Math.max(0, ASSISTANT_MAX_IMAGES - photos.length);
     if (all.length > room) toast.show({ text: t("estimates.photo.max", { n: ASSISTANT_MAX_IMAGES }), tone: "neutral" });

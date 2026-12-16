@@ -1,0 +1,20 @@
+{
+  "estuxe.q.important": "Svarīgi · {n}",
+  "estuxe.q.importantHint": "Bez tā tāme aizies klientam ar nulli vai tukšu vietu — salabojiet.",
+  "estuxe.q.check": "Pārbaudiet · {n}",
+  "estuxe.q.checkHint": "Aprēķins paņēma tipiskas vērtības. Ja viss pareizi — apstipriniet, ja nē — izlabojiet.",
+  "estuxe.q.show": "Parādīt",
+  "estuxe.head.productHint": "Tiek aprēķināts pēc logiem. Ierakstiet, lai aizvietotu visai tāmei.",
+  "estuxe.prices.changed": "Cenrādis ir mainījies kopš aprēķina. Atjaunot cenas šajā tāmē?",
+  "estuxe.prices.update": "Atjaunot cenas",
+  "estuxe.prices.notNow": "Ne tagad",
+  "estuxe.photo.notImage": "Tas nav foto: tiek pieņemti attēli (JPG, PNG, HEIC)",
+  "estuxe.fees.max": "Ne vairāk kā {n} papildu pakalpojumi",
+  "estuxe.pay.max": "Ne vairāk kā {n} maksājumi",
+  "estuxe.transport.blocked": "Piegādātāja transportu nepievienoju: tāmē jau ir {n} papildu pakalpojumi. Noņemiet vienu un ierakstiet transportu pats.",
+  "estuxe.list.more": "Parādītas pēdējās {n} tāmes. Lai redzētu pārējās, precizējiet meklēšanu vai statusu.",
+  "estuxe.newItem.label": "Jaunās pozīcijas nosaukums",
+  "estuxe.newItem.placeholder": "Piemēram: Peri Tull 3",
+  "estuxe.newItem.create": "Izveidot",
+  "estuxe.newItem.cancel": "Atcelt"
+}

@@ -37,6 +37,7 @@ export function ExtrasSection({ doc, ro, setDoc }: { doc: EstimateDoc; ro: boole
             <td colSpan={ro ? 3 : 4} className="px-1 py-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 {!ro && doc.fees.length < 6 && <button type="button" className="min-h-8 rounded-md px-2 text-small text-ink-2 hover:bg-stone hover:text-ink" onClick={() => setDoc((d) => { d.fees.push({ name: "", price: 0 }); })}>+ {t("estimates.ui.addFee")}</button>}
+                {!ro && doc.fees.length >= 6 && <span className="text-small text-muted" data-limit="fees">{t("estuxe.fees.max", { n: 6 })}</span>}
                 <span className="flex-1" />
                 <label className="flex items-center gap-2 text-small text-muted" title={t("estimates.ui.floorsHint")}>Stāvu skaits
                   <span className="w-16"><NumCell look="box" label={t("estimates.ui.floors")} disabled={ro} value={doc.floors} required={1} min={1} max={50} onChange={(v) => setDoc((d) => { d.floors = Math.max(1, Math.round(v ?? 1)); })} /></span>

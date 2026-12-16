@@ -38,11 +38,16 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
       setItems((xs) => xs.map((x) => (x.id === id ? r.item : x)));
     } catch (e) { toast.error(e); }
   };
-  const create = async (kind: CatalogKind, extra: Record<string, unknown> = {}) => {
+  /** «+ Добавить» first asks the name (no empty «Новая позиция» row is created); the position is made when the name is given. */
+  const [adding, setAdding] = useState<{ kind: CatalogKind; extra: Record<string, unknown> } | null>(null);
+  const [newName, setNewName] = useState("");
+  const ask = (kind: CatalogKind, extra: Record<string, unknown> = {}) => { setAdding({ kind, extra }); setNewName(""); };
+  const create = async (kind: CatalogKind, extra: Record<string, unknown> = {}, name = newName.trim()) => {
+    if (!name) return;
     try {
-      const r = await api<{ item: CatalogRow }>("/api/estimates/catalog", { method: "POST", body: { op: "create", kind, name: t("estimates.prices.newName"), ...extra } });
+      const r = await api<{ item: CatalogRow }>("/api/estimates/catalog", { method: "POST", body: { op: "create", kind, name, ...extra } });
       setItems((xs) => [r.item, ...xs]);
-      setQ("");
+      setQ(""); setAdding(null); setNewName("");
     } catch (e) { toast.error(e); }
   };
   const saveRules = async (next: EstimateRules) => {
@@ -81,7 +86,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
       <div className="card border-ok/30 bg-ok/5 p-3 text-small">{t("estimates.prices.historyNote")}</div>
       <div className="flex flex-wrap gap-1.5">
         {TABS.map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}
+          <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setAdding(null); }}
             className={clsx("chip-btn rounded-full border px-3 py-1 text-small", tab === k ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>{label}</button>
         ))}
       </div>
@@ -89,9 +94,18 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
         <div className="flex flex-wrap items-center gap-3">
           <input type="search" className="input max-w-sm" placeholder={t("estimates.prices.search")} aria-label={t("estimates.prices.search")} value={q} onChange={(e) => setQ(e.target.value)} />
           <label className="flex items-center gap-1.5 text-small"><input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} />{t("estimates.prices.showRemoved")}</label>
-          {!ro && tab !== "roman" && <button type="button" className="btn-ghost" onClick={() => void create(tab === "service" ? "service" : (tab as CatalogKind), tab === "fabric" ? { data: { blockKind: "curtain" } } : {})}>+ {t("estimates.prices.add")}</button>}
+          {!ro && tab !== "roman" && <button type="button" className="btn-ghost" onClick={() => ask(tab === "service" ? "service" : (tab as CatalogKind), tab === "fabric" ? { data: { blockKind: "curtain" } } : {})}>+ {t("estimates.prices.add")}</button>}
           <span className="text-micro text-muted">{t("estimates.prices.count", { n: rows.length })}</span>
         </div>
+      )}
+      {!ro && adding && (
+        <form className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-3" data-new-item="" onSubmit={(e) => { e.preventDefault(); void create(adding.kind, adding.extra); }}>
+          <input autoFocus className="input max-w-sm" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label={t("estuxe.newItem.label")} placeholder={t("estuxe.newItem.placeholder")}
+            onKeyDown={(e) => { if (e.key === "Escape") setAdding(null); }} />
+          <span className="text-small text-muted">{adding.kind === "fabric" ? "" : SERVICE_LABEL(adding.kind)}</span>
+          <button type="submit" className="btn-primary min-h-10" disabled={!newName.trim()}>{t("estuxe.newItem.create")}</button>
+          <button type="button" className="btn-ghost min-h-10" onClick={() => setAdding(null)}>{t("estuxe.newItem.cancel")}</button>
+        </form>
       )}
 
 
@@ -143,7 +157,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
           </table>
           {!ro && tab === "service" && (
             <div className="flex flex-wrap gap-1.5 border-t border-line p-2">
-              {SERVICE_KINDS.map((k) => <button key={k} type="button" className="btn-quiet" onClick={() => void create(k)}>+ {SERVICE_LABEL(k)}</button>)}
+              {SERVICE_KINDS.map((k) => <button key={k} type="button" className="btn-quiet" onClick={() => ask(k)}>+ {SERVICE_LABEL(k)}</button>)}
             </div>
           )}
         </div>

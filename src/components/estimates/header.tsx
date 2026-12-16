@@ -2,29 +2,28 @@
 /**
  * Head of the estimate: «← Сметы», «Смета №N», the status (a menu) and the date. Under it one compact row: Pasūtītājs (the one
  * place for the client: suggests clients of the base, linked — «Клиент: Ramona ✕ · карточка →»), Tālrunis, Adrese, Izstrādājuma
- * veids and «Ещё поля ▾» with Pasūtījuma numurs / datums, Priekšlaicīga izpilde, the order, the language and «Обновить цены из прайса».
+ * veids and «Ещё поля ▾» with Pasūtījuma numurs / datums, Priekšlaicīga izpilde, the order, and the product kind of the whole estimate (the language is chosen on the PDF button; «Обновить цены из прайса» is in the head row).
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
-import type { EstimateDoc, EstimateLang, EstimateStatus } from "@/lib/estimates/types";
+import type { EstimateDoc, EstimateStatus } from "@/lib/estimates/types";
 import { StatusMenu } from "@/components/ui/status-menu";
 import type { StatusTone } from "@/components/ui/status-pill";
 import { TextCell } from "./fields";
 import { Floating } from "./popover";
-import { LANGS } from "./bar";
 import { t } from "@/i18n";
 
-const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"), ready: t("estimates.ui.stReady"), sent: t("estimates.ui.stSent"), accepted: t("estimates.ui.stAccepted"), archived: t("estimates.ui.stArchived") })[s];
-const STATUS_TONE: Record<EstimateStatus, StatusTone> = { draft: "neutral", ready: "progress", sent: "waiting", accepted: "done", archived: "muted" };
+export const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"), ready: t("estimates.ui.stReady"), sent: t("estimates.ui.stSent"), accepted: t("estimates.ui.stAccepted"), archived: t("estimates.ui.stArchived") })[s];
+export const STATUS_TONE: Record<EstimateStatus, StatusTone> = { draft: "neutral", ready: "progress", sent: "waiting", accepted: "done", archived: "muted" };
 
 type Act = <T>(body: unknown, ok?: string) => Promise<T | null>;
 
-export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, orderId, orderNumber, requisites, setDoc, onStatus, onLang, onRefresh, onOrder, onClient, act }: {
+export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, orderId, orderNumber, requisites, setDoc, onStatus, onRefresh, onOrder, onClient, act }: {
   number: number; status: EstimateStatus; doc: EstimateDoc; ro: boolean; autoKind: string; contactId: string | null; orderId: string | null; orderNumber: number | null; requisites: string;
   setDoc: (fn: (d: EstimateDoc) => void) => void;
-  onStatus: (s: EstimateStatus) => Promise<void>; onLang: (l: EstimateLang) => void; onRefresh: () => void;
+  onStatus: (s: EstimateStatus) => Promise<void>; onRefresh: () => void;
   onOrder: (o: { orderId: string | null; orderNumber: number | null }, e?: { doc: EstimateDoc; rev: number }) => void;
   onClient: (contactId: string | null, e?: { doc: EstimateDoc; rev: number }) => void;
   act: Act;
@@ -40,13 +39,14 @@ export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, o
           options={(["draft", "ready", "sent", "accepted", "archived"] as EstimateStatus[]).map((s) => ({ value: s, label: STATUS_LABEL(s), tone: STATUS_TONE[s] }))} />
         <input type="date" aria-label={t("estimates.ui.date")} title={t("estimates.ui.date")} disabled={ro} value={doc.date} onChange={(e) => setDoc((d) => { d.date = e.target.value; })}
           className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-small text-muted hover:border-line focus:border-ink focus:outline-none" />
+        <span className="flex-1" />
+        {!ro && <button type="button" className="btn-quiet" title={t("estimates.ui.refreshHint")} onClick={onRefresh} data-refresh-prices="">↻ {t("estimates.ui.refresh")}</button>}
       </div>
       <div className="rounded-2xl border border-line bg-white px-4 py-3">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
           <div className={field}><span id="est-client-l">Pasūtītājs</span><ClientField contactId={contactId} name={doc.client.name} ro={ro} act={act} onClient={onClient} setName={(v) => setDoc((d) => { d.client.name = v; })} /></div>
           <label className={field}>Tālrunis<TextCell look="box" label={t("estimates.ui.phone")} disabled={ro} value={doc.client.phone} placeholder="—" onChange={(v) => setDoc((d) => { d.client.phone = v; })} /></label>
           <label className={field}>Adrese<TextCell look="box" label={t("estimates.ui.address")} disabled={ro} value={doc.client.address} placeholder="—" onChange={(v) => setDoc((d) => { d.client.address = v; })} /></label>
-          <label className={field}>Izstrādājuma veids<TextCell look="box" label={t("estimates.ui.productType")} list="est-products" disabled={ro} value={doc.productType} placeholder={autoKind || "—"} onChange={(v) => setDoc((d) => { d.productType = v; })} /></label>
           <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)}
             className="self-end rounded-lg px-2.5 py-1.5 text-small text-ink-2 hover:bg-stone focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink">{more ? t("estimates.head.less") : t("estimates.head.moreFields")} <span aria-hidden>{more ? "▴" : "▾"}</span></button>
         </div>
@@ -57,19 +57,11 @@ export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, o
               <label className={field}>Pasūtījuma datums<input type="date" aria-label={t("estimates.ui.orderDate")} disabled={ro} value={doc.orderDate} onChange={(e) => setDoc((d) => { d.orderDate = e.target.value; })}
                 className="w-full rounded-md border border-field-line bg-white px-2 py-1 text-small text-ink outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" /></label>
               <label className={field}>Priekšlaicīga izpilde<TextCell look="box" label={t("estimates.ui.early")} disabled={ro} value={doc.early} onChange={(v) => setDoc((d) => { d.early = v; })} /></label>
-              <div className={field}>{t("estimates.head.lang")}
-                <div role="radiogroup" aria-label={t("estimates.ui.language")} className="flex gap-1">
-                  {LANGS.map((l) => (
-                    <button key={l} type="button" role="radio" aria-checked={doc.language === l} disabled={ro} onClick={() => onLang(l)}
-                      className={clsx("min-h-8 flex-1 rounded-md border text-small", doc.language === l ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:border-ink")}>{l.toUpperCase()}</button>
-                  ))}
-                </div>
-              </div>
+              <label className={field} title={t("estuxe.head.productHint")}>Izstrādājuma veids<TextCell look="box" label={t("estimates.ui.productType")} list="est-products" disabled={ro} value={doc.productType} placeholder={autoKind || "—"} onChange={(v) => setDoc((d) => { d.productType = v; })} /></label>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
               <OrderLink orderId={orderId} orderNumber={orderNumber} disabled={ro} onLinked={onOrder} act={act} />
               <span className="flex-1" />
-              {!ro && <button type="button" className="btn-quiet" title={t("estimates.ui.refreshHint")} onClick={onRefresh}>↻ {t("estimates.ui.refresh")}</button>}
               <span className="text-micro text-muted">{requisites}</span>
             </div>
           </div>

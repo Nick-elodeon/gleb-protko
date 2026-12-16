@@ -1,7 +1,7 @@
 "use client";
 /**
  * Cells of the estimate editor. A number / money cell shows the automatic value greyed as a placeholder, takes a hand override (then
- * «изменено · вернуть расчёт» under it returns to «auto» with one click); a computed number has a dotted underline. Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»), in
+ * a small amber corner mark in the cell says so, the way back — «изменено · вернуть расчёт» — is in the formula bar; a cell outside the bar keeps the line under it); a computed number has a dotted underline. Comma or dot, «1 240,50»; a formula can be typed like in a spreadsheet («=2,4*2+0,3»), in
  * any number cell: «=» turns the cell into a formula editor (the result live under it, errors in words, word chips — высота, лента…,
  * Enter / Tab take it, Esc cancels). In a quantity / montage cell the formula is kept — with words it is live (recalculated when the
  * sizes change); in a price / discount cell its value is taken. The cell shows only the number; pointing at it or
@@ -231,6 +231,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
           if (e.key === "Escape") { cancel.current = true; edited.current = false; setText(fmt(value)); setBad(false); setCard(false); (e.currentTarget as HTMLInputElement).blur(); }
         }}
       />
+      {manual && !disabled && inBar && <span aria-hidden data-hand-mark="" className="pointer-events-none absolute right-px top-px h-0 w-0 border-l-[8px] border-t-[8px] border-l-transparent border-t-warn" />}
       {suffix && <span className="pointer-events-none absolute right-2 text-micro text-muted">{suffix}</span>}
       {unit && <span className="shrink-0 whitespace-nowrap text-micro text-muted">{unit}</span>}
       {hasCard && (
@@ -250,7 +251,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
       </Floating>
     </span>
       {/* a hand-typed number says so, with the way back (one pattern for every cell) */}
-      {manual && !disabled && (
+      {manual && !disabled && !inBar && (
         <button type="button" tabIndex={-1} title={t("estimates.ui.backToAuto")} data-reset=""
           className="mt-0.5 self-end whitespace-nowrap rounded px-1 text-micro leading-tight text-warn-text hover:bg-stone hover:text-ink" onClick={() => (onReset ? onReset() : set(null, null))}>
           {t("estimates.ui.changed")} · <span className="underline underline-offset-2">{t("estimates.ui.backToCalc")}</span>

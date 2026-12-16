@@ -1,0 +1,20 @@
+{
+  "estuxe.q.important": "Важно · {n}",
+  "estuxe.q.importantHint": "Без этого смета уйдёт клиенту с нулём или пустым местом — исправьте.",
+  "estuxe.q.check": "Проверьте · {n}",
+  "estuxe.q.checkHint": "Расчёт взял типовые значения. Если всё верно — подтвердите, нет — поправьте.",
+  "estuxe.q.show": "Показать",
+  "estuxe.head.productHint": "Считается по окнам. Впишите, чтобы заменить для всей сметы.",
+  "estuxe.prices.changed": "Прайс изменился с момента расчёта. Обновить цены в этой смете?",
+  "estuxe.prices.update": "Обновить цены",
+  "estuxe.prices.notNow": "Не сейчас",
+  "estuxe.photo.notImage": "Это не фото: принимаются картинки (JPG, PNG, HEIC)",
+  "estuxe.fees.max": "Не больше {n} дополнительных услуг",
+  "estuxe.pay.max": "Не больше {n} платежей",
+  "estuxe.transport.blocked": "Перевозку поставщика не добавил: в смете уже {n} дополнительных услуг. Уберите одну и впишите перевозку вручную.",
+  "estuxe.list.more": "Показаны последние {n} смет. Чтобы увидеть остальные, уточните поиск или статус.",
+  "estuxe.newItem.label": "Название новой позиции",
+  "estuxe.newItem.placeholder": "Например: Peri Tull 3",
+  "estuxe.newItem.create": "Создать",
+  "estuxe.newItem.cancel": "Отмена"
+}

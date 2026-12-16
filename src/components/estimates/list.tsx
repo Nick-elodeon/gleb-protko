@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { useToast } from "@/components/ui/toast";
 import { Icon, Pill } from "@/components/ui";
+import { StatusPill } from "@/components/ui/status-pill";
+import { STATUS_LABEL, STATUS_TONE } from "./header";
 import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateListItem } from "@/lib/estimates/service";
@@ -14,8 +16,8 @@ import { MicButton, useDictation } from "@/components/ui/mic-button";
 import { PhotoPickButton, PhotoStrip, usePickedPhotos } from "./photo-intake";
 import { t } from "@/i18n";
 
-const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"), ready: t("estimates.ui.stReady"), sent: t("estimates.ui.stSent"), accepted: t("estimates.ui.stAccepted"), archived: t("estimates.ui.stArchived") })[s];
-const TONE: Record<EstimateStatus, "neutral" | "info" | "ok" | "warn"> = { draft: "neutral", ready: "info", sent: "info", accepted: "ok", archived: "warn" };
+/** The list shows the newest this many (the server's default): more is said, not hidden. */
+const SHOWN_MAX = 200;
 const FILTERS = ["active", "draft", "ready", "sent", "accepted", "archived", "all"] as const;
 const dt = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
 
@@ -112,12 +114,13 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
                 <span className="block truncate font-semibold">{e.clientName || t("estimates.ui.noClient")}</span>
                 <span className="block truncate text-small text-muted">{e.title || "—"}</span>
               </span>
-              <Pill tone={TONE[e.status]}>{STATUS_LABEL(e.status)}</Pill>
+              <StatusPill tone={STATUS_TONE[e.status]}>{STATUS_LABEL(e.status)}</StatusPill>
               {e.source === "telegram" || e.source === "voice" ? <Pill tone="info">{t("estimates.ui.fromBot")}</Pill> : null}
               <span className="w-28 text-right font-semibold tabular-nums">{fmtMoney(e.totalCents, { decimals: "always" })}</span>
               <span className="w-24 text-right text-small text-muted">{dt(e.updatedAt)}</span>
             </Link>
           ))}
+          {items.length >= SHOWN_MAX && <p className="px-4 py-3 text-small text-muted" data-list-limit="">{t("estuxe.list.more", { n: SHOWN_MAX })}</p>}
         </div>
       )}
     </div>

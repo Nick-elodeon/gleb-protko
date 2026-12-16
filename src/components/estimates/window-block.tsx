@@ -16,7 +16,7 @@ import { SELF_REF, withoutSelf, type PositionResult } from "@/lib/estimates/calc
 import { originalFx, type Fx } from "@/lib/estimates/formula";
 import type { BlockKind, EstimateRules, ExtraInput, LineInput, LineKey, PositionInput } from "@/lib/estimates/types";
 import { BLOCK_KINDS } from "@/lib/estimates/types";
-import { autoKind, FOLDS, foldOf, foldText, isBlindExtra, isMetres, isRatioName, panelsOf, qtyText, rowKey, windowTitle, type Question, type Target } from "@/lib/estimates/ui";
+import { attachedTo, autoKind, FOLDS, foldOf, foldText, isBlindExtra, isMetres, isRatioName, panelsOf, qtyText, rowKey, windowTitle, type Question, type Target } from "@/lib/estimates/ui";
 import { NumCell, TextCell } from "./fields";
 import { Menu, type MenuItem } from "./popover";
 import { sourceText } from "./supplier-dialog";
@@ -115,11 +115,13 @@ export function WindowBlock(props: WindowProps) {
   const { p, pi, pr, ro, rules, active, sel, recalc, set, onResize, pickLine, menu, select, onActivate, addQuick, addBlock, addBlind, openSupplier, blockMenu, warn, showDisc, collapsed, onCollapse, flash, hl, qRows, onQuestions } = props;
   const isSel = (x: Target) => !!sel && sel.pi === x.pi && sel.bi === x.bi && sel.ei === x.ei && sel.key === x.key;
   const winSel = isSel({ pi });
-  const blinds = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => isBlindExtra(e));
-  const rails = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !isBlindExtra(e));
+  const inBlock = (e: ExtraInput) => attachedTo(p, e) !== null;
+  const blinds = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && isBlindExtra(e));
+  const rails = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && !isBlindExtra(e));
+  const attachedTotal = p.extras.reduce((s, e, ei) => s + (inBlock(e) ? (pr.extras[ei]?.total ?? 0) : 0), 0);
   const blindsTotal = blinds.reduce((s, { ei }) => s + (pr.extras[ei]?.total ?? 0), 0);
   const railsTotal = rails.reduce((s, { ei }) => s + (pr.extras[ei]?.total ?? 0), 0) + pr.montage;
-  const goodsTotal = pr.blocksTotal + blindsTotal;
+  const goodsTotal = pr.blocksTotal + blindsTotal + attachedTotal;
   const auto = autoKind(p);
   const size = (fn: (x: PositionInput) => void) => { set(fn); onResize(); };
   const [noteOpen, setNoteOpen] = useState(false);
@@ -217,7 +219,7 @@ export function WindowBlock(props: WindowProps) {
                 {fold && <><Sep /><FoldSelect value={fold.value} isDefault={fold.isDefault} ro={ro || props.busy} onChange={(v) => props.onFold(bi, v)} /></>}
                 {panelsText && <><Sep /><span className="text-ink-2">{panelsText}</span></>}
                 <span className="flex-1" />
-                <b className="text-body tabular-nums">{eur(br.total)}</b>
+                <b className="text-body tabular-nums">{eur(br.total + p.extras.reduce((s, e, ei) => s + (attachedTo(p, e) === bi ? (pr.extras[ei]?.total ?? 0) : 0), 0))}</b>
                 {!ro && <Menu label={t("estimates.win.blockMenu")} items={blockMenu(bi)} />}
               </div>
               <table className="w-full table-fixed border-collapse text-small">
@@ -257,6 +259,7 @@ export function WindowBlock(props: WindowProps) {
                       </tr>
                     );
                   })}
+                  {p.extras.map((e, ei) => attachedTo(p, e) === bi && <ExtraRow key={e.id} e={e} ei={ei} {...props} isSel={isSel({ pi, ei })} />)}
                 </tbody>
               </table>
             </div>

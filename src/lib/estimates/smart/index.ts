@@ -762,6 +762,9 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Comp
       {
         const e = newExtra({ name: l.name, variant: l.veids, qty: l.qty, unit: l.unit || "gab.", price: l.price, discount: l.discountPct, rail: l.kind === "rail", fx: l.fx ?? null,
           ...(l.supplier ? { supplier: l.supplier, cost: l.supplier.purchase } : {}) });
+        // the lining of a curtain is a line of that curtain's block, not of «Карниз и монтаж»
+        const own = l.kind === "lining" ? byItem.get(l.item) : undefined;
+        if (own) e.attach = { block: own.id, as: "lining" };
         extras.push(e);
         whyMap[e.id] = l.why;
       }

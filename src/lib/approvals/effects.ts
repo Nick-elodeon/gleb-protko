@@ -22,6 +22,7 @@ const EFFECTS: Record<string, KindEffect> = {
   "post.publish": "publish",
   "lab.launch": "publish",
   "message.send": "client_message",
+  "inbox.first_reply": "client_message",
   "outbox.send": "client_message",
   "quote.send": "client_message",
   "campaign.send": "client_message",

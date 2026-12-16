@@ -28,6 +28,7 @@ import ruInbox from "../messages/ru/inbox.json";
 import ruChannels from "../messages/ru/channels.json";
 import ruDedupe from "../messages/ru/dedupe.json";
 import ruMigration from "../messages/ru/migration.json";
+import ruAireply from "../messages/ru/aireply.json";
 import lvCommon from "../messages/lv/common.json";
 import lvNav from "../messages/lv/nav.json";
 import lvShell from "../messages/lv/shell.json";
@@ -54,16 +55,17 @@ import lvInbox from "../messages/lv/inbox.json";
 import lvChannels from "../messages/lv/channels.json";
 import lvDedupe from "../messages/lv/dedupe.json";
 import lvMigration from "../messages/lv/migration.json";
+import lvAireply from "../messages/lv/aireply.json";
 
 export type Locale = "ru" | "lv";
 export type Dict = Record<string, string>;
 
 /** Имена разделов в порядке подключения (тесты читают файлы по этому списку). */
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox", "channels", "dedupe", "push", "migration"] as const;
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox", "channels", "dedupe", "push", "migration", "aireply"] as const;
 
 const merge = (...parts: Dict[]): Dict => Object.assign({}, ...parts);
 
 export const MESSAGES: Record<Locale, Dict> = {
-  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot, ruClients, ruOrders, ruTasks, ruBookings, ruTeam, ruMedia, ruNumbers, ruAltegio, ruContent, ruMail, ruMontage, ruEstimates, ruSeries, ruSuppliers, ruInbox, ruChannels, ruDedupe, ruPush, ruMigration),
-  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot, lvClients, lvOrders, lvTasks, lvBookings, lvTeam, lvMedia, lvNumbers, lvAltegio, lvContent, lvMail, lvMontage, lvEstimates, lvSeries, lvSuppliers, lvInbox, lvChannels, lvDedupe, lvPush, lvMigration),
+  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot, ruClients, ruOrders, ruTasks, ruBookings, ruTeam, ruMedia, ruNumbers, ruAltegio, ruContent, ruMail, ruMontage, ruEstimates, ruSeries, ruSuppliers, ruInbox, ruChannels, ruDedupe, ruPush, ruMigration, ruAireply),
+  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot, lvClients, lvOrders, lvTasks, lvBookings, lvTeam, lvMedia, lvNumbers, lvAltegio, lvContent, lvMail, lvMontage, lvEstimates, lvSeries, lvSuppliers, lvInbox, lvChannels, lvDedupe, lvPush, lvMigration, lvAireply),
 };

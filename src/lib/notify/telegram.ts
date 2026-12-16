@@ -73,7 +73,7 @@ export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "re
  * 16.12 «Входящие»: every client message / new request is a phone push (web push), never a Telegram message — Telegram stays for
  * the important kinds (assignment, unrouted lead…). These rows are not sent, not deferred and not put in the hourly digest.
  */
-export const PUSH_ONLY_KINDS: NotificationKind[] = ["new_message", "lead"];
+export const PUSH_ONLY_KINDS: NotificationKind[] = ["new_message", "lead", "ai_reply"];
 /** Critical kinds (critic P1-22; M1-10 marketing alarms 2, 3, 6, 7): never skipped by the notify mode, never held back by quiet hours or the hourly digest. */
 export const CRITICAL_KINDS: NotificationKind[] = ["ops_alert", "mkt_alarm", "mkt_autopause", "mkt_connection", "mkt_killswitch"];
 export type NotifyMode = "instant" | "important" | "hourly";

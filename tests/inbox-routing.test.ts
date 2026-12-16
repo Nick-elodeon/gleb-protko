@@ -273,6 +273,9 @@ describe("«Не распределено»", () => {
 });
 
 describe("таймер первого ответа и автоответ", () => {
+  // 16.12: с ИИ-ответом на первое сообщение («Черновик на одобрение», по умолчанию) шаблон новой заявке не уходит (tests/ai-replies.test.ts);
+  // здесь — прежний шаблон, когда ИИ-ответ выключен
+  beforeEach(async () => { await D().execute(sql`update inbox_routing set ai_reply_mode = 'off'`); routing.clearRoutingCache(); });
   it("ночное сообщение: «ждёт ответа» с 10:15 субботы (HomeStory, 15 мин рабочего времени)", async () => {
     const r = await wa("homestory", "Здравствуйте", riga("2026-12-25T21:00:00")); // пятница
     if (r.duplicate) throw new Error("dup");

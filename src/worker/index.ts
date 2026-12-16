@@ -396,6 +396,9 @@ async function main() {
     const { runDueLearning } = await import("@/lib/estimates/learn");
     const r = await runDueLearning();
     if (r.estimates) console.log("[estimate-learn]", JSON.stringify(r));
+    // … and the first replies to clients learn from people's edits and «Не отправлять» (src/lib/messaging/reply-learn.ts)
+    const rr = await (await import("@/lib/messaging/reply-learn")).runDueReplyLearning().catch((e) => { console.error("[reply-learn]", (e as Error).message); return null; });
+    if (rr?.feedback) console.log("[reply-learn]", JSON.stringify(rr));
   });
   await b.schedule(Q.estimateLearn, "*/5 * * * *", null, { tz, retryLimit: 0, expireInSeconds: 10 * 60, singletonKey: "estimate-learn-sweep" });
 

@@ -17,7 +17,76 @@ type Biz = "polar" | "homestory";
 export type RoutingForm = {
   business: Biz; hours: WeekHours; reminderMin: number; escalationMin: number; autoReplyOn: boolean; autoReply: { ru: string; lv: string };
   autoLead: boolean; skipOffShift: boolean; autoAccept: boolean;
+  /** 0060: ИИ-ответ на первое сообщение. */
+  aiReplyMode?: "off" | "approval" | "auto"; aiReply?: AiReplyInfo;
 };
+export type AiReplyInfo = {
+  readiness: { total: number; sent: number; light: number; heavy: number; rejected: number; okShare: number; ready: boolean; need: number; window: number; min: number; share: number };
+  rules: number; pending: number; forced: boolean;
+};
+
+const MODES = ["off", "approval", "auto"] as const;
+const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
+
+/** «ИИ-ответ на первое сообщение»: режим по бизнесу и готовность к «Отправлять сам». Сохраняется сразу (одно нажатие). */
+function AiReplyBlock({ business, mode: initMode, info }: { business: Biz; mode: "off" | "approval" | "auto"; info: AiReplyInfo }) {
+  const router = useRouter();
+  const toast = useToast();
+  const { busy, run } = useSubmit();
+  const [mode, setMode] = useState(initMode);
+  const r = info.readiness;
+  const choose = (m: (typeof MODES)[number]) => run(async () => {
+    if (m === mode) return;
+    let force = false;
+    if (m === "auto" && !r.ready) {
+      if (!window.confirm(tl("aireply.settings.forceConfirm", { total: r.total, min: r.min, pct: Math.round(r.okShare * 100) }))) return;
+      force = true;
+    }
+    try {
+      await request("/api/settings/routing", { method: "PUT", body: { business, aiReplyMode: m, force } });
+      setMode(m); toast.ok(tl("aireply.settings.saved")); router.refresh();
+    } catch (e) { toast.error(e, tl("inbox.routing.failed")); }
+  });
+  const ok = pct(r.sent + r.light, r.total);
+  return (
+    <div className="space-y-3 rounded-xl border border-line p-3" data-ai-reply-settings={business}>
+      <div>
+        <h3 className="text-sm font-semibold"><span aria-hidden className="text-ai">✦ </span>{tl("aireply.settings.title")}</h3>
+        <p className="text-small text-muted">{tl("aireply.settings.hint")}</p>
+      </div>
+      <div role="radiogroup" aria-label={tl("aireply.settings.title")} className="grid gap-2 sm:grid-cols-3">
+        {MODES.map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={busy} onClick={() => void choose(m)}
+            className={clsx("min-h-[44px] rounded-lg border px-3 py-2 text-left text-small", mode === m ? "border-primary bg-primary/[0.06]" : "border-line hover:border-ink/30")}>
+            <span className="block font-semibold">{tl(`aireply.mode.${m}`)}{m === "approval" ? <span className="font-normal text-muted"> · {tl("aireply.mode.default")}</span> : null}</span>
+            <span className="block text-micro text-muted">{tl(`aireply.mode.${m}Hint`)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="rounded-lg bg-stone px-3 py-2 text-small" data-readiness={r.ready ? "ready" : "learning"}>
+        <p className="font-semibold">{r.ready ? tl("aireply.settings.ready") : tl("aireply.settings.learning", { total: r.total, min: r.min })}</p>
+        {r.total > 0 ? (
+          <>
+            <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-white" aria-hidden>
+              <span className="bg-ok" style={{ width: `${pct(r.sent, r.total)}%` }} />
+              <span className="bg-ok/50" style={{ width: `${pct(r.light, r.total)}%` }} />
+              <span className="bg-warn/60" style={{ width: `${pct(r.heavy, r.total)}%` }} />
+              <span className="bg-bad/60" style={{ width: `${pct(r.rejected, r.total)}%` }} />
+            </div>
+            <p className="mt-1 text-micro text-muted">{tl("aireply.settings.stats", { total: r.total, sent: pct(r.sent, r.total), light: pct(r.light, r.total), heavy: pct(r.heavy, r.total), rejected: pct(r.rejected, r.total) })}</p>
+            <p className="text-micro text-muted">{tl("aireply.settings.goal", { ok, share: Math.round(r.share * 100), min: r.min })}</p>
+          </>
+        ) : <p className="text-micro text-muted">{tl("aireply.settings.noData", { min: r.min })}</p>}
+        {mode === "auto" && info.forced && <p className="mt-1 text-micro text-warn-text">{tl("aireply.settings.forced")}</p>}
+        <p className="mt-1 text-micro">
+          <Link href="/autopilot?tab=lessons&sub=replies" className="font-semibold text-primary hover:underline">{tl("aireply.settings.rules", { n: info.rules })}</Link>
+          {info.pending > 0 && <> · <Link href="/inbox?view=new" className="font-semibold text-primary hover:underline">{tl("aireply.settings.pending", { n: info.pending })}</Link></>}
+        </p>
+      </div>
+      {mode === "auto" && <p className="text-micro text-muted">{tl("aireply.settings.autoGuards")}</p>}
+    </div>
+  );
+}
 const DAYS = ["1", "2", "3", "4", "5", "6", "7"] as const;
 const BIZ_NAME: Record<Biz, string> = { homestory: "HomeStory", polar: "Polar Recovery Club" };
 const DAY_LABEL: Record<(typeof DAYS)[number], () => string> = {
@@ -49,7 +118,8 @@ function BusinessBlock({ init }: { init: RoutingForm }) {
   const save = () => run(async () => {
     try {
       const hours = Object.fromEntries(DAYS.map((d) => [d, f.hours[d] ?? null]));
-      await request("/api/settings/routing", { method: "PUT", body: { ...f, hours } });
+      const { aiReply: _info, aiReplyMode: _mode, ...rest } = f;
+      await request("/api/settings/routing", { method: "PUT", body: { ...rest, hours } });
       toast.ok(tl("inbox.routing.saved")); router.refresh();
     } catch (e) { toast.error(e, tl("inbox.routing.failed")); }
   });
@@ -83,6 +153,7 @@ function BusinessBlock({ init }: { init: RoutingForm }) {
           </label>
         ))}
       </div>
+      {f.aiReply && <AiReplyBlock business={f.business} mode={f.aiReplyMode ?? "approval"} info={f.aiReply} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm"><span className="mb-1 block font-medium">{tl("inbox.routing.reminder")}</span>
           <span className="flex items-center gap-2"><input type="number" min={1} max={1440} className="input num min-h-[40px] w-24" value={f.reminderMin} onChange={(e) => set("reminderMin", Math.max(1, Number(e.target.value) || 1))} />{tl("inbox.routing.min")}</span>

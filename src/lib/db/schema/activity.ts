@@ -172,6 +172,8 @@ export const NOTIFICATION_KINDS = [
   "mkt_attention", "mkt_alarm", "mkt_autopause", "mkt_recommend", "mkt_result", "mkt_connection", "mkt_killswitch", "mkt_pool_bot", "mkt_weekly",
   // 16.12 «Входящие»: диалог передан человеку; новое сообщение клиента; новая заявка (строки для пуша, entity = conversation).
   "conversation_assigned", "new_message", "lead",
+  // 0060: ИИ предлагает первый ответ клиенту — ждёт одобрения (пуш тому, кто на смене; без текста клиента).
+  "ai_reply",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationAction = { key: string; label: string };

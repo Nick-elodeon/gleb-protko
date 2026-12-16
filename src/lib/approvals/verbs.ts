@@ -83,6 +83,10 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
         type: "manual", yes: tl("decisions.verbs.utverditTekstOtveta", { to: c.to ? ` ${c.to}` : "" }), manualPrimary: tl("decisions.verbs.skopirovatIOtkryt"),
         effect: tl("decisions.verbs.tekstZapisanKlientuOn"), undo: tl("decisions.verbs.otpraviteVySkopiruyteTekst"),
       };
+    case "inbox.first_reply":
+      return c.messageChannel === false
+        ? { type: "manual", yes: tl("aireply.verbs.copyYes"), manualPrimary: tl("decisions.verbs.skopirovatIOtkryt"), effect: tl("aireply.verbs.copyEffect"), undo: tl("aireply.verbs.copyUndo") }
+        : { type: "yesno", yes: tl("aireply.verbs.sendYes"), effect: tl("aireply.verbs.sendEffect"), undo: tl("decisions.common.otpravlennoeVernutNelzya"), irreversible: true };
     case "quote.send":
       return {
         type: "yesno", yes: tl("decisions.verbs.otpravitKpKlientu", { amount: c.amount ? tl("decisions.verbs.na", { amount: c.amount }) : "" }), effect: tl("decisions.verbs.klientPoluchitPismoSo"), undo: tl("decisions.common.otpravlennoeVernutNelzya"),

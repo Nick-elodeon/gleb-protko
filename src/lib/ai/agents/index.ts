@@ -20,4 +20,7 @@ export { estimateParserAgent } from "@/lib/estimates/parse";
 // … and learns from the owner's corrections of those drafts (rules for the parser).
 export { estimateLearnerAgent } from "@/lib/estimates/learn";
 // … and the assistant that understands any free-form request to an estimate (proposal «было → стало», then «Применить»).
+// «ИИ-ответ на первое сообщение» (16.12): первый ответ новой заявке и обучение на правках людей.
+export { firstReplyAgent } from "@/lib/messaging/first-reply";
+export { replyLearnerAgent } from "@/lib/messaging/reply-learn";
 export { estimateAssistantAgent } from "@/lib/estimates/assistant";

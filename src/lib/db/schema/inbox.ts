@@ -73,6 +73,10 @@ export const inboxRouting = pgTable("inbox_routing", {
   skipOffShift: boolean("skip_off_shift").notNull().default(true),
   /** Принимать предложение ИИ без человека (позже; сейчас выключено). */
   autoAccept: boolean("auto_accept").notNull().default(false),
+  /** 0060: ИИ-ответ на первое сообщение — «Выключено» / «Черновик на одобрение» (по умолчанию) / «Отправлять сам». */
+  aiReplyMode: text("ai_reply_mode").$type<"off" | "approval" | "auto">().notNull().default("approval"),
+  /** 0060: владелец включил «Отправлять сам» раньше готовности (подтвердил сам). */
+  aiReplyForcedAt: ts("ai_reply_forced_at"),
   updatedBy: uuid("updated_by"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });

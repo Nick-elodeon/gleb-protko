@@ -145,7 +145,9 @@ export async function triageConversation(conversationId: string, actor: Actor, o
   let approvalId: string | null = null;
   // Polar: a draft that touches health is never offered (the model must not give a medical answer; the admin answers by hand).
   const medical = conv.business === "polar" && textHasSpecialCategory(out.reply);
-  if (out.reply.trim() && !r.reused && !medical) {
+  // 16.12: первый ответ новой заявке пишет отдельный черновик («ИИ предлагает ответ»): второй черновик в «Решения» не кладём
+  const firstReply = await (await import("./first-reply")).firstReplyCase(conversationId).catch(() => false);
+  if (out.reply.trim() && !r.reused && !medical && !firstReply) {
     const [contact] = await db().select({ name: schema.contacts.name }).from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
     const version = await fingerprintOf(conversationId);
     const ap = await withTx((tx) => requestApproval(tx, {

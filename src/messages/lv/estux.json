@@ -1,0 +1,23 @@
+{
+  "estux.brackets.title": "Kronšteini atsevišķā rindā",
+  "estux.brackets.yes": "Jā",
+  "estux.brackets.no": "Nē",
+  "estux.brackets.onHint": "Pie karnīzes KS, U, Alex, CRS pati pievienojas rinda «Kronšteini» ar jautājumu par skaitu. Tikai jaunām tāmēm.",
+  "estux.brackets.offHint": "Kronšteini paši netiek pievienoti. Ja klients tos nosauc vai rinda ierakstīta logā — tā paliek. Tikai jaunām tāmēm.",
+  "estux.brackets.saved": "Saglabāts jaunām tāmēm",
+  "estux.pattern.label": "raksts +0,50",
+  "estux.pattern.hint": "Audums ar rakstu: + 0,50 m raporta vienreiz šī auduma metriem. Nospiediet, lai ieslēgtu vai izslēgtu",
+  "estux.pattern.col": "Ar rakstu",
+  "estux.pattern.colHint": "Audums ar rakstu: tāmē + 0,50 m raporta vienreiz tā metriem",
+  "estux.half.hint": "Atlaide 50 % tilla audumam. Nospiediet vēlreiz, lai noņemtu",
+  "estux.toPrices.label": "Saglabāt cenrādī",
+  "estux.toPrices.hint": "Cenrādī nav auduma «{name}» cenas: saglabāt {price} par metru, lai to nerakstītu katrā tāmē",
+  "estux.toPrices.done": "«{name}» cenrādī: {price} par metru",
+  "estux.rate.label": "Darba likme, € par metru",
+  "estux.rate.hint": "Darba likme: 3,00 · 3,50 · 4,00 € par metru — pēc situācijas, ar vienu klikšķi",
+  "estux.group.half": "−{d} % visiem atrastajiem ({n})",
+  "estux.group.none": "Bez atlaides atrastajiem",
+  "estux.group.halfConfirm": "Uzlikt pastāvīgu atlaidi {d} % visiem atrastajiem audumiem ({n})? Gatavās tāmes nemainīsies.",
+  "estux.group.noneConfirm": "Noņemt pastāvīgo atlaidi atrastajiem audumiem ({n})? Gatavās tāmes nemainīsies.",
+  "estux.group.done": "Gatavs: {n} audumi"
+}

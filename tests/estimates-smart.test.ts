@@ -300,7 +300,8 @@ describe("property: suggestLines == calcEstimate(toDoc(...)) on random inputs", 
     const r = rng(20261209);
     const kinds = new Set<string>();
     for (let n = 0; n < 4000; n++) {
-      const s = suggestLines(randomInput(r), CATALOG);
+      // every other one with «Кронштейны отдельной строкой: да» («Правила»), so the brackets row is exercised too
+      const s = suggestLines(randomInput(r), CATALOG, n % 2 ? { smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } } : {});
       for (const p of s.positions) {
         for (const l of [...p.lines, ...(p.montage ? [p.montage] : [])]) {
           if (!l.fx) continue;
@@ -363,8 +364,8 @@ describe("montage question: a new cornice from us", () => {
     expect(v).toContain("existing"); expect(v).toContain("none");
     expect(v).toContain("new:ks_black:2"); expect(v).toContain("new:ks_white:2");
   });
-  it("choosing KS melns × 2 rows adds rail, black brackets, montage", () => {
-    const r = suggestLines({ positions: [applyChoice(pos(), { key: "montage_curtains" }, "new:ks_black:2")] }, CATALOG);
+  it("choosing KS melns × 2 rows adds rail, black brackets (when «Кронштейны отдельной строкой: да»), montage", () => {
+    const r = suggestLines({ positions: [applyChoice(pos(), { key: "montage_curtains" }, "new:ks_black:2")] }, CATALOG, { smart: { ...DEFAULT_SMART_RULES, bracketsLine: true } });
     const l = r.positions[0].lines;
     const rail = l.find((x) => x.kind === "rail")!;
     expect(rail.qty).toBe(7.56); expect(rail.price).toBe(2200);

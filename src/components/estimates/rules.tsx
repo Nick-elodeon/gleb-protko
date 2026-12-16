@@ -39,8 +39,10 @@ export function checkTyped(key: string, text: string): { ok: true; value: number
   }
 }
 
-export function RulesScreen({ initialSlots, initialRequests, golden, canEdit, initialTab = "formulas" }: {
+export function RulesScreen({ initialSlots, initialRequests, golden, canEdit, initialTab = "formulas", bracketsLine = false }: {
   initialSlots: FormulaSlotView[]; initialRequests: MethodRequest[]; golden: GoldenView[]; canEdit: boolean; initialTab?: Tab;
+  /** «Кронштейны отдельной строкой» (owner 16.12; default no). */
+  bracketsLine?: boolean;
 }) {
   const toast = useToast();
   const [slots, setSlots] = useState(initialSlots);
@@ -62,6 +64,7 @@ export function RulesScreen({ initialSlots, initialRequests, golden, canEdit, in
             className={clsx("chip-btn rounded-full border px-3 py-1 text-small", tab === k ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>{label}</button>
         ))}
       </div>
+      {tab === "formulas" && <BracketsSetting initial={bracketsLine} canEdit={canEdit} />}
       {tab === "formulas" && GROUPS.map((g) => {
         const list = slots.filter((s) => s.group === g);
         if (!list.length) return null;
@@ -193,5 +196,29 @@ function SlotCard({ s, canEdit, onSaved }: { s: FormulaSlotView; canEdit: boolea
         </details>
       )}
     </div>
+  );
+}
+
+/** «Кронштейны отдельной строкой: Да / Нет» (owner 16.12: he removed «Kronšteini» from every estimate, so the default is «Нет»). */
+function BracketsSetting({ initial, canEdit }: { initial: boolean; canEdit: boolean }) {
+  const toast = useToast();
+  const [on, setOn] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const pick = async (v: boolean) => {
+    if (v === on || busy) return;
+    setBusy(true); setOn(v);
+    try { setOn((await api<{ bracketsLine: boolean }>("/api/estimates/formulas", { method: "POST", body: { op: "brackets", on: v } })).bracketsLine); toast.ok(t("estux.brackets.saved")); }
+    catch (e) { setOn(!v); toast.error(e); } finally { setBusy(false); }
+  };
+  const btn = (v: boolean, label: string) => (
+    <button type="button" aria-pressed={on === v} disabled={!canEdit || busy} onClick={() => void pick(v)}
+      className={clsx("min-h-9 rounded-full border px-3 text-small", on === v ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone", (!canEdit || busy) && "cursor-default opacity-70")}>{label}</button>
+  );
+  return (
+    <section className="card flex flex-wrap items-center gap-x-3 gap-y-2 p-3 text-small" data-brackets-setting={on ? "on" : "off"} aria-label={t("estux.brackets.title")}>
+      <b className="text-body">{t("estux.brackets.title")}</b>
+      <span className="inline-flex gap-1.5">{btn(true, t("estux.brackets.yes"))}{btn(false, t("estux.brackets.no"))}</span>
+      <span className="basis-full text-micro text-muted">{on ? t("estux.brackets.onHint") : t("estux.brackets.offHint")}</span>
+    </section>
   );
 }

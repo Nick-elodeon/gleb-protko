@@ -129,10 +129,12 @@ export function smartPositionWithSize(p: PositionInput): { input: SmartPosition;
     else if (b.kind !== "other") items.push({ type: "curtain", fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}) });
   }
   const hasRoman = items.some((i) => i.type === "roman");
+  // a «Kronšteini» row typed in the window stays (brackets as said), whatever «Кронштейны отдельной строкой» says
+  const bracketRow = p.extras.some((e) => /kronšt|кроншт/iu.test(e.name));
   for (const e of p.extras) {
     // the roman system makes its own mechanism; a position with a roman blind has no separate blinds (owner 10.12)
     if (hasRoman && (isBlindText(e.name) || isMechanismText(e.name))) continue;
-    if (e.rail) items.push({ type: "cornice", profile: [e.name, e.variant].filter(Boolean).join(" ") || "KS balts", ...(p.cornice ? { length: p.cornice } : {}) });
+    if (e.rail) items.push({ type: "cornice", profile: [e.name, e.variant].filter(Boolean).join(" ") || "KS balts", ...(p.cornice ? { length: p.cornice } : {}), ...(bracketRow ? { brackets: {} } : {}) });
     else if (isBlindText(e.name) || e.supplier) items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.price ? { price: e.price } : {}), ...(e.supplier ? { supplier: e.supplier } : {}) });
     else if (/kronšt|кроншт|aukla|slīdposm|liekum|savienoj|uzgaļ/iu.test(e.name)) continue; // brackets, cord, bends come with the cornice
     else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, unit: e.unit, price: e.price, ...(e.discount ? { discountPct: e.discount } : {}) });
@@ -207,6 +209,8 @@ export function applyChoice(input: SmartPosition, a: { key: string; item?: numbe
   if (a.key === "ratio" && it?.type === "curtain") { const n = Number(value.replace(",", ".")); if (value.trim() === "" || !(n > 0)) delete it.ratio; else it.ratio = n; }
   else if (a.key === "panels" && it?.type === "curtain") it.panels = value === "1" ? 1 : 2;
   else if (a.key === "cut" && it?.type === "curtain") it.cut = value === "height" ? "height" : "width";
+  // «рисунок +0,50» at the fabric (owner 16.12): «1» — patterned (the repeat once), «0» — plain (wins over the price list / family)
+  else if (a.key === "patterned" && it?.type === "curtain") it.patterned = value === "1";
   else if (a.key === "roman_rate" && it?.type === "roman") it.sewingRate = Number(value);
   else if (a.key === "tape_place" && it?.type === "roman" && it.tape && (value === "sides3" || value === "perimeter" || value === "vertical" || value === "bottom")) it.tape = { ...it.tape, placement: value, guessed: undefined };
   // «Другая»: the price cell stays empty, marked «впишите цену»

@@ -67,6 +67,11 @@ export const SmartRules = z.object({
   hooksPerM: z.number().min(0).max(100),
   roman: z.object({ allowance: m, step: z.number().min(0.01).max(1), tallH: m, chainEx: z.object({ gold: m, black: m }) }),
   bracketsPerM: z.number().min(0).max(10),
+  /**
+   * «Кронштейны отдельной строкой» («Правила», owner 16.12: he removed «Kronšteini» from every estimate): true → a KS / U / Alex / CRS
+   * cornice gets its «Kronšteini» row (and the question about it); absent / false → none, unless the description names brackets.
+   */
+  bracketsLine: z.boolean().optional(),
   profiles: z.array(SmartProfile).max(60),
   /** Blind price hints (no supplier grid in the data): €/m² by area band (upper bound m², null = above) and a minimum, €. */
   blinds: z.record(blindType, z.object({ name: z.string().max(60), perM2: z.array(z.tuple([z.number().nullable(), z.number().min(0)])).min(1).max(8), min: z.number().min(0) })),

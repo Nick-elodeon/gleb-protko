@@ -458,7 +458,7 @@
   "estimates.unit.seam": "м строчки",
   "estimates.win.addLineHint": "Строка в «Карниз и монтаж» этого окна: подхваты, крючки в стену, кисти",
   "estimates.win.addNote": "примечание",
-  "estimates.win.addToRails": "в карниз и монтаж",
+  "estimates.win.addToRails": "пустая строка",
   "estimates.win.clearLine": "Убрать строку (0)",
   "estimates.win.collapse": "Свернуть окно",
   "estimates.win.collapseAll": "Свернуть все",

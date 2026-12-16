@@ -52,13 +52,16 @@ type Saved = { doc: EstimateDoc; rev: number };
 type Learned = { rules: string[]; hasText: boolean };
 const sameDoc = (a: EstimateDoc, b: EstimateDoc) => JSON.stringify(a) === JSON.stringify(b);
 
-export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false }, oldRules: oldRules0, pricesChanged = false }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
+export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false }, oldRules: oldRules0, pricesChanged = false }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
   /** «Правило для новых смет…» of a formula card: the owner and the estimators (service.canEditRules). */ canRules?: boolean;
   /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned;
   /** Rows whose system value the current rules would compute differently (why-rules.ts): their card says so. */ oldRules?: string[];
   /** The price list changed since this estimate's prices were taken: «Прайс изменился — обновить?». */ pricesChanged?: boolean }) {
   const router = useRouter();
   const toast = useToast();
+  /** Fabrics saved to the price list from this estimate («Сохранить в прайс»): known at once, without a reload. */
+  const [addedCat, setAddedCat] = useState<CatalogItem[]>([]);
+  const catalog = useMemo(() => (addedCat.length ? [...catalog0, ...addedCat] : catalog0), [catalog0, addedCat]);
   const saveDefault = useCallback(async (key: string, value: number) => {
     try { await api("/api/estimates/catalog", { method: "POST", body: { op: "default", key, value } }); toast.ok(t("estimates.fx.savedDefault")); return true; } catch (e) { toast.error(e); return false; }
   }, [toast]);
@@ -567,6 +570,21 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     const price = known?.price ?? it?.price ?? 0;
     addExtra(pi, newExtra({ name: q.name, variant: known?.variant ?? "", unit: known?.unit ?? q.unit, qty: q.qty, price, needs: price ? null : "price", ...(it?.cost != null ? { cost: it.cost } : {}) }), price ? 2 : 3);
   };
+  /** «рисунок +0,50» at the fabric: the fill counts the block again with the repeat (or without it). */
+  const onPattern = (pi: number, bi: number, on: boolean) => {
+    const p = docRef.current.positions[pi];
+    const item = p ? itemOfBlock(p, bi) : null;
+    if (p && item !== null) void suggest(p.id, { key: "patterned", item, value: on ? "1" : "0" });
+  };
+  /** «Сохранить в прайс»: a fabric the price list has no price for, with the price typed here (owner 16.12: IKS 968A typed every time). */
+  const savePrice = async (pi: number, bi: number, name: string, price: number) => {
+    const kind = docRef.current.positions[pi]?.blocks[bi]?.kind;
+    try {
+      const res = await api<{ item: CatalogItem }>("/api/estimates/catalog", { method: "POST", body: { op: "create", kind: "fabric", name, price, data: { blockKind: kind === "tulle" || kind === "blackout" ? kind : "curtain" } } });
+      setAddedCat((xs) => [...xs, { id: res.item.id, kind: "fabric", code: res.item.code, name: res.item.name, unit: res.item.unit, price: res.item.price, cost: res.item.cost, data: res.item.data ?? {} }]);
+      toast.ok(t("estux.toPrices.done", { name, price: eur(price) }));
+    } catch (e) { toast.error(e); }
+  };
   const addBlock = (pi: number, k: BlockKind) => {
     const b = newBlock(k, {}, rules);
     setPos(pi, (x) => { x.blocks.push(b); });
@@ -709,7 +727,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           addQuick={(i) => addQuick(pi, i)} addExtra={(rail) => (rail ? addRail(pi) : addExtra(pi))} addBlock={(k) => addBlock(pi, k)} addBlind={() => openBlinds(pi)} onSuggest={() => void suggest(p.id)} openSupplier={(ei) => setSup({ pi, ei })}
           removeExtra={(ei) => doRemove({ pi, ei })} blockMenu={(bi) => blockMenu(pi, bi)} onFold={(bi, v) => onFold(pi, bi, v)} warn={winWarn(p)}
           showDisc={discOn.has(p.id) || hasRowDiscount(r.positions[pi], p)} extrasOpen={!railsClosed.has(p.id)} onExtrasOpen={(v) => toggle(setRailsClosed, p.id, !v)}
-          flash={flash} hl={hl} qRows={qRows} onQuestions={(row) => openQuestions(row)} busy={suggesting === p.id} />
+          flash={flash} hl={hl} qRows={qRows} onQuestions={(row) => openQuestions(row)} busy={suggesting === p.id}
+          catalog={catalog} onPattern={(bi, on) => onPattern(pi, bi, on)} onSavePrice={canWrite ? (bi, name, price) => void savePrice(pi, bi, name, price) : undefined} />
       ))}
       {doc.positions.length === 0 && !canWrite && (
         <div className="rounded-2xl border border-dashed border-line bg-white px-6 py-10 text-center">

@@ -21,6 +21,8 @@ import { NumCell, TextCell } from "./fields";
 import { Menu, type MenuItem } from "./popover";
 import { sourceText } from "./supplier-dialog";
 import { lineHint } from "@/lib/estimates/why-hint";
+import { hasHalfChip, hasRateChips, patternOf, priceToSave, TULLE_HALF, WORK_RATES } from "@/lib/estimates/ux-chips";
+import type { CatalogItem } from "@/lib/estimates/types";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -114,6 +116,12 @@ export type WindowProps = {
   busy: boolean;
   /** Rows whose system value the current rules would compute differently (why-rules.ts). */
   oldRules?: Set<string>;
+  /** The price list (for «Сохранить в прайс»: a fabric it has no price for). */
+  catalog?: readonly CatalogItem[];
+  /** «рисунок +0,50» at the fabric of a suggested block: the fill counts it again (owner 16.12). */
+  onPattern?: (bi: number, on: boolean) => void;
+  /** «Сохранить в прайс»: the fabric with the price typed here goes to the price list. */
+  onSavePrice?: (bi: number, name: string, price: number) => void;
 };
 
 export function WindowBlock(props: WindowProps) {
@@ -224,6 +232,7 @@ export function WindowBlock(props: WindowProps) {
                   onClick={() => (fabricRefs.current[b.id]?.querySelector<HTMLInputElement>(`[data-row="${rowKey.line(p, b, "fabric")}"][data-col="1"]`))?.focus()}>
                   <span className="text-muted">{t("estimates.win.fabric")}</span> <b className="font-semibold">{b.lines.fabric.name || "—"}</b>
                 </button>
+                <FabricChips {...props} bi={bi} />
                 {fold && <><Sep /><FoldSelect value={fold.value} isDefault={fold.isDefault} ro={ro || props.busy} onChange={(v) => props.onFold(bi, v)} /></>}
                 {panelsText && <><Sep /><span className="text-ink-2">{panelsText}</span></>}
                 <span className="flex-1" />
@@ -253,7 +262,10 @@ export function WindowBlock(props: WindowProps) {
                               onChange={(v) => { set((x) => { pickLine(x.blocks[bi].lines[l.key], l.key as "fabric" | "tape", v); }); if (l.key === "fabric" && z.sv) onResize(); }} />
                           : ratioLabel
                             ? <span className="block px-2 py-1 text-ink-2" title={t("estimates.win.ratioHere")} data-ratio-label="">{foldText(fold.value)}</span>
-                            : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
+                            : l.key === "work" && hasRateChips(b)
+                              ? <span className="flex items-center gap-1"><span className="min-w-0 flex-1"><TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} /></span>
+                                  <RateChips price={l.price} ro={ro} onPick={(c) => set((x) => { const y = x.blocks[bi].lines.work; y.price = c; y.needs = null; })} /></span>
+                              : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
                         <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} bar={`${barName} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
                           show={l.key === "hooks" ? "pcs" : "m"} unit={unit} unitText={unit} flash={fl(row, "q")} vars={withoutSelf(br.vars, l.key)} self={SELF_REF[l.key] ?? null}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
@@ -456,4 +468,48 @@ const Sep = () => <span aria-hidden className="text-muted">·</span>;
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="flex min-w-0 flex-col gap-0.5 text-micro text-muted">{label}{children}</label>;
+}
+
+const chipCls = (on: boolean) => clsx("inline-flex min-h-7 items-center whitespace-nowrap rounded-full border px-2 text-micro tabular-nums disabled:cursor-default disabled:opacity-60",
+  on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink-2 hover:border-ink hover:text-ink");
+
+/**
+ * The chips at the fabric of a product (owner 16.12): «рисунок +0,50» (a suggested curtain: the fill adds the repeat once), «−50 %» on
+ * tulle (the fabric line's discount), «Сохранить в прайс» when the price was typed for a fabric the price list has no price for.
+ */
+function FabricChips({ p, pr, bi, ro, busy, set, catalog, onPattern, onSavePrice }: WindowProps & { bi: number }) {
+  const b = p.blocks[bi];
+  const pat = patternOf(p, bi);
+  const fl = pr.blocks[bi]?.lines.find((l) => l.key === "fabric");
+  const half = !!fl && Math.abs(fl.discount - TULLE_HALF) < 1e-9;
+  const save = !ro && catalog && onSavePrice ? priceToSave(b, catalog) : null;
+  if (pat === null && !hasHalfChip(b) && !save) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1" data-fabric-chips="">
+      {pat !== null && onPattern && (
+        <button type="button" aria-pressed={pat} disabled={ro || busy} className={chipCls(pat)} title={t("estux.pattern.hint")} data-chip="pattern"
+          onClick={() => onPattern(bi, !pat)}>{t("estux.pattern.label")}</button>
+      )}
+      {hasHalfChip(b) && (
+        <button type="button" aria-pressed={half} disabled={ro} className={chipCls(half)} title={t("estux.half.hint")} data-chip="half"
+          onClick={() => set((x) => { x.blocks[bi].lines.fabric.discount = half ? 0 : TULLE_HALF; })}>−{TULLE_HALF} %</button>
+      )}
+      {save && (
+        <button type="button" className="inline-flex min-h-7 items-center whitespace-nowrap rounded-full border border-dashed border-ink/40 px-2 text-micro text-ink hover:border-ink hover:bg-stone"
+          title={t("estux.toPrices.hint", { name: save.name, price: eur(save.price) })} data-chip="to-prices"
+          onClick={() => onSavePrice!(bi, save.name, save.price)}>{t("estux.toPrices.label")}</button>
+      )}
+    </span>
+  );
+}
+
+/** «3,00 · 3,50 · 4,00» at the work line of a curtain: the owner's sewing rates, one click puts it into the price (never chosen by itself). */
+function RateChips({ price, ro, onPick }: { price: number; ro: boolean; onPick: (cents: number) => void }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-0.5" role="group" aria-label={t("estux.rate.label")} title={t("estux.rate.hint")} data-rate-chips="">
+      {WORK_RATES.map((c) => (
+        <button key={c} type="button" tabIndex={-1} aria-pressed={price === c} disabled={ro} className={chipCls(price === c)} onClick={() => onPick(c)}>{num2(c)}</button>
+      ))}
+    </span>
+  );
 }

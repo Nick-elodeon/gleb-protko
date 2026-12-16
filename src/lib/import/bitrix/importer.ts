@@ -849,7 +849,11 @@ async function importOlChat(tx: Tx, ctx: Ctx, it: Raw) {
       id: str(m.id), at: toDate(m.date) ?? new Date(), direction: OL_DIR[author] ?? "note", text, files, secret: masked.hit ? raw : null,
       authorId: author === "operator" ? userId(ctx, m.authorId) : null,
     };
-  }).filter((m) => m.id).sort((a, b) => a.at.getTime() - b.at.getTime());
+  })
+    // 16.12 owner: «не делай лишнего мусора» — служебные строки Bitrix («Создана новая сделка», «Обращение направлено…»,
+    // «В данном канале у оператора ограничено время…») и пустые сообщения не переносим: только то, что писали люди.
+    .filter((m) => m.id && m.direction !== "note" && (m.text.trim() || m.files.length))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
   const first = rows[0]?.at ?? new Date(), last = rows.at(-1);
   const C = schema.conversations;
   const [conv] = await tx.insert(C).values({

@@ -371,7 +371,7 @@
   "clients.thread.snovaNeDostavleno": "Atkal nav piegādāts: {error}",
   "clients.thread.soobschenieSohranenoNoNe": "Ziņa saglabāta, bet nav piegādāta: {error}. Atkārtojiet sūtīšanu vai nosūtiet paši un atzīmējiet «Nosūtīts manuāli».",
   "clients.thread.soobscheniyPokaNet": "Ziņu pagaidām nav.",
-  "clients.thread.soobscheniyaUhodyatVruchnuyuSkopiruy": "Ziņas tiek sūtītas manuāli: nokopējiet vai atveriet WhatsApp, tad nospiediet «Atzīmēt kā nosūtītu».",
+  "clients.thread.soobscheniyaUhodyatVruchnuyuSkopiruy": "Šis kanāls vēl nav pieslēgts sistēmai: nokopējiet tekstu, nosūtiet klientam paši un nospiediet «Atzīmēt kā nosūtītu».",
   "clients.thread.srokVProshlomZadacha": "Termiņš ir pagātnē: uzdevums uzreiz būs nokavēts.",
   "clients.thread.summaNeobyazatelno": "Summa, € (nav obligāta)",
   "clients.thread.summaSdelkiEvro": "Darījuma summa, eiro",

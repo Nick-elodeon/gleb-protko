@@ -371,7 +371,7 @@
   "clients.thread.snovaNeDostavleno": "Снова не доставлено: {error}",
   "clients.thread.soobschenieSohranenoNoNe": "Сообщение сохранено, но не доставлено: {error}. Повторите отправку или отправьте сами и отметьте «Отправлено вручную».",
   "clients.thread.soobscheniyPokaNet": "Сообщений пока нет.",
-  "clients.thread.soobscheniyaUhodyatVruchnuyuSkopiruy": "Сообщения уходят вручную: скопируйте или откройте WhatsApp, потом нажмите «Отметить отправленным».",
+  "clients.thread.soobscheniyaUhodyatVruchnuyuSkopiruy": "Этот канал ещё не подключён к системе: скопируйте текст, отправьте клиенту сами и нажмите «Отметить отправленным».",
   "clients.thread.srokVProshlomZadacha": "Срок в прошлом: задача сразу окажется просроченной.",
   "clients.thread.summaNeobyazatelno": "Сумма, € (необязательно)",
   "clients.thread.summaSdelkiEvro": "Сумма сделки, евро",

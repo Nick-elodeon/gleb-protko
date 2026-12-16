@@ -97,6 +97,8 @@ export type WindowProps = {
   addExtra: (rail?: boolean) => void;
   addBlock: (k: BlockKind) => void;
   addBlind: () => void;
+  /** «Подобрать строки» — visible in the window, not in «⋯». */
+  onSuggest: () => void;
   openSupplier: (ei: number) => void;
   removeExtra: (ei: number) => void;
   blockMenu: (bi: number) => MenuItem[];
@@ -115,7 +117,7 @@ export type WindowProps = {
 };
 
 export function WindowBlock(props: WindowProps) {
-  const { p, pi, pr, ro, rules, active, sel, recalc, set, onResize, pickLine, menu, select, onActivate, addQuick, addBlock, addBlind, openSupplier, blockMenu, warn, showDisc, collapsed, onCollapse, flash, hl, qRows, onQuestions } = props;
+  const { p, pi, pr, ro, rules, active, sel, recalc, set, onResize, pickLine, menu, select, onActivate, addQuick, addBlock, addBlind, onSuggest, openSupplier, blockMenu, warn, showDisc, collapsed, onCollapse, flash, hl, qRows, onQuestions } = props;
   const isSel = (x: Target) => !!sel && sel.pi === x.pi && sel.bi === x.bi && sel.ei === x.ei && sel.key === x.key;
   const winSel = isSel({ pi });
   // rows of a product block (lining, sewn-on tape, the bottom fabric of a combined curtain — owner 16.12, №439): inside that block
@@ -186,6 +188,7 @@ export function WindowBlock(props: WindowProps) {
         {p.note || noteOpen
           ? <Field label={t("estimates.win.note")}><TextCell look="box" disabled={ro} label={t("estimates.ui.posNote")} value={p.note} onChange={(v) => set((x) => { x.note = v; })} /></Field>
           : !ro && <button type="button" className="self-start rounded-md px-1 text-small text-ink-2 hover:bg-stone hover:text-ink" onClick={() => setNoteOpen(true)}>+ {t("estimates.win.addNote")}</button>}
+        {!ro && <button type="button" className="min-h-9 self-start rounded-lg border border-line bg-white px-2.5 text-small hover:border-ink disabled:opacity-50" disabled={props.busy} title={t("estimates.ui.suggestHint")} onClick={onSuggest} data-suggest="">{props.busy ? t("estimates.ui.filling") : t("estimates.ui.suggest")}</button>}
         <div className="mt-auto border-t border-line pt-2 text-small" aria-live="polite">
           {recalc && p.smart?.input && <p className="mb-1 text-micro text-muted">{t("estimates.ui.recalc")}</p>}
           <div className="tabular-nums leading-snug text-ink-2" data-win-sum="">

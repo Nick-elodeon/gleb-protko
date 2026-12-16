@@ -27,7 +27,7 @@ const view = { id: "00000000-0000-4000-8000-000000000001", number: 425, status: 
 describe("estimate screens", () => {
   it("editor: the Tāme structure, cleaner — head, windows, «Papildus pakalpojumi», notes, payments, the bar; totals equal the calculator", () => {
     const html = renderToStaticMarkup(<EstimateEditor initial={view} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
-    const order = ["Смета №425", "Pasūtītājs", "Izstrādājuma veids", "Logs 1", "Помещение", "Изделие", "Ширина окна", "Высота", "Карниз", "Кол-во окон", "Ткань и работа",
+    const order = ["Смета №425", "Pasūtītājs", "Logs 1", "Помещение", "Изделие", "Ширина окна", "Высота", "Карниз", "Кол-во окон", "Ткань и работа",
       "Nosaukums", "Skaits", "Kopā, €", "Карниз и монтаж", "Montāža", "Papildus pakalpojumi", "Stāvu skaits", "Piezīmes", "Оплаты", "Kopējā summa", "t.sk. PVN", "Atlaide", "Montāža", "Piegāde", "Скачать PDF"]
       .reduce<number[]>((out, x) => [...out, html.indexOf(x, (out[out.length - 1] ?? 0) + 1)], []);
     expect(order.every((i) => i > 0), JSON.stringify(order)).toBe(true);

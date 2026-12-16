@@ -4,7 +4,7 @@
  * Kept here so they are tested without a browser (tests/estimates-ui.test.ts).
  */
 import { clonePosition, extraKey, rid } from "./blank";
-import type { EstimateResult, PositionResult } from "./calc";
+import type { EstimateResult, PositionResult, Warning } from "./calc";
 import type { BlockInput, EstimateDoc, EstimateRules, ExtraInput, LineInput, LineKey, PositionInput } from "./types";
 
 import { looksLikeBlind } from "./attach";
@@ -322,6 +322,16 @@ export function questionRow(doc: EstimateDoc, q: Pick<Question, "positionId" | "
       if (e) return rowKey.extra(p, e);
     }
   }
+  return rowKey.window(p);
+}
+
+/** The row a calculation warning is about (the fabric line without a price, the montage, the window), or null (delivery / no windows: the bar). */
+export function warningRow(doc: EstimateDoc, w: Pick<Warning, "code" | "positionId" | "blockId">): string | null {
+  const p = doc.positions.find((x) => x.id === w.positionId);
+  if (!p) return null;
+  if (w.code === "blinds_min") return rowKey.montage(p);
+  const b = w.blockId ? p.blocks.find((x) => x.id === w.blockId) : undefined;
+  if (w.code === "no_price" && b) return rowKey.line(p, b, "fabric");
   return rowKey.window(p);
 }
 

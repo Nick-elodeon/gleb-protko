@@ -404,9 +404,8 @@ export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, pa
  * «Обновить цены из прайса»: the current rules become the estimate's snapshot, every line snapshot is retaken from the current
  * catalog, extra lines named exactly like a catalog item take its current price. Typed prices (overrides) stay.
  */
-export async function refreshPrices(id: string, rev: number): Promise<{ estimate: Estimate; changed: number }> {
-  const e = await getEstimate(id);
-  if (e.rev !== rev) throw new StaleEstimate(e);
+/** The refreshed document and rules (nothing saved): the shared part of «Обновить цены из прайса» and its «прайс изменился» check. */
+async function refreshed(e: Estimate): Promise<{ doc: EstimateDoc; rules: EstimateRules; changed: number; before: number; catalog: CatalogItem[] }> {
   const { rules: current, catalog } = await calcContext();
   const old = await rulesFor(e);
   // prices are refreshed, the calculation methods stay the estimate's own («Правила расчёта» change NEW estimates only)
@@ -428,9 +427,28 @@ export async function refreshPrices(id: string, rev: number): Promise<{ estimate
       if (it && it.price !== null && it.name.toLowerCase() === x.name.trim().toLowerCase() && it.price !== x.price) { x.price = it.price; changed++; }
     }
   }
+  return { doc, rules, changed, before, catalog };
+}
+
+/**
+ * «Обновить цены из прайса»: the current rules become the estimate's snapshot, every line snapshot is retaken from the current
+ * catalog, extra lines named exactly like a catalog item take its current price. Typed prices (overrides) stay.
+ */
+export async function refreshPrices(id: string, rev: number): Promise<{ estimate: Estimate; changed: number }> {
+  const e = await getEstimate(id);
+  if (e.rev !== rev) throw new StaleEstimate(e);
+  const { doc, rules, changed: n, before, catalog } = await refreshed(e);
+  let changed = n;
   const estimate = await saveEstimate(id, doc, rev, { rulesSnap: rules, refresh: true });
   if (calcEstimate(estimate.doc, rules, catalog).totalWithDiscount !== before) changed++;
   return { estimate, changed };
+}
+
+/** «Прайс изменился»: would «Обновить цены из прайса» change a price or the total of this estimate? (nothing is saved) */
+export async function pricesChanged(e: Estimate): Promise<boolean> {
+  if (!e.doc.positions.length) return false;
+  const { doc, rules, changed, before, catalog } = await refreshed(e);
+  return changed > 0 || calcEstimate(doc, rules, catalog).totalWithDiscount !== before;
 }
 
 export async function setStatus(id: string, status: EstimateStatus): Promise<Estimate> {

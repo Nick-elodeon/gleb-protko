@@ -22,10 +22,10 @@ import { fmtMoney } from "@/lib/money";
 import { calcEstimate, findItem, type EstimateResult, type Warning } from "@/lib/estimates/calc";
 import { newBlock, newExtra, newPosition } from "@/lib/estimates/blank";
 import type { BlockKind, CatalogItem, EstimateDoc, EstimateLang, EstimateRules, EstimateStatus, ExtraInput, LineInput, LineKey, PositionInput } from "@/lib/estimates/types";
-import { changedCells, clipText, confirmAll, copyOf, DocHistory, dropQuestion, hasRowDiscount, isEmptyDoc, itemOfBlock, pasteInto, priceInDoc, QUICK_ROWS, questionRow, questionsByRow, removeAt, removeExtra, setFold, syncKinds, windowTitle, type Clip, type Question, type Target } from "@/lib/estimates/ui";
+import { changedCells, clipText, confirmAll, copyOf, DocHistory, dropQuestion, hasRowDiscount, isEmptyDoc, itemOfBlock, pasteInto, priceInDoc, QUICK_ROWS, questionRow, questionsByRow, removeAt, removeExtra, setFold, syncKinds, warningRow, windowTitle, type Clip, type Question, type Target } from "@/lib/estimates/ui";
 import { supplierRulesFor } from "@/lib/suppliers/formula";
 import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
-import { syncSupplierTransports } from "@/lib/suppliers/transport";
+import { syncSupplierTransports, transportBlocked } from "@/lib/suppliers/transport";
 import { checkWarnings, pdfBlockers } from "@/lib/estimates/pdf-check";
 import { NumCell } from "./fields";
 import { FxContext, type FxCtx } from "./fx";
@@ -52,10 +52,11 @@ type Saved = { doc: EstimateDoc; rev: number };
 type Learned = { rules: string[]; hasText: boolean };
 const sameDoc = (a: EstimateDoc, b: EstimateDoc) => JSON.stringify(a) === JSON.stringify(b);
 
-export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false }, oldRules: oldRules0 }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
+export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, canRules = canWrite, requisites, learned: learned0 = { rules: [], hasText: false }, oldRules: oldRules0, pricesChanged = false }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean;
   /** «Правило для новых смет…» of a formula card: the owner and the estimators (service.canEditRules). */ canRules?: boolean;
   /** Seller line as printed in the PDF. */ requisites: string; learned?: Learned;
-  /** Rows whose system value the current rules would compute differently (why-rules.ts): their card says so. */ oldRules?: string[] }) {
+  /** Rows whose system value the current rules would compute differently (why-rules.ts): their card says so. */ oldRules?: string[];
+  /** The price list changed since this estimate's prices were taken: «Прайс изменился — обновить?». */ pricesChanged?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const saveDefault = useCallback(async (key: string, value: number) => {
@@ -108,13 +109,14 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     fn(n);
     // owner 15.12: an estimate with blinds of a supplier carries ONE fee line «Transports (<supplier>)» (added with the first, removed with the last)
     syncSupplierTransports(d, n, transports.current);
+    if (transportBlocked(d, n, transports.current)) toast.show({ text: t("estuxe.transport.blocked", { n: n.fees.length }), tone: "neutral", ms: 9000 });
     syncKinds(d, n);
     if (sameDoc(d, n)) return;
     history.current.push(d, tag);
     put(n);
     dirty.current = true;
     setSave("dirty"); setHistTick((x) => x + 1);
-  }, [canWrite, put]);
+  }, [canWrite, put, toast]);
 
   /** The save on its way (a second flush waits for it instead of returning while the server still has the old document). */
   const inflight = useRef<Promise<boolean> | null>(null);
@@ -343,6 +345,15 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     return `${s}${w.text ? `: ${w.text}` : ""}${pi >= 0 ? ` (${windowTitle(pi)})` : ""}`;
   };
 
+  /** «Обновить цены из прайса» (the head button and the «Прайс изменился» note). */
+  const [priceNote, setPriceNote] = useState(pricesChanged);
+  const refreshPrices = async () => {
+    const res = await act<{ estimate: Saved; rules: EstimateRules; changed: number }>({ action: "refresh_prices", rev: revRef.current });
+    if (!res) return;
+    adopt(res.estimate, true); setRules(res.rules); setPriceNote(false);
+    toast.ok(res.changed ? t("estimates.ui.refreshed") : t("estimates.ui.refreshedSame"));
+  };
+
   // ---------------------------------------------------------------- panels, active window, supplier dialog
   const [panel, setPanel] = useState<PanelId | null>(null);
   /** What is typed / attached in the Assistant but not sent: kept when the panel is closed for «Вопросы». */
@@ -351,7 +362,9 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const [incoming, setIncoming] = useState<{ files: File[]; send: boolean } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const toAssistant = (files: FileList | File[] | null | undefined, send: boolean) => {
-    const list = [...(files ?? [])].filter(isImageFile).slice(0, ASSISTANT_MAX_IMAGES);
+    const all = [...(files ?? [])];
+    const list = all.filter(isImageFile).slice(0, ASSISTANT_MAX_IMAGES);
+    if (all.some((f) => !isImageFile(f))) toast.show({ text: t("estuxe.photo.notImage"), tone: "neutral" });
     if (!list.length) return;
     setIncoming({ files: list, send }); setPanel("assistant");
   };
@@ -561,9 +574,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     requestAnimationFrame(() => focusCell(root.current?.querySelector<HTMLElement>(`[data-row="${pid}:${b.id}:fabric"][data-col="1"]`) ?? null));
   };
   const winMenu = (p: PositionInput, pi: number): MenuItem[] => [
-    { label: suggesting === p.id ? t("estimates.ui.filling") : t("estimates.ui.suggest"), onClick: () => void suggest(p.id), disabled: suggesting === p.id, tip: t("estimates.ui.suggestHint") },
     { label: t("estimates.win.rowDiscount"), onClick: () => showDiscount(pi) },
-    { label: t("estimates.win.blindPrice"), onClick: () => openBlinds(pi) },
     { label: t("estimates.win.copy"), hint: "Ctrl+C", onClick: () => { setSel({ pi }); doCopy({ pi }); } },
     { label: t("estimates.win.duplicate"), onClick: () => { const c = copyOf(docRef.current, { pi }); if (c) { let at: Target | null = null; update((d) => { at = pasteInto(d, { pi }, c); }); if (at) { setActivePi(pi + 1); focusTarget(at); } } } },
     { label: t("estimates.ui.up"), disabled: pi === 0, onClick: () => update((d) => { const [x] = d.positions.splice(pi, 1); d.positions.splice(pi - 1, 0, x); }) },
@@ -583,6 +594,11 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const keepAll = () => { let n = 0; update((d) => { n = confirmAll(d); }); if (n) toast.show({ text: t("estimates.q.keptAll", { n }), tone: "neutral", action: { label: t("estimates.kb.undoShort"), onClick: undo } }); };
   /** Scroll to the question's row (its window opens), light it up; `edit` — the cursor into its quantity cell. */
   const showQuestion = (q: Question, edit = false) => showRow(q.positionId, questionRow(docRef.current, q), edit ? ["2", "3"] : null);
+  /** A calculation warning («Важно»): its line, or the bar (delivery) / the top (no windows). */
+  const showWarning = (w: Warning) => {
+    if (!w.positionId) { (root.current?.querySelector<HTMLElement>("[data-bar]") ?? root.current)?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    showRow(w.positionId, (w as Warning & { row?: string }).row ?? warningRow(docRef.current, w), null);
+  };
   /** Scroll to a row of a window (it opens), light it up; `cols` — the cursor into the first of these cells there is. */
   const showRow = (positionId: string, row: string | null, cols: string[] | null) => {
     const pi = docRef.current.positions.findIndex((p) => p.id === positionId);
@@ -668,15 +684,17 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       <EstimateHeader number={initial.number} status={meta.status} doc={doc} ro={ro} autoKind={autoKindAll} contactId={meta.contactId} orderId={meta.orderId} orderNumber={meta.orderNumber} requisites={requisites}
         setDoc={update} act={act}
         onStatus={(st) => setStatus(st)}
-        onLang={(l) => { update((d) => { d.language = l; }); setPdfLang(l); }}
-        onRefresh={async () => {
-          const res = await act<{ estimate: Saved; rules: EstimateRules; changed: number }>({ action: "refresh_prices", rev: revRef.current });
-          if (!res) return;
-          adopt(res.estimate, true); setRules(res.rules);
-          toast.ok(res.changed ? t("estimates.ui.refreshed") : t("estimates.ui.refreshedSame"));
-        }}
+        onRefresh={() => void refreshPrices()}
         onOrder={(o, e) => { setMeta((m) => ({ ...m, ...o })); if (e) adopt(e); }}
         onClient={(id, e) => { setMeta((m) => ({ ...m, contactId: id })); if (e) adopt(e); }} />
+
+      {priceNote && canWrite && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-2.5 text-small" data-price-note="">
+          <span className="flex-1 text-warn-text">{t("estuxe.prices.changed")}</span>
+          <button type="button" className="btn-primary min-h-10" onClick={() => void refreshPrices()}>{t("estuxe.prices.update")}</button>
+          <button type="button" className="btn-ghost min-h-10" onClick={() => setPriceNote(false)}>{t("estuxe.prices.notNow")}</button>
+        </div>
+      )}
 
       {/* ---------------- the formula bar: pinned under the top bar, the selected cell's formula whole */}
       {doc.positions.length > 0 && <FormulaBar store={barStore} />}
@@ -688,7 +706,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           montageOn={doc.montageMode === "with"} collapsed={collapsed.has(p.id)} onCollapse={(v) => toggle(setCollapsed, p.id, v)}
           set={(fn, tag) => setPos(pi, fn, tag)} onResize={() => markResize(p.id)} pickLine={pickLine} pickExtra={pickExtra} menu={winMenu(p, pi)}
           select={(tg) => setSel(tg)} onActivate={() => { if (activePi !== pi) setActivePi(pi); }}
-          addQuick={(i) => addQuick(pi, i)} addExtra={(rail) => (rail ? addRail(pi) : addExtra(pi))} addBlock={(k) => addBlock(pi, k)} addBlind={() => openBlinds(pi)} openSupplier={(ei) => setSup({ pi, ei })}
+          addQuick={(i) => addQuick(pi, i)} addExtra={(rail) => (rail ? addRail(pi) : addExtra(pi))} addBlock={(k) => addBlock(pi, k)} addBlind={() => openBlinds(pi)} onSuggest={() => void suggest(p.id)} openSupplier={(ei) => setSup({ pi, ei })}
           removeExtra={(ei) => doRemove({ pi, ei })} blockMenu={(bi) => blockMenu(pi, bi)} onFold={(bi, v) => onFold(pi, bi, v)} warn={winWarn(p)}
           showDisc={discOn.has(p.id) || hasRowDiscount(r.positions[pi], p)} extrasOpen={!railsClosed.has(p.id)} onExtrasOpen={(v) => toggle(setRailsClosed, p.id, !v)}
           flash={flash} hl={hl} qRows={qRows} onQuestions={(row) => openQuestions(row)} busy={suggesting === p.id} />
@@ -744,12 +762,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             </tbody>
           </table>
           {canWrite && doc.payments.length < 6 && <button type="button" className="btn-quiet mt-1" onClick={() => update((d) => { d.payments.push({ label: "", date: "", amount: null }); })}>+ {t("estimates.pay.add")}</button>}
+          {canWrite && doc.payments.length >= 6 && <p className="mt-1 text-small text-muted" data-limit="payments">{t("estuxe.pay.max", { n: 6 })}</p>}
         </div>
       </details>
 
       <BottomBar doc={doc} r={r} rules={rules} ro={ro} setDoc={update} saveText={saveText} saveBad={save === "error"}
         canUndo={history.current.canUndo} canRedo={history.current.canRedo} onUndo={undo} onRedo={redo}
-        pdfLang={pdfLang} onPdf={(l, dl) => void openPdf(l, dl)} more={more} open={nQuestions} onCheck={() => openQuestions()}
+        pdfLang={pdfLang} onPdf={(l, dl) => { if (docRef.current.language !== l) update((d) => { d.language = l; }); void openPdf(l, dl); }} more={more} open={nQuestions} onCheck={() => openQuestions()}
         blockers={pdfBlockers(checked)} warnText={warnText} onShowRow={(w) => { if (w.positionId) showRow(w.positionId, w.row ?? null, ["3"]); }}
         onShare={canShare ? (l) => void sharePdf(l) : undefined} />
 
@@ -769,7 +788,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       )}
       {panel === "questions" && (
         <QuestionsPanel doc={doc} r={rc} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onKeepAll={keepAll}
-          onShow={(q) => showQuestion(q)} onEdit={(q) => showQuestion(q, true)} warnText={warnText} focus={qFocus} />
+          onShow={(q) => showQuestion(q)} onEdit={(q) => showQuestion(q, true)} onShowWarning={showWarning} warnText={warnText} focus={qFocus} />
       )}
       {panel === "margin" && canCost && (
         <MarginPanel doc={doc} r={r} ro={ro} onClose={() => setPanel(null)} setCostOther={(v) => update((d) => { d.costOther = v; })} />

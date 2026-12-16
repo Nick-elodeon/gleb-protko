@@ -40,3 +40,9 @@ export function syncTransport<D extends Doc>(supplier: TransportSupplier, before
 export function syncSupplierTransports<D extends Doc>(before: D | null, after: D, cents: Partial<Record<TransportSupplier, number>>): void {
   for (const s of TRANSPORT_SUPPLIERS) syncTransport(s, before, after, cents[s] ?? 0);
 }
+
+/** How many supplier transports could NOT be added just now because the estimate already holds the most fee lines (the editor says so). */
+export function transportBlocked<D extends Doc>(before: D | null, after: D, cents: Partial<Record<TransportSupplier, number>>): number {
+  const n = (d: D | null, s: TransportSupplier) => (d ? d.positions.reduce((a, p) => a + p.extras.filter((e) => e.supplier?.supplier === s).length, 0) : 0);
+  return TRANSPORT_SUPPLIERS.filter((s) => (cents[s] ?? 0) > 0 && n(after, s) > 0 && n(before, s) === 0 && !after.fees.some((f) => transportOf(f) === s)).length;
+}

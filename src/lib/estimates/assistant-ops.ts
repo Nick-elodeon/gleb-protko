@@ -85,7 +85,11 @@ const opSetLine = z.object({
   coef: z.record(z.string().max(12), z.number().min(0).max(100_000)).optional().meta({ description: "Новые коэффициенты формулы количества (имена из lines[].coef): «без запаса» → {a: 0} / {d: 0}" }),
 });
 const opRemoveLine = z.object({ op: z.literal("removeLine"), pos, line: lineRef });
-const opAddLine = z.object({ op: z.literal("addLine"), pos, name: z.string().min(1).max(160), variant: z.string().max(160).default(""), qty: z.number().min(0).max(100_000).default(1), unit: z.string().max(16).default("gab."), priceEur: eurN.default(0) });
+const opAddLine = z.object({
+  op: z.literal("addLine"), pos, name: z.string().min(1).max(160), variant: z.string().max(160).default(""), qty: z.number().min(0).max(100_000).default(1), unit: z.string().max(16).default("gab."), priceEur: eurN.default(0),
+  as: z.enum(["lining", "trim"]).optional().meta({ description: "lining — подкладка (Odere, лайнинг); trim — пришивная декоративная лента, бахрома, кисти для шторы: такая строка встаёт ВНУТРИ блока шторы, не в «Карниз и монтаж». Карниз, шины, кронштейны, монтаж — без as" }),
+  block: z.number().int().min(1).max(12).optional().meta({ description: "Номер блока шторы в позиции (b1 → 1), в который встаёт подкладка / лента; не указан — определю сам по названию ткани или единственной плотной шторе" }),
+});
 const opSetMontage = z.object({
   op: z.literal("setMontage"), mode: z.enum(["with", "without"]).optional().meta({ description: "Монтаж во всей смете: with — с монтажом, without — без" }),
   pos: pos.optional(), priceEur: eurN.nullable().optional().meta({ description: "Цена монтажа позиции, €; null — по правилам" }),
@@ -123,7 +127,7 @@ export type AddPositionsOp = {
   /** The model was not available: the description was read by the simple parser (why, shown with the proposal). */
   note?: string | null;
 };
-type Pinned = { pid?: string; itemType?: string; blockKind?: string };
+type Pinned = { pid?: string; itemType?: string; blockKind?: string; /** addLine: the id of the block the line goes into (lining / trim). */ attachBlock?: string };
 /** The client fields (the model gives them as top-level answer fields: those are the only ones its masked words are restored in). */
 export type SetClientOp = z.infer<typeof opSetClient>;
 /** What is stored and applied. */
@@ -164,6 +168,17 @@ export function pinOps(doc: EstimateDoc, ops: Exclude<ModelOp, { op: "fromDescri
       if (!it) throw new OpError(t("estimates.assistant.err.item", { n: op.item, pos: op.pos }));
       (out as Pinned).itemType = it.type;
     }
+    if (op.op === "addLine") {
+      const as = op.as ?? attachKind(op.name, op.variant);
+      if (as) {
+        const to = blockForAttach(p, `${op.name} ${op.variant}`, op.block);
+        if (to) {
+          (out as Pinned).attachBlock = to.id;
+          Object.assign(out, { as });
+          if (to.ask && !("check" in op && op.check)) Object.assign(out, { check: to.ask });
+        }
+      }
+    }
     if (op.op === "setLine" || op.op === "removeLine") {
       const l = parseLine(op.line);
       if ("extra" in l) { if (!p.extras[l.extra]) throw new OpError(t("estimates.assistant.err.line", { line: op.line, pos: op.pos })); }
@@ -183,6 +198,40 @@ export type ApplyEnv = {
   /** Supplier blinds of a refilled input: re-priced for a new size (`before`) and looked up when said in words (server only). */
   blinds?: (input: SmartPosition, before: Opening[] | null) => Promise<void>;
 };
+
+// ------------------------------------------------------------------ lining / trim go INSIDE the curtain's block
+
+const RAIL_WORDS = /карниз|шин[аыу]|кроншт|монтаж|подхват|tieback|держател|kronšt|sliede|stang|cornice|montāž/iu;
+const LINING_WORDS = /подклад|лайнинг|лайнер|одер[еи]|odere|oderi|lining|odere/iu;
+const TRIM_WORDS = /декоратив\p{L}*\s+лент|лент\p{L}*\s+декоратив|бахром|кисточ|кисти|помпон|тесьм|кант\b|fringe|tassel|dekorat\p{L}*\s+lent|bārkst|\btrim\b/iu;
+const squash = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** What a hand-added row is: the curtain's lining, a sewn-on trim, or neither (cornice, rails, brackets, montage…). */
+export function attachKind(name: string, variant = ""): "lining" | "trim" | null {
+  const text = `${name} ${variant}`;
+  if (RAIL_WORDS.test(name)) return null;
+  if (LINING_WORDS.test(text)) return "lining";
+  if (TRIM_WORDS.test(text)) return "trim";
+  return null;
+}
+
+const DENSE: readonly string[] = ["curtain", "blackout"];
+
+/**
+ * The block a lining / trim row belongs to: the one asked (`block`), else the dense curtain whose fabric the text names, else the only
+ * dense curtain of the window. Several and none named → the first one, with a question («Проверьте»); none → null (an ordinary row).
+ */
+export function blockForAttach(p: PositionInput, text: string, block?: number): { id: string; ask?: string } | null {
+  if (block) { const b = p.blocks[block - 1]; if (!b) throw new OpError("line"); return { id: b.id }; }
+  const dense = p.blocks.filter((b) => DENSE.includes(b.kind));
+  if (!dense.length) return null;
+  const sq = squash(text);
+  const named = dense.filter((b) => { const f = squash(b.lines.fabric.name); return f.length >= 3 && sq.includes(f); });
+  if (named.length === 1) return { id: named[0].id };
+  if (dense.length === 1) return { id: dense[0].id };
+  const first = (named[0] ?? dense[0]);
+  return { id: first.id, ask: t("estimates.assistant.ask.attach", { fabric: first.lines.fabric.name.trim() || "—" }) };
+}
 
 function indexOf(doc: EstimateDoc, pid: string | undefined): number {
   const i = doc.positions.findIndex((p) => p.id === pid);
@@ -348,7 +397,7 @@ async function applyOne(doc: EstimateDoc, op: StoredOp, env: ApplyEnv): Promise<
       }
       const b = p.blocks[ref.block];
       if (!b || (op.blockKind && b.kind !== op.blockKind)) throw new OpError("line");
-      if (op.op === "removeLine") { p.blocks.splice(ref.block, 1); return; }
+      if (op.op === "removeLine") { p.extras = p.extras.filter((e) => e.attach?.block !== b.id); p.blocks.splice(ref.block, 1); return; }
       if (!ref.key) throw new OpError("line");
       const l = b.lines[ref.key];
       if (op.name !== undefined) l.name = op.name;
@@ -360,7 +409,8 @@ async function applyOne(doc: EstimateDoc, op: StoredOp, env: ApplyEnv): Promise<
     }
     case "addLine": {
       const p = doc.positions[indexOf(doc, op.pid)];
-      p.extras.push(newExtra({ name: op.name, variant: op.variant, qty: op.qty, unit: op.unit, price: cents(op.priceEur) }));
+      const to = op.attachBlock && op.as && p.blocks.some((b) => b.id === op.attachBlock) ? { block: op.attachBlock, as: op.as } : null;
+      p.extras.push(newExtra({ name: op.name, variant: op.variant, qty: op.qty, unit: op.unit, price: cents(op.priceEur), ...(to ? { attach: to } : {}) }));
       return;
     }
     case "setMontage": {

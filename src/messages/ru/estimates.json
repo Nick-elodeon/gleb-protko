@@ -542,5 +542,6 @@
   "estimates.photo.max": "Больше {n} фото за раз не нужно: взял первые.",
   "estimates.photo.n": "Фото {n}",
   "estimates.photo.remove": "Убрать фото",
-  "estimates.photo.working": "Читаю фото…"
+  "estimates.photo.working": "Читаю фото…",
+  "estimates.assistant.ask.attach": "Подкладка / лента: не уточнено, в какую штору — поставил в блок «{fabric}»."
 }

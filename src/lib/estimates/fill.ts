@@ -356,7 +356,14 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     // a blind priced from a supplier keeps its link and price over a refill — unless the refill priced another choice (a chip)
     if (o.supplier && (!e.supplier || sameLink(o.supplier, e.supplier))) { e.supplier = o.supplier; e.price = o.price; e.needs = null; }
   }
-  np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => structuredClone(e)));
+  // a hand-added lining / trim line follows its block into the fresh blocks (k-th suggested block → k-th fresh one)
+  const blockId = new Map<string, string>();
+  oldSmart.forEach((b, i) => { if (np.blocks[i]) blockId.set(b.id, np.blocks[i].id); });
+  np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => {
+    const c = structuredClone(e);
+    if (c.attach) { const to = blockId.get(c.attach.block); if (to) c.attach.block = to; }
+    return c;
+  }));
   if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv || old.montage.qf)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; if (old.montage.qf) np.montage.qf = old.montage.qf; if (old.montage.fx) np.montage.fx = old.montage.fx; else delete np.montage.fx; }
   return np;
 }

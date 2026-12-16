@@ -417,3 +417,10 @@ export function priceInDoc(doc: EstimateDoc, re: RegExp): { price: number; varia
   for (const p of doc.positions) for (const e of p.extras) if (re.test(e.name.trim()) && e.price > 0) return { price: e.price, variant: e.variant, unit: e.unit };
   return null;
 }
+
+/** The index of the block an extra row belongs to (a lining / trim line inside the product block); null — a row of «Карниз и монтаж». */
+export function attachedTo(p: Pick<PositionInput, "blocks">, e: Pick<ExtraInput, "attach">): number | null {
+  if (!e.attach) return null;
+  const i = p.blocks.findIndex((b) => b.id === e.attach!.block);
+  return i < 0 ? null : i;
+}

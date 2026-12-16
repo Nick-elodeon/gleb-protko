@@ -120,6 +120,8 @@ export const ExtraInput = z.object({
   qf: str(300).nullable().default(null),
   /** Priced from a supplier («Цена от поставщика»). */
   supplier: SupplierLink.nullable().optional(),
+  /** A line of a product block (lining, sewn-on trim): shown and summed inside that block (`block` = its id), counted like an extra row. A block that is gone → a row of «Карниз и монтаж». */
+  attach: z.object({ block: str(40), as: z.enum(["lining", "trim"]) }).nullable().optional(),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 

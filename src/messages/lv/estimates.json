@@ -542,5 +542,6 @@
   "estimates.photo.max": "Vairāk par {n} foto vienā reizē nevajag: paņēmu pirmos.",
   "estimates.photo.n": "Foto {n}",
   "estimates.photo.remove": "Noņemt foto",
-  "estimates.photo.working": "Lasu foto…"
+  "estimates.photo.working": "Lasu foto…",
+  "estimates.assistant.ask.attach": "Odere / lente: nav norādīts, kuram aizkaram — ielikts blokā «{fabric}»."
 }

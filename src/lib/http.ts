@@ -112,15 +112,24 @@ export function uuidParam(v: string | null | undefined, what = "Идентифи
   return v;
 }
 
+/** Hosts that serve this panel besides APP_URL (Caddy serves both; the session cookie is host-only, so each host keeps its own login). */
+const EXTRA_PANEL_HOSTS = ["panel.homestory-riga.com"];
+
 /**
  * Absolute URL of a panel path for a redirect. Behind Caddy the standalone Next server sees itself as `localhost:3000`, so
  * `new URL(path, req.url)` sent people to localhost. The public APP_URL wins when it is a real address; otherwise the request's own.
+ * Exception: a request that came through another known panel host (`panel.homestory-riga.com`, or hosts in PANEL_HOSTS) stays on
+ * that host, because its session cookie exists only there (sending the person to APP_URL would look like a logout).
  */
 export function panelUrl(path: string, req: Request): URL {
   const app = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const usable = /^https?:\/\//.test(app) && !/localhost|127\.0\.0\.1|\[::1\]/.test(app);
-  if (usable) return new URL(path, app + "/");
   const fwdHost = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (usable) {
+    const known = [...EXTRA_PANEL_HOSTS, ...(process.env.PANEL_HOSTS ?? "").split(",")].map((h) => h.trim().toLowerCase()).filter(Boolean);
+    if (fwdHost && known.includes(fwdHost.toLowerCase()) && new URL(app).host.toLowerCase() !== fwdHost.toLowerCase()) return new URL(path, `https://${fwdHost}/`);
+    return new URL(path, app + "/");
+  }
   if (fwdHost) return new URL(path, `${req.headers.get("x-forwarded-proto") ?? "https"}://${fwdHost}/`);
   return new URL(path, req.url);
 }

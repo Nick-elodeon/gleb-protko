@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 IMAGE="ghcr.io/nick-elodeon/gleb-protko:latest"
 exec 9>/tmp/gleb-protko-auto-update.lock
 flock -n 9 || exit 0
+# Caddyfile of the repo (already pulled by an earlier deploy) into the running Caddy: a no-op when it is current
+bash deploy/sync-caddy.sh || true
 docker pull -q "$IMAGE" >/dev/null
 NEW="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
 CUR="$(docker image inspect gleb-protko:latest --format '{{.Id}}' 2>/dev/null || true)"

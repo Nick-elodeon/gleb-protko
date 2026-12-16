@@ -1,5 +1,7 @@
-# Домен берётся из DOMAIN в .env; DNS A-запись должна смотреть на сервер. Сертификат Caddy получает сам.
-{$DOMAIN} {
+# Домены: DOMAIN из .env и панель panel.homestory-riga.com (EXTRA_DOMAIN). DNS A-записи обоих должны смотреть на сервер,
+# сертификаты Caddy получает сам. Если DOMAIN уже равен panel.homestory-riga.com, задайте в .env другой EXTRA_DOMAIN
+# (иначе Caddy откажется читать файл с двумя одинаковыми адресами; deploy/sync-caddy.sh проверяет файл до применения).
+(panel) {
   encode gzip
   request_body {
     max_size 600MB
@@ -10,4 +12,12 @@
     Referrer-Policy strict-origin-when-cross-origin
   }
   reverse_proxy web:3000
+}
+
+{$DOMAIN} {
+  import panel
+}
+
+{$EXTRA_DOMAIN:panel.homestory-riga.com} {
+  import panel
 }

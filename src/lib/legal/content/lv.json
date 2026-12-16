@@ -1,0 +1,186 @@
+{
+  "ui": {
+    "language": "Valoda",
+    "privacy": "Privātuma politika",
+    "terms": "Lietošanas noteikumi",
+    "deletion": "Datu dzēšana",
+    "updated": "Atjaunināts: 2026. gada 16. decembrī",
+    "regNo": "Reģ. Nr.",
+    "vat": "PVN",
+    "address": "Juridiskā adrese",
+    "email": "E-pasts",
+    "contents": "Saturs"
+  },
+  "privacy": {
+    "title": "Privātuma politika",
+    "lead": "Šī politika izskaidro, kā SIA «Homestory» apstrādā personas datus cilvēkiem, kas raksta HomeStory (aizkari, žalūzijas, karnīzes, montāža, ķīmiskā tīrīšana) un Polar Recovery Club (pirts un aukstā bise) caur Instagram Direct, Facebook Messenger, WhatsApp, e-pastu, Telegram un mūsu vietņu veidlapām. Tā attiecas arī uz Meta lietotni «HomeStory agent», ar kuru mūsu darbinieki vienā iesūtnē lasa šīs ziņas un atbild uz tām.",
+    "sections": [
+      {
+        "h": "1. Kas ir atbildīgais par datiem",
+        "p": ["Pārzinis ir SIA «Homestory», reģ. Nr. 44103132266, PVN reģ. Nr. LV44103132266, juridiskā adrese Brīvības iela 148A-2, Rīga, Latvija. Visos privātuma jautājumos rakstiet uz {email}."]
+      },
+      {
+        "h": "2. Ko mēs saņemam un glabājam",
+        "p": ["Kad jūs rakstāt mums (vai Polar Recovery Club), mēs saņemam ziņu un glabājam to kopā ar kontakta karti:"],
+        "ul": [
+          "jūsu vārdu vai profila vārdu un identifikatoru, ko piešķir ziņapmaiņas pakalpojums (piemēram, Instagram vai Messenger lietotāja ID, WhatsApp numurs, Telegram ID);",
+          "tālruņa numuru vai e-pasta adresi, ja jūs tos paši uzrakstāt vai ja pakalpojums tos nodod;",
+          "sarakstes tekstu un failus, ko atsūtāt (fotogrāfijas, dokumenti, balss ziņas), ar nosūtīšanas laiku;",
+          "informāciju, ko sniedzat, lai sagatavotu tāmi vai pierakstu (piemēram, logu izmēri, montāžas adrese, vēlamais laiks);",
+          "Polar Recovery Club, ja pierakstam tas nepieciešams, – veselības anketu, ko aizpildāt pats. Veselības informācija netiek sūtīta paziņojumos un tiek izmantota tikai, lai pārbaudītu, vai apmeklējums jums ir drošs."
+        ],
+        "p2": ["Ar Meta lietotnes starpniecību mēs saņemam tikai to, ko Meta nodod par lapām un Instagram biznesa kontiem, kurus mēs apsaimniekojam: ziņas šajos kontos, sūtītāja identifikatoru un publisko profila vārdu. Mēs nelasām jūsu personīgo profilu, draugus, ierakstus vai sarakstes ar citiem cilvēkiem."]
+      },
+      {
+        "h": "3. Kāpēc mēs to izmantojam un kāds ir tiesiskais pamats",
+        "ul": [
+          "Lai atbildētu uz jūsu pieprasījumu un sagatavotu tāmi, uzmērīšanu, pasūtījumu vai pierakstu: darbības pēc jūsu pieprasījuma pirms līguma noslēgšanas un līguma izpilde (VDAR 6. panta 1. punkta b) apakšpunkts).",
+          "Lai uzturētu ziņu iesūtni, glabātu sarakstes vēsturi, nodotu to kolēģim un atgādinātu par savlaicīgu atbildi, aizsargātos pret surogātpastu un ļaunprātīgu izmantošanu un uzlabotu pakalpojumu: mūsu leģitīmā interese (6. panta 1. punkta f) apakšpunkts).",
+          "Lai sūtītu jaunumus un piedāvājumus: tikai ar jūsu piekrišanu (6. panta 1. punkta a) apakšpunkts), ko jebkurā brīdī var atsaukt, uzrakstot STOP vai e-pastā.",
+          "Lai kārtotu pasūtījumu un maksājumu grāmatvedības un nodokļu uzskaiti: juridisks pienākums (6. panta 1. punkta c) apakšpunkts)."
+        ]
+      },
+      {
+        "h": "4. Kā tiek apstrādātas ziņas",
+        "p": ["Ziņas nonāk kopīgā iesūtnē, ko izmanto mūsu darbinieki. Darbinieks tās izlasa un atbild manuāli. Automātiski jums tiek nosūtīts tikai īss paziņojums ārpus darba laika (piemēram, «atbildēsim no rīta») un atbildes, ko apstiprinājis kolēģis.",
+          "Lai ietaupītu laiku, mēs izmantojam MI palīdzību: tā iesaka atbildes melnrakstu, klasificē pieprasījumu (piemēram, aizkari, montāža, ķīmiskā tīrīšana, pirts pieraksts) un īsi apkopo garas sarakstes. MI pakalpojumu nodrošina MI pakalpojumu sniedzējs, kas darbojas kā mūsu apstrādātājs. Melnraksts netiek nosūtīts, kamēr cilvēks to nav izlasījis un apstiprinājis, un MI vienpersoniski nepieņem lēmumus, kas jūs juridiski būtiski ietekmē. Balss ziņas šāds pats apstrādātājs var pārvērst tekstā."]
+      },
+      {
+        "h": "5. Ko mēs nedarām",
+        "ul": [
+          "Mēs nepārdodam un neiznomājam personas datus.",
+          "Mēs neizmantojam jūsu ziņu saturu mērķētai reklāmai un neveidojam no tā reklāmas auditorijas.",
+          "Mēs automātiski nesūtām saistošu cenu. Cena ir spēkā tikai tāmē, ko jums nosūtījis cilvēks."
+        ]
+      },
+      {
+        "h": "6. Kas vēl saņem datus (apstrādātāji un platformas)",
+        "ul": [
+          "Meta Platforms Ireland Ltd. un tās saistītie uzņēmumi kā Instagram, Facebook Messenger un WhatsApp operatori: platforma, caur kuru jūs mums rakstāt. Meta darbojas saskaņā ar savu privātuma politiku.",
+          "Hostinga pakalpojumu sniedzējs ar serveriem Eiropas Savienībā, kur darbojas panelis un tā datubāze.",
+          "E-pasta pakalpojumu sniedzēji, kas mūsu vārdā sūta un saņem e-pastu.",
+          "MI pakalpojumu sniedzējs, kas darbojas kā mūsu apstrādātājs: atbilžu melnraksti, pieprasījumu klasifikācija, balss ziņu pārvēršana tekstā.",
+          "Telegram, ja rakstāt mums tur, kā šīs lietotnes operators.",
+          "Iestādes un profesionāli konsultanti (piemēram, grāmatvedis), ja to prasa likums vai tas nepieciešams tiesisku prasību celšanai vai aizstāvībai."
+        ],
+        "p2": ["Daži no šiem sniedzējiem var apstrādāt datus ārpus ES/EEZ. Šādā gadījumā mēs prasām atbilstošas garantijas, piemēram, standartlīguma klauzulas."]
+      },
+      {
+        "h": "7. Cik ilgi mēs glabājam datus",
+        "p": ["Mēs glabājam datus, kamēr tie vajadzīgi minētajiem mērķiem, un pēc tam dzēšam. Uzņēmums pašlaik ir noteicis šādus termiņus:"],
+        "ul": [
+          "pieprasījumi, kas nav noveduši pie pasūtījuma, maksājuma vai pieraksta: kontakta karte un ziņas tiek dzēstas pēc 24 mēnešiem bez aktivitātes;",
+          "klientu saraksta: ziņas tiek dzēstas 36 mēnešus pēc pēdējās ziņas, ja šajā laikā nav bijis pasūtījuma, maksājuma vai apmeklējuma;",
+          "veselības anketas dati Polar Recovery Club: 12 mēnešus pēc pēdējā apmeklējuma;",
+          "pasūtījumi, tāmes un maksājumu dokumenti: tik ilgi, cik prasa grāmatvedības un nodokļu likumi;",
+          "piekrišana jaunumiem: kamēr jūs to neatsaucat."
+        ],
+        "p2": ["Piekļuves atslēgas, ar kurām mūsu Meta lapas ir pieslēgtas iesūtnei, tiek dzēstas nekavējoties, kad pieslēgumu noņem vai kad Meta mums atsūta datu dzēšanas vai lietotnes atsaukšanas pieprasījumu. Jūs varat lūgt dzēst datus arī ātrāk (9. sadaļa)."]
+      },
+      {
+        "h": "8. Jūsu tiesības",
+        "p": ["Saskaņā ar VDAR jums ir tiesības piekļūt saviem datiem un saņemt kopiju, labot tos, dzēst, ierobežot apstrādi vai iebilst pret to (it īpaši, ja balstāmies uz leģitīmo interesi), saņemt jūsu sniegtos datus pārnesamā formātā un jebkurā brīdī atsaukt piekrišanu. Mēs atbildam 30 dienu laikā. Jums ir arī tiesības iesniegt sūdzību uzraudzības iestādē: Datu valsts inspekcija, Elijas iela 17, Rīga, LV-1050, {link:dvi}."]
+      },
+      {
+        "h": "9. Kā lūgt dzēst jūsu datus",
+        "p": ["Rakstiet uz {email} un norādiet, kā mēs jūs pazīstam: Instagram vai Facebook vārds, WhatsApp numurs, Telegram vārds vai e-pasts, un ka vēlaties dzēst datus. Mēs apstiprināsim, ka tas esat jūs, izdzēsīsim sarakstes, failus un kontakta karti, kurus likums neliek glabāt, un atbildēsim 30 dienu laikā.",
+          "Detalizēta instrukcija, ieskaitot pieprasījumu caur Meta, ir lapā {link:deletion}. Ja jūs noņēmāt mūsu lietotni Facebook vai Instagram iestatījumos un Meta mums nodeva dzēšanas pieprasījumu, šī pieprasījuma statuss pēc jūsu apstiprinājuma koda ir redzams tajā pašā lapā."]
+      },
+      {
+        "h": "10. Drošība",
+        "p": ["Lai pieslēgtos iesūtnei, nepieciešams personīgs lietotājvārds; katrs darbinieks redz tikai viņam piešķirtās sadaļas un uzņēmējdarbības virzienus, savienojuma atslēgas ar Meta un citiem pakalpojumiem tiek glabātas šifrētas, datplūsma ir aizsargāta ar HTTPS, klientu karšu izmaiņas tiek reģistrētas žurnālā."]
+      },
+      {
+        "h": "11. Izmaiņas",
+        "p": ["Ja mēs mainīsim politiku, jaunā versija tiks publicēta šajā lapā un augšā tiks atjaunināts datums. Lietošanas noteikumi: {link:terms}."]
+      }
+    ]
+  },
+  "terms": {
+    "title": "Lietošanas noteikumi",
+    "lead": "Šie noteikumi attiecas uz sazināšanos ar HomeStory un Polar Recovery Club ziņapmaiņas kanālos (Instagram Direct, Facebook Messenger, WhatsApp, e-pasts, Telegram, vietņu veidlapas) un uz iekšējo paneli, kurā mūsu darbinieki jums atbild.",
+    "sections": [
+      {
+        "h": "1. Kas mēs esam",
+        "p": ["Pakalpojumu sniedz SIA «Homestory», reģ. Nr. 44103132266, PVN reģ. Nr. LV44103132266, juridiskā adrese Brīvības iela 148A-2, Rīga, Latvija, e-pasts {email}. Mēs vadām HomeStory (aizkari, žalūzijas, karnīzes, montāža, ķīmiskā tīrīšana) un Polar Recovery Club (pirts un aukstā bise)."]
+      },
+      {
+        "h": "2. Klienti, kas mums raksta",
+        "ul": [
+          "Ziņa mums ir pieprasījums. Pati par sevi tā neveido līgumu: pasūtījums vai pieraksts rodas, kad gan jūs, gan mēs to esam apstiprinājuši.",
+          "Jums atbild mūsu darbinieki. Mēs cenšamies atbildēt darba laikā, taču negarantējam atbildes laiku vai jebkura kanāla pieejamību.",
+          "MI var palīdzēt darbiniekiem sagatavot melnrakstus, taču katru atbildi pirms nosūtīšanas izlasa un apstiprina cilvēks.",
+          "Cenas un termiņi ir saistoši tikai tad, ja tie norādīti tāmē vai pieraksta apstiprinājumā, ko mēs jums esam nosūtījuši. Sarakstē garāmejot minēta cena ir informatīva.",
+          "Lūdzu, nesūtiet nelikumīgu, aizskarošu vai nesaistītu materiālu un nesūtiet sensitīvus datus, ko mēs neesam prasījuši. Mēs varam pārtraukt atbildēt uz aizskarošām ziņām.",
+          "Polar Recovery Club procedūras nav ārstēšana. Pastāstiet mums par svarīgiem veselības stāvokļiem un ievērojiet darbinieku norādījumus."
+        ]
+      },
+      {
+        "h": "3. Darbinieku panela un Meta kanālu izmantošana",
+        "ul": [
+          "Paneli drīkst izmantot tikai SIA «Homestory» pilnvarotas personas ar personīgu lietotājvārdu. Lietotājvārdus nedrīkst nodot citiem.",
+          "Iesūtni drīkst izmantot tikai, lai atbildētu klientiem un sagatavotu tāmes un pierakstus, ievērojot Privātuma politiku, Meta Platforms noteikumus Instagram un Messenger (ieskaitot ziņu loga noteikumus) un likumus.",
+          "Darbiniekiem nedrīkst sūtīt masveida vai reklāmas ziņas caur iesūtni cilvēkiem, kas nav devuši piekrišanu."
+        ]
+      },
+      {
+        "h": "4. Personas dati",
+        "p": ["Kā mēs apstrādājam personas datus, aprakstīts Privātuma politikā: {link:privacy}. Datu dzēšana: {link:deletion}."]
+      },
+      {
+        "h": "5. Atbildība",
+        "p": ["Ziņapmaiņas pakalpojumi pieder trešajām personām (Meta, Telegram, e-pasta pakalpojumu sniedzēji), un tie var tikt pārtraukti vai aizkavēt ziņas. Par šādiem traucējumiem mēs neatbildam. Nekas šajos noteikumos neierobežo atbildību, ko nevar ierobežot ar likumu, kā arī patērētāju tiesības."]
+      },
+      {
+        "h": "6. Piemērojamie tiesību akti un strīdi",
+        "p": ["Šiem noteikumiem piemērojami Latvijas Republikas tiesību akti. Strīdus izskata Latvijas tiesas, neierobežojot patērētāju obligātās tiesības viņu dzīvesvietas valstī. Varat vērsties arī Patērētāju tiesību aizsardzības centrā (PTAC)."]
+      },
+      {
+        "h": "7. Izmaiņas",
+        "p": ["Mēs varam atjaunināt šos noteikumus. Aktuālā versija vienmēr ir šajā adresē, pēdējās atjaunināšanas datums norādīts augšā."]
+      }
+    ]
+  },
+  "deletion": {
+    "title": "Datu dzēšana",
+    "lead": "Jūs jebkurā laikā varat lūgt SIA «Homestory» (HomeStory un Polar Recovery Club) dzēst personas datus, ko mēs par jums glabājam.",
+    "sections": [
+      {
+        "h": "Kā lūgt dzēšanu",
+        "ul": [
+          "Nosūtiet e-pastu uz {email} ar tēmu «Dzēst manus datus».",
+          "Norādiet, kā mēs jūs pazīstam: Instagram vai Facebook vārds, no kura rakstījāt, WhatsApp numurs, Telegram vārds vai e-pasts. Ja rakstījāt vairākos kanālos, uzskaitiet tos.",
+          "Pirms dzēšanas mēs varam lūgt apstiprināt, ka konts ir jūsu."
+        ]
+      },
+      {
+        "h": "Ko mēs dzēšam",
+        "ul": [
+          "jūsu sarakstes ar mums iesūtnē, ieskaitot failus, fotogrāfijas un balss ziņas;",
+          "jūsu kontakta karti: vārdu, profilu identifikatorus, tālruni, e-pastu, piezīmes;",
+          "veselības anketu Polar Recovery Club, ja to aizpildījāt;",
+          "jūsu piekrišanas un abonementus jaunumiem un piedāvājumiem (paliek tikai atzīme, ka jūs atteicāties, lai mēs jums vairs nerakstītu)."
+        ]
+      },
+      {
+        "h": "Ko mums var nākties saglabāt",
+        "p": ["Pasūtījumu un maksājumu grāmatvedības dokumentus (rēķinus, tāmes, kas kļuvušas par līgumiem), kurus mums likums uzliek par pienākumu glabāt. Tie tiek glabāti tikai šim nolūkam un nepieciešamo laiku, pēc tam tiek dzēsti."]
+      },
+      {
+        "h": "Termiņš",
+        "p": ["Mēs pabeidzam dzēšanu un apstiprinām to e-pastā 30 dienu laikā pēc pieprasījuma saņemšanas. Rezerves kopijas tiek pārrakstītas parastajā ciklā."]
+      },
+      {
+        "h": "Pieprasījums caur Facebook vai Instagram",
+        "p": ["Ja jūs savienojāt mūsu lietotni «HomeStory agent» ar savu Facebook vai Instagram kontu, to var noņemt iestatījumos (Facebook: «Lietotnes un vietnes»; Instagram: «Lietotnes un vietnes») un lūgt Meta dzēst datus. Meta automātiski paziņos mums, mēs nekavējoties atsauksim un izdzēsīsim visas jūsu konta piekļuves atslēgas, un Meta parādīs jums apstiprinājuma kodu un saiti uz šo lapu. Tas neizdzēš ziņas, ko iepriekš esat mums sūtījis: lai tās dzēstu, rakstiet uz iepriekš minēto e-pastu un norādiet apstiprinājuma kodu, ja tāds ir."]
+      },
+      {
+        "h": "Kontakti un sūdzības",
+        "p": ["Jautājumi: {email}. Sūdzību var iesniegt Datu valsts inspekcijā, {link:dvi}. Privātuma politika: {link:privacy}."]
+      }
+    ],
+    "statusTitle": "Dzēšanas pieprasījuma statuss",
+    "statusOk": "Pieprasījums saņemts. Visas ar jūsu Meta kontu saistītās piekļuves atslēgas ir atsauktas un izdzēstas. Apstiprinājuma kods: {code}. Lai dzēstu saraksti un kontakta karti, rakstiet uz {email} un norādiet šo kodu. Šādus pieprasījumus mēs izpildām 30 dienu laikā.",
+    "statusUnknown": "Pieprasījums ar šādu kodu nav atrasts. Pārbaudiet saiti vai rakstiet uz {email}."
+  }
+}

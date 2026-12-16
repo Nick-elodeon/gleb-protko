@@ -16,6 +16,8 @@ import {
   type SettingsResult,
 } from "@/app/(app)/autopilot/ai/actions";
 import type { GeminiStatus } from "@/lib/ai/config";
+import { SttCard } from "@/components/ai/stt-card";
+import type { SttStatus } from "@/lib/stt-config";
 
 const eur = (cents: number) => {
   const v = cents / 100;
@@ -28,8 +30,8 @@ const STATUS: Record<string, [string, StatusTone]> = {
   manual_pending: ["Ждёт человека", "waiting"], manual_done: ["Сделано вручную", "done"], cancelled: ["Не запускался", "muted"],
 };
 
-export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
-  canEdit: boolean; status: AiStatus; keySetAt: string | null; agents: AgentRow[]; recent: RecentRun[];
+export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent, stt }: {
+  stt?: SttStatus; canEdit: boolean; status: AiStatus; keySetAt: string | null; agents: AgentRow[]; recent: RecentRun[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -79,6 +81,8 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
       </section>
 
       {status.gemini && <GeminiSection g={status.gemini} canEdit={canEdit} pending={pending} act={act} />}
+
+      {stt && <SttCard canEdit={canEdit} status={stt} />}
 
       <section aria-label="Расход" className="card space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sttCached } from "./stt-cache";
 
 /**
  * All runtime configuration. Every integration is optional so the app boots
@@ -155,7 +156,8 @@ export function resetEnvCache() {
 export function integrationStatus() {
   const e = env();
   return {
-    stt: e.STT_PROVIDER !== "none" && Boolean(e.STT_PROVIDER === "openai" ? e.OPENAI_API_KEY : e.ELEVENLABS_API_KEY),
+    // the key saved by the owner in the panel (stt-config.ts, cached) first, the server env as the fallback; async callers `await warmStt()` first
+    stt: sttCached() !== null || (e.STT_PROVIDER !== "none" && Boolean(e.STT_PROVIDER === "openai" ? e.OPENAI_API_KEY : e.ELEVENLABS_API_KEY)),
     storagePublic: e.STORAGE_DRIVER === "s3" && Boolean(e.S3_PUBLIC_BASE_URL),
     telegram: Boolean(e.TELEGRAM_BOT_TOKEN),
     instagram: Boolean(e.IG_USER_ID && e.IG_ACCESS_TOKEN),

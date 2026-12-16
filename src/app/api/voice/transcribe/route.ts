@@ -4,6 +4,7 @@ import { route, json } from "@/lib/http";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { transcribe } from "@/lib/stt";
 import { integrationStatus } from "@/lib/env";
+import { warmStt } from "@/lib/stt-config";
 import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { t } from "@/i18n";
 
@@ -20,6 +21,7 @@ const VOICE_MAX_BYTES = 10_000_000;
 export const GET = route(async (req: Request) => {
   const s = await requireSession("staff");
   const business = pick(s, new URL(req.url).searchParams.get("business"));
+  await warmStt();
   return json({ enabled: integrationStatus().stt && cloudAudioAllowedFor(business) && (s.role === "owner" || s.businesses.includes(business)) });
 });
 
@@ -34,6 +36,7 @@ export const POST = route(async (req: Request) => {
   if (raw && !Biz.safeParse(raw).success) throw new HttpError(400, t("voice.err.noFile"));
   const business = pick(s, raw);
   assertBiz(s, business);
+  await warmStt();
   if (!integrationStatus().stt) throw new HttpError(409, t("voice.err.notConfigured"));
   if (!cloudAudioAllowedFor(business)) throw new HttpError(409, t("voice.err.polarOff"));
   const f = form.get("file");

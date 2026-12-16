@@ -3,6 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
 import { env, integrationStatus } from "@/lib/env";
+import { warmStt } from "@/lib/stt-config";
 import { aiReady } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Settings() {
   const [brand, hsBrand, session] = await Promise.all([getBrand(), getBrand("homestory"), getSession()]);
+  await warmStt();
   const st = integrationStatus();
   const altegioOn = await altegioConfigured();
   const [ig] = await db().select().from(schema.igAccount).limit(1);
@@ -40,7 +42,7 @@ export default async function Settings() {
 
   const rows: [string, boolean, string][] = [
     ["ИИ-тексты", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
-    ["Распознавание речи", st.stt, "STT_PROVIDER + ключ OpenAI или ElevenLabs"],
+    ["Распознавание речи", st.stt, "ключ вводится в «Автопилот» → «ИИ и бюджет» → «Распознавание речи» (или STT_PROVIDER + ключ на сервере)"],
     ["Публичное хранилище", st.storagePublic, "S3_* + S3_PUBLIC_BASE_URL (Instagram скачивает медиа по ссылке)"],
     ["Telegram-бот", st.telegram, "TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_CHAT_IDS"],
     ["Instagram", Boolean(ig) || st.instagram, ig ? `@${ig.username ?? ig.igUserId}${ig.tokenExpiresAt ? `, токен до ${formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy")}` : ""}` : "форма ниже или IG_USER_ID + IG_ACCESS_TOKEN"],

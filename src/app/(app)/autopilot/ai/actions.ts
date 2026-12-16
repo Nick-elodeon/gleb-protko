@@ -90,3 +90,38 @@ export async function saveGeminiSettingsAction(patch: {
     return t("autopilot.aiActions.nastroykiGeminiSohraneny");
   });
 }
+
+// ---- speech recognition (voice input): the same rules as the AI key — owner only, step-up on save/remove, the key is never returned.
+
+export type SttCheckResult = { ok: true; message: string } | { ok: false; error: string };
+
+export async function saveSttKeyAction(provider: string, key: string): Promise<SettingsResult> {
+  return run(async () => {
+    const a = await owner({ stepUp: true });
+    if (provider !== "elevenlabs" && provider !== "openai") throw new Error("Выберите сервис: ElevenLabs или OpenAI.");
+    const { setSttKey } = await import("@/lib/stt-config");
+    const { hint } = await setSttKey(provider, key, a);
+    return `Ключ сохранён (${hint}). Нажмите «Проверить», чтобы убедиться, что голос распознаётся.`;
+  });
+}
+
+export async function clearSttKeyAction(): Promise<SettingsResult> {
+  return run(async () => {
+    const a = await owner({ stepUp: true });
+    const { clearSttKey } = await import("@/lib/stt-config");
+    await clearSttKey(a);
+    return "Распознавание речи отключено: кнопка микрофона скрыта, голосовые в Telegram не расшифровываются.";
+  });
+}
+
+export async function checkSttAction(): Promise<SttCheckResult> {
+  return withUserLocale(async () => {
+    try {
+      await owner();
+      const { checkStt } = await import("@/lib/stt-config");
+      const r = await checkStt();
+      revalidatePath("/autopilot/ai");
+      return r;
+    } catch (e) { return { ok: false as const, error: (e as Error).message || "Не удалось проверить." }; }
+  });
+}

@@ -166,7 +166,7 @@ export const serverSpeechDeps: MainSpeechDeps = {
   },
   saveCloud: async (assetId, language, engine, words) => { const { saveCloudSpeech } = await import("./speech-store"); await saveCloudSpeech(assetId, language, engine, words.map((w) => ({ text: w.text, start: w.start, end: w.end })) as never); },
   whisper: async () => (await import("./whisper-local")).whisperAvailable(),
-  cloudProvider: async () => (await import("@/lib/stt")).timedSttProvider(),
+  cloudProvider: async () => (await (await import("@/lib/stt")).timedSttProvider()),
   gemini: async () => (await import("./montage-asr")).montageCloudAsrEnabled(),
   run: async (e, i) => {
     const seconds = i.pcm.length / RATE;

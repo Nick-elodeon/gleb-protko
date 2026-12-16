@@ -282,7 +282,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const { montageCloudAsrEnabled, transcribeSegments, transcribeSegmentsLong } = await import("./montage-asr");
   const { whisperAvailable, whisperWordsRaw, withWhisperSlot, encodeWav16 } = await import("./whisper-local");
   const { alignTextToSound } = await import("./acoustic-align");
-  const provider = timedSttProvider();
+  const provider = await timedSttProvider();
   const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled(), seconds: duration });
   if (!engines.length) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
   const id = randomUUID();

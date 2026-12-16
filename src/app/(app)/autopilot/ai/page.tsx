@@ -5,6 +5,7 @@ import { aiStatus } from "@/lib/ai";
 import { aiDashboard } from "@/lib/ai/dashboard";
 import { getAiConfig } from "@/lib/ai/config";
 import { AiBudgetBoard } from "@/components/ai/budget-board";
+import { sttStatus } from "@/lib/stt-config";
 import { t } from "@/i18n";
 import { initLocale } from "@/i18n/server";
 
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 /** «Автопилот → ИИ и бюджет» (SPEC §3.16, волна 3): ключ, расход, пауза, агенты и качество. */
 export default async function AiBudgetPage() {
   await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
-  const [session, status, dash, cfg] = await Promise.all([getSession(), aiStatus(), aiDashboard(), getAiConfig()]);
+  const [session, status, dash, cfg, stt] = await Promise.all([getSession(), aiStatus(), aiDashboard(), getAiConfig(), sttStatus()]);
   const canEdit = !!session && can(session, "ai.settings");
   return (
     <div className="page-wide space-y-5">
@@ -29,6 +30,7 @@ export default async function AiBudgetPage() {
         keySetAt={cfg.keySetAt ? cfg.keySetAt.toISOString() : null}
         agents={dash.agents}
         recent={dash.recent}
+        stt={stt}
       />
     </div>
   );

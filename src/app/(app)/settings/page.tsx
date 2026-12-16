@@ -90,7 +90,7 @@ export default async function Settings() {
         <section className="grid gap-3 sm:grid-cols-2">
           <Link href="/settings/team" className="card block p-4"><span className="font-semibold">Команда</span><span className="block text-small text-muted">Кто чем занимается и что видит.</span></Link>
           <Link href="/settings/data" className="card block p-4"><span className="font-semibold">Данные</span><span className="block text-small text-muted">Импорт клиентов и выгрузки.</span></Link>
-          {owner && <Link href="/settings/import/bitrix" className="card block p-4"><span className="font-semibold">{tl("orders.bitrix.page.title")}</span><span className="block text-small text-muted">{tl("orders.bitrix.page.cardHint")}</span></Link>}
+          {owner && <Link href="/settings/migration" className="card block p-4"><span className="font-semibold">{tl("migration.page.title")}</span><span className="block text-small text-muted">{tl("migration.page.cardHint")}</span></Link>}
           {owner && <Link href="/settings/suppliers" className="card block p-4"><span className="font-semibold">{tl("suppliers.page.title")}</span><span className="block text-small text-muted">{tl("suppliers.page.link")}</span></Link>}
         </section>
         {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}

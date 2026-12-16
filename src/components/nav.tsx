@@ -176,7 +176,21 @@ function SidebarFooter({ path, scope, user }: { path: string; scope: Scope; user
   );
 }
 
-export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[] }) {
+/** «Переезд · день N/M» — пока идёт переезд из Битрикса (только владелец; считает layout). */
+function MigrationLink({ migration, path }: { migration: { day: number; total: number } | null | undefined; path: string }) {
+  if (!migration) return null;
+  const active = isActive(path, "/settings/migration");
+  return (
+    <Link href="/settings/migration" aria-current={active ? "page" : undefined}
+      className={clsx("mt-2 flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors", active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
+      <Icon name="order" className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
+      <span className="min-w-0 flex-1 leading-tight">{tl("migration.nav.title")}</span>
+      <span className="num text-xs text-muted">{tl("migration.nav.day", { day: migration.day, total: migration.total })}</span>
+    </Link>
+  );
+}
+
+export function Sidebar({ scope, counts, user, allowed, migration }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[]; migration?: { day: number; total: number } | null }) {
   const path = usePathname();
   const tab = useSearchParams().get("tab");
   const activeOf = (it: NavItem) => isNavActive(it, path, tab);
@@ -196,6 +210,7 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
             </div>
           );
         })}
+        <MigrationLink migration={migration} path={path} />
       </nav>
       <SidebarFooter path={path} scope={scope} user={user} />
     </div></aside>
@@ -205,7 +220,7 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
 export type V2Props = { role: BarKey };
 
 /** Меню нового вида (`ui.owner_v2`, §3.1): главные пункты по роли, раскрывающееся «Ещё», «Все разделы», ⚙ внизу. */
-export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[]; role: BarKey }) {
+export function SidebarV2({ scope, counts, user, allowed, role, migration }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[]; role: BarKey; migration?: { day: number; total: number } | null }) {
   const path = usePathname();
   const menu = menuV2(role, allowed, scope);
   const inMore = isInMoreV2(menu.more, path) || isAllSectionsActive(path);
@@ -239,6 +254,7 @@ export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope
             )}
           </div>
         ) : <div className="mt-2 border-t border-line/70 pt-2">{allLink}</div>}
+        <MigrationLink migration={migration} path={path} />
       </nav>
       <SidebarFooter path={path} scope={scope} user={user} />
     </div></aside>

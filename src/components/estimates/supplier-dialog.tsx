@@ -57,7 +57,9 @@ const defaultsOf = (p: ProductView, keep: Record<string, string> = {}): Record<s
   return out;
 };
 
-export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCost, onApply }: {
+export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, formulas, canCost, onApply }: {
+  /** «Правила расчёта»: the estimate's frozen calculation formulas (supplier price slots). */
+  formulas?: Record<string, { text: string; version: number }>;
   open: boolean; onClose: () => void; link: SupplierLink | null; w: number | null; h: number | null;
   /** ZALUZI.LV and Dextera: each its own formula (owner 15.12). */
   rules: Record<"zaluzi" | "dextera", { vat: number; markup: number; transport: number }>;
@@ -116,7 +118,7 @@ export function SupplierDialog({ open, onClose, link, w, h, rules, anwis, canCos
     setAsking(true); setErr(null);
     const timer = setTimeout(async () => {
       try {
-        const r = await api<Answer>("/api/suppliers/price", { method: "POST", body: { supplier: product.supplier, product: product.key, choices, w: wm, h: hm, rules: product.supplier === "anwis" ? undefined : rules[product.supplier], anwis } });
+        const r = await api<Answer>("/api/suppliers/price", { method: "POST", body: { supplier: product.supplier, product: product.key, choices, w: wm, h: hm, rules: product.supplier === "anwis" ? undefined : rules[product.supplier], anwis, ...(formulas ? { formulas } : {}) } });
         if (my === seq.current) setAnswer(r);
       } catch (e) { if (my === seq.current) { setAnswer(null); setErr(errorMessage(e)); } } finally { if (my === seq.current) setAsking(false); }
     }, 500);

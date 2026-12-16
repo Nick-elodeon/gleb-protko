@@ -12,6 +12,8 @@
  * karnīze, lente, audums…) and the letters (H, W, B, L, A, n, k, N) — read the sizes of the row they are typed in (`FxVars`), live:
  * «=высота*12+лента*3» is kept as a formula and recalculated when the window size, the ratio or the tape changes (calc.ts).
  */
+import { CTX_ALL_WORDS, CTX_WORDS, ctxOf, phraseWords, type CtxKey } from "./formula-ctx";
+
 export type Fx = { t: string; v: Record<string, number>; k?: Record<string, string>; unit?: "eur"; o?: Record<string, number> };
 
 /** The formula with edited numbers; the first edit remembers the suggested ones (`o`) for ↺. */
@@ -79,13 +81,19 @@ export function suggestWord(word: string): string | null {
     const dist = editDistance(w, fold(cand));
     if (dist < bestD) { bestD = dist; best = latin ? REF_WORDS[r].lv : REF_WORDS[r].ru; }
   }
+  for (const c of CTX_ALL_WORDS) {
+    const f = fold(c.word);
+    if (/^[a-z_]+$/.test(f) !== latin) continue;
+    const dist = editDistance(w, f);
+    if (dist < bestD) { bestD = dist; best = c.word; }
+  }
   return best !== null && bestD <= Math.max(1, Math.floor(w.length / 3)) ? best : null;
 }
 
 type Tok = { k: "num"; v: number } | { k: "op"; v: string } | { k: "id"; v: string } | { k: "sub"; v: number };
 
 function tokenize(src: string): Tok[] {
-  const s = src.trim().replace(/^=/, "");
+  const s = phraseWords(src.trim().replace(/^=/, ""));
   const out: Tok[] = [];
   let i = 0;
   while (i < s.length) {
@@ -112,6 +120,11 @@ function tokenize(src: string): Tok[] {
       continue;
     }
     if (/[\p{L}_]/u.test(c)) { let j = i; while (j < s.length && /[\p{L}\p{M}_\d]/u.test(s[j])) j++; out.push({ k: "id", v: s.slice(i, j) }); i = j; continue; }
+    // comparisons (registry formulas, 16.12): < > <= >= = <> ≠ ≤ ≥
+    const two = s.slice(i, i + 2);
+    if (two === "<=" || two === ">=" || two === "<>" || two === "!=" || two === "==") { out.push({ k: "op", v: two === "!=" ? "<>" : two === "==" ? "=" : two }); i += 2; continue; }
+    if (c === "≤" || c === "≥" || c === "≠") { out.push({ k: "op", v: c === "≤" ? "<=" : c === "≥" ? ">=" : "<>" }); i++; continue; }
+    if (c === "<" || c === ">" || c === "=") { out.push({ k: "op", v: c }); i++; continue; }
     const op = c === "×" || c === "·" ? "*" : c === "÷" || c === ":" ? "/" : c === "−" || c === "–" ? "-" : c === "," ? ";" : c;
     if ("+-*/();⌈⌉".includes(op)) { out.push({ k: "op", v: op }); i++; continue; }
     throw new FormulaError(`«${c}»`, "char", c);
@@ -128,64 +141,161 @@ export class FormulaError extends Error {
 }
 
 const ceilTo = (x: number, step: number) => { const q = Math.round((x / step) * 1e6) / 1e6; return Math.round(Math.ceil(q - 1e-9) * step * 1e6) / 1e6; };
+const roundTo = (x: number, step: number) => { const q = Math.round((x / step) * 1e6) / 1e6; return Math.round(Math.round(q) * step * 1e6) / 1e6; };
 
-/** Value of a formula; words read `vars` (the sizes of the row). Throws FormulaError on a broken one. */
-export function evalFormula(src: string, vars?: FxVars): number {
+/**
+ * Functions (owner 16.12, «Правила расчёта»): ceil / round / max / min as before, and their words — округлить_вверх(x; шаг = 1),
+ * округлить(x; шаг = 1), макс, мин, если(условие; да; нет) — LV noapaļot_uz_augšu, noapaļot, maks, min, ja. Conditions: < > <= >= = <>,
+ * и / или / не (LV un / vai / ne). `ceil(x)` keeps its step 0.1 (cell formulas typed before 16.12).
+ */
+const FN: Record<string, "ceil" | "ceil1" | "round" | "max" | "min" | "if"> = {
+  ceil: "ceil", round: "round", max: "max", min: "min", if: "if",
+  "округлить_вверх": "ceil1", "округлитьвверх": "ceil1", "вверх": "ceil1", "noapalot_uz_augsu": "ceil1", "augsup": "ceil1",
+  "округлить": "round", "noapalot": "round", "макс": "max", "максимум": "max", "maks": "max", "мин": "min", "минимум_из": "min",
+  "если": "if", "ja": "if",
+};
+const AND = new Set(["и", "and", "un"]), OR = new Set(["или", "or", "vai"]), NOT = new Set(["не", "not", "ne"]);
+const foldFn = (w: string) => w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ё/g, "е");
+
+type Node =
+  | { t: "num"; v: number }
+  | { t: "ref"; name: string; word: string }
+  | { t: "neg"; a: Node }
+  | { t: "not"; a: Node }
+  | { t: "bin"; op: string; a: Node; b: Node }
+  | { t: "ceil"; a: Node; step: number }
+  | { t: "fn"; fn: (typeof FN)[string]; args: Node[]; word: string };
+
+/** Variables of an evaluation: the row's sizes (H, W, …) and the context words of a registry formula (rw, drops, …). */
+export type EvalVars = FxVars & Partial<Record<CtxKey, number>>;
+
+function parse(src: string): Node {
   const t = tokenize(src);
   let p = 0;
   const peek = () => t[p];
   const eat = (v: string) => { const x = t[p]; if (x && x.k === "op" && x.v === v) { p++; return true; } return false; };
+  const eatWord = (set: Set<string>) => { const x = t[p]; if (x && x.k === "id" && set.has(x.v.toLowerCase()) && !(t[p + 1]?.k === "op" && t[p + 1].v === "(")) { p++; return true; } return false; };
   const need = (v: string) => { if (!eat(v)) throw new FormulaError(v, "syntax"); };
-  const expr = (): number => {
-    let a = term();
-    for (;;) { if (eat("+")) a += term(); else if (eat("-")) a -= term(); else return a; }
+  const or = (): Node => { let a = and(); while (eatWord(OR)) a = { t: "bin", op: "or", a, b: and() }; return a; };
+  const and = (): Node => { let a = not(); while (eatWord(AND)) a = { t: "bin", op: "and", a, b: not() }; return a; };
+  const not = (): Node => (eatWord(NOT) ? { t: "not", a: not() } : cmp());
+  const cmp = (): Node => {
+    const a = expr();
+    for (const op of ["<=", ">=", "<>", "<", ">", "="]) if (eat(op)) return { t: "bin", op, a, b: expr() };
+    return a;
   };
-  const term = (): number => {
+  const expr = (): Node => {
+    let a = term();
+    for (;;) { if (eat("+")) a = { t: "bin", op: "+", a, b: term() }; else if (eat("-")) a = { t: "bin", op: "-", a, b: term() }; else return a; }
+  };
+  const term = (): Node => {
     let a = unary();
     for (;;) {
-      if (eat("*")) a *= unary();
-      else if (eat("/")) { const b = unary(); if (b === 0) throw new FormulaError("÷0", "div0"); a /= b; }
+      if (eat("*")) a = { t: "bin", op: "*", a, b: unary() };
+      else if (eat("/")) a = { t: "bin", op: "/", a, b: unary() };
       else return a;
     }
   };
-  const unary = (): number => (eat("-") ? -unary() : eat("+") ? unary() : atom());
-  const args = (): number[] => { need("("); const xs = [expr()]; while (eat(";")) xs.push(expr()); need(")"); return xs; };
-  const atom = (): number => {
+  const unary = (): Node => (eat("-") ? { t: "neg", a: unary() } : eat("+") ? unary() : atom());
+  const args = (): Node[] => { need("("); const xs = [or()]; while (eat(";")) xs.push(or()); need(")"); return xs; };
+  const atom = (): Node => {
     const x = peek();
     if (!x) throw new FormulaError("…", "syntax");
-    if (x.k === "num") { p++; return x.v; }
-    if (eat("(")) { const v = expr(); need(")"); return v; }
+    if (x.k === "num") { p++; return { t: "num", v: x.v }; }
+    if (eat("(")) { const v = or(); need(")"); return v; }
     if (eat("⌈")) {
       const v = expr();
       need("⌉");
       const s = peek();
-      if (s && s.k === "sub") { p++; return ceilTo(v, s.v || 1); }
-      return ceilTo(v, 1);
+      if (s && s.k === "sub") { p++; return { t: "ceil", a: v, step: s.v || 1 }; }
+      return { t: "ceil", a: v, step: 1 };
     }
     if (x.k === "id") {
       p++;
       const nx = t[p];
       if (nx && nx.k === "op" && nx.v === "(") {
-        const fn = x.v.toLowerCase();
+        const fn = FN[foldFn(x.v)];
+        if (!fn) throw new FormulaError(x.v, "word", x.v, null);
         const xs = args();
-        if (fn === "ceil") return ceilTo(xs[0], xs[1] ?? 0.1);
-        if (fn === "round") return Math.round(xs[0]);
-        if (fn === "max") return Math.max(...xs);
-        if (fn === "min") return Math.min(...xs);
-        throw new FormulaError(x.v, "word", x.v, null);
+        if (fn === "if" && xs.length !== 3) throw new FormulaError(x.v, "syntax");
+        return { t: "fn", fn, args: xs, word: x.v };
       }
-      const r = refOf(x.v);
+      const r = refOf(x.v) ?? ctxOf(x.v);
       if (!r) throw new FormulaError(x.v, "word", x.v, suggestWord(x.v));
-      const val = vars?.[r];
-      if (val === undefined || !Number.isFinite(val)) throw new FormulaError(x.v, "noValue", REF_WORDS[r].ru);
-      return val;
+      return { t: "ref", name: r, word: x.v };
     }
     throw new FormulaError(String(x.v), "syntax");
   };
-  const v = expr();
+  const v = or();
   if (p < t.length) throw new FormulaError(String(t[p].v), "syntax");
+  return v;
+}
+
+function run(n: Node, vars: EvalVars | undefined): number {
+  switch (n.t) {
+    case "num": return n.v;
+    case "ref": {
+      const val = (vars as Record<string, number | undefined> | undefined)?.[n.name];
+      if (val === undefined || !Number.isFinite(val)) throw new FormulaError(n.word, "noValue", n.name in REF_WORDS ? REF_WORDS[n.name as RefName].ru : CTX_WORDS[n.name as CtxKey].ru);
+      return val;
+    }
+    case "neg": return -run(n.a, vars);
+    case "not": return run(n.a, vars) ? 0 : 1;
+    case "ceil": return ceilTo(run(n.a, vars), n.step);
+    case "bin": {
+      if (n.op === "and") return run(n.a, vars) && run(n.b, vars) ? 1 : 0;
+      if (n.op === "or") return run(n.a, vars) || run(n.b, vars) ? 1 : 0;
+      const a = run(n.a, vars), b = run(n.b, vars);
+      const eq = Math.abs(a - b) < 1e-9;
+      switch (n.op) {
+        case "+": return a + b;
+        case "-": return a - b;
+        case "*": return a * b;
+        case "/": if (b === 0) throw new FormulaError("÷0", "div0"); return a / b;
+        case "<": return a < b && !eq ? 1 : 0;
+        case ">": return a > b && !eq ? 1 : 0;
+        case "<=": return a < b || eq ? 1 : 0;
+        case ">=": return a > b || eq ? 1 : 0;
+        case "=": return eq ? 1 : 0;
+        case "<>": return eq ? 0 : 1;
+      }
+      throw new FormulaError(n.op, "syntax");
+    }
+    case "fn": {
+      if (n.fn === "if") return run(n.args[0], vars) ? run(n.args[1], vars) : run(n.args[2], vars);
+      const xs = n.args.map((a) => run(a, vars));
+      if (n.fn === "ceil") return ceilTo(xs[0], xs[1] ?? 0.1);
+      if (n.fn === "ceil1") { if (xs[1] !== undefined && !(xs[1] > 0)) throw new FormulaError(n.word, "div0"); return ceilTo(xs[0], xs[1] ?? 1); }
+      if (n.fn === "round") { if (xs[1] === undefined) return Math.round(xs[0]); if (!(xs[1] > 0)) throw new FormulaError(n.word, "div0"); return roundTo(xs[0], xs[1]); }
+      if (n.fn === "max") return Math.max(...xs);
+      return Math.min(...xs);
+    }
+  }
+}
+
+/** Value of a formula; words read `vars` (the sizes of the row, the context of a registry formula). Throws FormulaError on a broken one. */
+export function evalFormula(src: string, vars?: EvalVars): number {
+  const v = run(parse(src), vars);
   if (!Number.isFinite(v)) throw new FormulaError("∞", "div0");
   return Math.round(v * 1e6) / 1e6;
+}
+
+/** Does the formula read (no value needed): syntax, known words and functions. Throws FormulaError otherwise. */
+export function checkFormula(src: string): void {
+  parse(src);
+}
+
+/** Every word (row size or context) a formula reads, as keys, in order, without repeats. */
+export function wordsOf(src: string): string[] {
+  const out: string[] = [];
+  const walk = (n: Node) => {
+    if (n.t === "ref") { if (!out.includes(n.name)) out.push(n.name); return; }
+    if (n.t === "neg" || n.t === "not" || n.t === "ceil") walk(n.a);
+    else if (n.t === "bin") { walk(n.a); walk(n.b); }
+    else if (n.t === "fn") n.args.forEach(walk);
+  };
+  walk(parse(src));
+  return out;
 }
 
 /** Is the typed text a formula (operators, ⌈⌉, a function, a word or «=»), not just a number? */

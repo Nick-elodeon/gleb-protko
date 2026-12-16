@@ -5,6 +5,8 @@
  * and its coefficients are stored rules (`rules:zaluzi.*` / `rules:dextera.*`), so «по умолчанию для новых смет» in the editor writes them back.
  */
 import type { Fx } from "../estimates/formula";
+import { slot, type FormulaSet } from "../estimates/formulas/registry";
+import { fxOfFormula } from "../estimates/formulas/display";
 
 export type SupplierPriceRules = {
   /** PVN multiplier (1.21). */
@@ -45,6 +47,16 @@ export function supplierFx(purchaseCents: number, r: SupplierPriceRules = DEFAUL
   // the coefficients point at the supplier's own rules: «сохранить по умолчанию» in an estimate edits that supplier's rule
   const k: Record<string, string> = { v: `rules:${supplier}.vat`, m: `rules:${supplier}.markup` };
   return { t: "{p} × {v} × {m}", v, k, unit: "eur" };
+}
+
+/**
+ * «Правила расчёта» (16.12): the sell price by the slot «supplier.<zaluzi|dextera>» of the estimate's formulas (version 1 = sellCents);
+ * a changed formula gives its own fx. `formulas` — EstimateRules.formulas (absent → version 1).
+ */
+export function sellBy(purchaseCents: number, r: SupplierPriceRules, supplier: FormulaSupplier, formulas?: FormulaSet): { sell: number; fx: Fx } {
+  const vars = { pur: purchaseCents / 100, vat: r.vat, mk: r.markup };
+  const res = slot(formulas, `supplier.${supplier}`, vars, Math.round((purchaseCents / 100) * r.vat * r.markup * 1e6) / 1e6);
+  return { sell: Math.round(res.value * 100), fx: res.custom ? fxOfFormula(res.custom.text, vars, true) : supplierFx(purchaseCents, r, supplier) };
 }
 
 /** Sell price in cents, rounded to the cent like every estimate sum: 61.78 → 61.78 × 1.21 × 2 = 149.51. */

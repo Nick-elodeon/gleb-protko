@@ -109,7 +109,7 @@ export const ExtraInput = z.object({
   discount: pct.default(0),
   /** Automatic quantity: base size × k + add (e.g. rails = cornice × 2). Used only when qty is null. */
   auto: z.object({ base: z.enum(AUTO_BASES), k: z.number().min(0).max(100), add: z.number().min(-100).max(100).default(0) }).nullable().default(null),
-  /** A rail / cornice («Stanga» in the cost section; montage per metre counts its metres). */
+  /** A rail / cornice («Sliedes» in the cost section; montage per metre counts its metres). */
   rail: z.boolean().default(false),
   cost: cents.nullable().default(null),
   why: str(400).nullable().default(null),
@@ -190,7 +190,9 @@ export const EstimateDoc = z.object({
   }).default({ mode: "company", zone: "riga", price: null, place: "" }),
   montageMode: z.enum(["with", "without"]).default("with"),
   /** Header fee lines under transport (sheet variant B1, D19: measurement, designer visit…), cents, added to the total. */
-  fees: z.array(z.object({ name: str(120).default(""), price: cents.default(0) })).max(6).default([]),
+  fees: z.array(z.object({ name: str(120).default(""), price: cents.default(0),
+    /** The supplier whose transport this fee is (transport.ts): a stable link, kept when the row is renamed; never printed. */
+    supplier: z.enum(["anwis", "zaluzi", "dextera"]).optional() })).max(6).default([]),
   /** «Stāvu skaits» (variant B2, D13): optional multiplier of all positions (identical floors). 1 = off. */
   floors: z.number().int().min(1).max(50).default(1),
   discount: pct.default(0),

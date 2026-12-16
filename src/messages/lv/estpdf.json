@@ -1,0 +1,13 @@
+{
+  "estpdf.feeSupplier": "piegādātājs: {name} · PDF netiek drukāts",
+  "estpdf.sentAsk": "PDF lejupielādēts. Tāme nosūtīta klientam?",
+  "estpdf.markSent": "Atzīmēt kā nosūtītu",
+  "estpdf.notSaved": "Tāme nav saglabāta — PDF netika lejupielādēts, tajā būtu vecā versija",
+  "estpdf.retry": "Mēģināt vēlreiz",
+  "estpdf.share": "Kopīgot",
+  "estpdf.shareReady": "PDF gatavs — nospiediet, lai kopīgotu",
+  "estpdf.shareFail": "Neizdevās iegūt PDF",
+  "estpdf.stopTitle": "{n, plural, zero{{n} rindām nav cenas} one{{n} rindai nav cenas} other{{n} rindām nav cenas}}",
+  "estpdf.stopText": "Klients redzētu 0,00 €. Ierakstiet cenu vai dzēsiet rindu — tad PDF lejupielādēsies.",
+  "estpdf.show": "Parādīt"
+}

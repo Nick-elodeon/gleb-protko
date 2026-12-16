@@ -1,0 +1,13 @@
+{
+  "estpdf.feeSupplier": "поставщик: {name} · в PDF не печатается",
+  "estpdf.sentAsk": "PDF скачан. Смета ушла клиенту?",
+  "estpdf.markSent": "Отметить отправленной",
+  "estpdf.notSaved": "Смета не сохранена — PDF не скачан, в нём была бы старая версия",
+  "estpdf.retry": "Повторить",
+  "estpdf.share": "Поделиться",
+  "estpdf.shareReady": "PDF готов — нажмите, чтобы поделиться",
+  "estpdf.shareFail": "Не удалось получить PDF",
+  "estpdf.stopTitle": "{n, plural, one{Нет цены у {n} строки} other{Нет цены у {n} строк}}",
+  "estpdf.stopText": "Клиент увидел бы 0,00 €. Впишите цену или уберите строку — тогда PDF скачается.",
+  "estpdf.show": "Показать"
+}

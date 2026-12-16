@@ -185,7 +185,7 @@ describe("09.12 fixes", () => {
     expect(r.cost.rows.filter((x) => x.key === "tape").every((x) => x.unit === null)).toBe(true);
     expect(r.cost.rows.find((x) => x.key === "hooks")?.unit).toBe(2); // the sheet's F86
     expect(r.cost.complete).toBe(false);
-    expect(r.cost.missing).toEqual(expect.arrayContaining(["Darbs", "Lente", "Audums Yildiz 102"]));
+    expect(r.cost.missing).toEqual(expect.arrayContaining(["Darbs", "Lenta", "Audums Yildiz 102"]));
     // a legacy snapshot / stored rules with the old invented rates read as unknown
     const legacy = mergeRules({ kinds: { tulle: { workCost: 150 } as never, roman: { workCost: 1400 } as never }, tapeCost: 90 });
     expect([legacy.kinds.tulle.workCost, legacy.kinds.roman.workCost, legacy.tapeCost]).toEqual([null, null, null]);

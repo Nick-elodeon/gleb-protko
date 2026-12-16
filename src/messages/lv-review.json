@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7439,
-    "lvDraft": 7439,
+    "ru": 7450,
+    "lvDraft": 7450,
     "lvMissing": 0
   },
   "draft": {
@@ -4458,6 +4458,17 @@
     "estimates.win.room": "draft",
     "estimates.win.rowDiscount": "draft",
     "estimates.win.width": "draft",
+    "estpdf.feeSupplier": "draft",
+    "estpdf.markSent": "draft",
+    "estpdf.notSaved": "draft",
+    "estpdf.retry": "draft",
+    "estpdf.sentAsk": "draft",
+    "estpdf.share": "draft",
+    "estpdf.shareFail": "draft",
+    "estpdf.shareReady": "draft",
+    "estpdf.show": "draft",
+    "estpdf.stopText": "draft",
+    "estpdf.stopTitle": "draft",
     "formulas.asst.after": "draft",
     "formulas.asst.all": "draft",
     "formulas.asst.appliedAll": "draft",
@@ -7806,6 +7817,9 @@
     "estimates.win.addBlind: 6 → 9",
     "estimates.win.empty: 57 → 75",
     "estimates.win.product: 7 → 12",
+    "estpdf.retry: 9 → 15",
+    "estpdf.sentAsk: 31 → 42",
+    "estpdf.stopTitle: 67 → 93",
     "formulas.err.request: 17 → 25",
     "formulas.slot.block.roman.fabric: 17 → 26",
     "formulas.slot.block.roman.work: 18 → 27",

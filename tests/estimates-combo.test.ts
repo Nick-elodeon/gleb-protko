@@ -65,9 +65,9 @@ describe("combined curtain: the golden case of №439", () => {
 });
 
 describe("combined curtain: second golden set (pieces by rail)", () => {
-  it("rail 3.85: 7.7 ÷ 3 = 2.57 → 3 pieces — the same numbers as №439", () => {
+  it("rail 3.85 (owner 16.12): sewn = min(9.00; 3.85 × 2) = 7.70 → velvet 7.90, lining 8.00, deco and tape 8.10", () => {
     const r = lines(combo({ rail: 3.85 }));
-    expect([q(r, "fabric"), q(r, "bottom"), q(r, "lining"), q(r, "trim"), q(r, "tape"), q(r, "work")]).toEqual([6.9, 9.2, 9.3, 9.4, 9.4, 114.9]);
+    expect([q(r, "fabric"), q(r, "bottom"), q(r, "lining"), q(r, "trim"), q(r, "tape"), q(r, "work")]).toEqual([6.9, 7.9, 8, 8.1, 8.1, 101.25]);
   });
   it("rail 3.08: 6.16 ÷ 3 = 2.05 → 2 pieces (fold 1.95 ≥ 1.7) → main 4.60, velvet 6.20, lining 6.30, deco 6.40, work 83.4", () => {
     const r = lines(combo({ rail: 3.08 }));

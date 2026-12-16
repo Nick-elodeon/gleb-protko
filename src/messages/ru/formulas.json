@@ -26,6 +26,7 @@
   "formulas.slot.curtain.work": "Пошив (м)",
   "formulas.slot.curtain.hooks": "Крючки (шт., на одно окно)",
   "formulas.slot.combo.pieces": "Куски основной ткани (по высотам)",
+  "formulas.slot.combo.sewn": "Ширина сшитого полотна (м)",
   "formulas.slot.combo.flat": "Ширина полотна (м)",
   "formulas.slot.combo.fabric": "Основная ткань до стыка (м)",
   "formulas.slot.combo.bottom": "Ткань низа (м)",

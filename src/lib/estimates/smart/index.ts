@@ -375,17 +375,20 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
   const pieces = sv(ctx, "combo.pieces", { W, k, rw, n: panels }, Math.max(panels, Math.round((W * k) / rw), Math.ceil(rq((W * COMBO.minFold) / rw) - 1e-9)), cF);
   const flat = sv(ctx, "combo.flat", { pieces, rw }, rq(pieces * rw), cF);
   const fold = W > 0 ? rq(Math.round((flat / W) * 100) / 100) : 0;
+  // owner 16.12: the sewn width is the rail × fold (the last piece is cut down), never more than the pieces give →
+  // the velvet bottom, blackout lining, decorative and heading tape run along it (3.85 × 2 = 7.70 → velvet 7.90)
+  const sewn = sv(ctx, "combo.sewn", { flat, W, k }, rq(Math.min(flat, W * k)), cF);
   const A = joinOk ? sv(ctx, "combo.fabric", { pieces, join: join!, H }, rq(pieces * (join! + COMBO.mainAdd)), cF) : 0;
-  const B = sv(ctx, "combo.bottom", { flat, H, join: joinOk ? join! : H }, rq(flat + COMBO.bottomAdd), cB);
+  const B = sv(ctx, "combo.bottom", { flat: sewn, H, join: joinOk ? join! : H }, rq(sewn + COMBO.bottomAdd), cB);
   // the bottom band is taken along its length and turned up to the join: its roll must hold the band twice
   const band = joinOk ? rq(H - join!) : null;
   const bottomRoll = catalogRoll(ctx, b.fabric) ?? (b.fabric.trim() ? familyOf(b.fabric, R)?.dropWidth ?? null : null);
   if (band !== null && bottomRoll !== null && 2 * band > bottomRoll + 1e-9) ctx.assumptions.push({ key: "combo_band", position: ctx.pi, item: ii, text: why("ask.comboBand", { band: fmt(band), b2: fmt(2 * band), rw: fmt(bottomRoll) }) });
-  const T = it.trim ? sv(ctx, "combo.trim", { flat, n: panels }, rq(flat + COMBO.trimAddPerPanel * panels), cT) : 0;
-  const O = it.lining ? sv(ctx, "combo.lining", { flat, H }, rq(flat + COMBO.liningAdd), cO) : 0;
+  const T = it.trim ? sv(ctx, "combo.trim", { flat: sewn, n: panels }, rq(sewn + COMBO.trimAddPerPanel * panels), cT) : 0;
+  const O = it.lining ? sv(ctx, "combo.lining", { flat: sewn, H }, rq(sewn + COMBO.liningAdd), cO) : 0;
   const passes = it.passes ?? sv(ctx, "combo.passes", { deco: it.trim ? 1 : 0 }, COMBO.tapePasses + COMBO.joinPasses + COMBO.hemPasses + (it.trim ? COMBO.trimPasses : 0), cP);
   // the heading tape runs along the whole flat width + 0.20 per panel (№439: pair, 9.00 flat → 9.40), like the decorative tape
-  const L = sv(ctx, "combo.tape", { flat, n: panels }, rq(flat + COMBO.tapeAddPerPanel * panels), cL);
+  const L = sv(ctx, "combo.tape", { flat: sewn, n: panels }, rq(sewn + COMBO.tapeAddPerPanel * panels), cL);
   // sewing (№439, fitted to the estimator's sheet): the vertical edges of the panels (a pair = 4), not the seams between the pieces of
   // the wide roll; the horizontal seams run along the tape; with lining × 1.5 → (2.70 × 4 + 9.40 × 7) × 1.5 = 114.9
   const edges = sv(ctx, "curtain.edges", { hcut: 0, n: panels, N: nw, drops: 0 }, 2 * panels * nw, cW);
@@ -412,7 +415,7 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
   if (joinOk) main.fx = { t: "{n} × ({j} + {a})", v: { n: pieces, j: join!, a: COMBO.mainAdd } };
   markCustom(main, cF.filter((c) => c.key === "combo.fabric"), cF.filter((c) => c.key !== "combo.fabric"));
   out.push(main);
-  const bl = line("bottom", "Audums (apakša)", b.fabric.trim(), B, "m", bp.price, bp.discountPct, why("combo.bottom", { flat: fmt(flat), add: fmt(COMBO.bottomAdd), q: fmt(B), band: band !== null ? fmt(band) : "?" }) + np(bp), ii, nd(bp));
+  const bl = line("bottom", "Audums (apakša)", b.fabric.trim(), B, "m", bp.price, bp.discountPct, why("combo.bottom", { flat: fmt(sewn), add: fmt(COMBO.bottomAdd), q: fmt(B), band: band !== null ? fmt(band) : "?" }) + np(bp), ii, nd(bp));
   bl.fx = { t: "{F} + {a}", v: { F: flat, a: COMBO.bottomAdd } };
   markCustom(bl, cB);
   out.push(bl);
@@ -421,7 +424,7 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
     const found = it.trim.price === undefined && tn ? lookup(ctx.catalog, ["tape", "fabric", "hardware"], tn) : null;
     const tp = it.trim.price !== undefined ? { price: it.trim.price, needs: false } : found?.price != null ? { price: found.price, needs: false } : { price: 0, needs: true };
     if (tp.needs) ctx.assumptions.push({ key: "trim_price", position: ctx.pi, item: ii, text: why("ask.trimPrice", { t: tn || why("combo.trim") }) });
-    const tl = line("trim", "Dekoratīvā lente", tn, T, "m", tp.price, 0, why("combo.trimWhy", { flat: fmt(flat), n: panels, add: fmt(rq(COMBO.trimAddPerPanel * panels)), q: fmt(T) }) + np(tp), ii, nd(tp));
+    const tl = line("trim", "Dekoratīvā lente", tn, T, "m", tp.price, 0, why("combo.trimWhy", { flat: fmt(sewn), n: panels, add: fmt(rq(COMBO.trimAddPerPanel * panels)), q: fmt(T) }) + np(tp), ii, nd(tp));
     tl.fx = panels > 1 ? { t: "{F} + {a} × {n}", v: { F: flat, a: COMBO.trimAddPerPanel, n: panels } } : { t: "{F} + {a}", v: { F: flat, a: COMBO.trimAddPerPanel } };
       markCustom(tl, cT);
     out.push(tl);
@@ -430,7 +433,7 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
     const ln = typeof it.lining === "string" ? it.lining : "BO";
     const lf = lookup(ctx.catalog, ["fabric"], ln) ?? (typeof it.lining === "string" ? null : lookup(ctx.catalog, ["fabric"], "Odere BO"));
     const lp = lf?.price != null ? { price: lf.price, needs: false } : priced(ctx, "lining:default");
-    const ol = line("lining", "Odere", ln, O, "m", lp.price, 0, why("combo.lining", { flat: fmt(flat), add: fmt(COMBO.liningAdd), q: fmt(O) }) + np(lp), ii, nd(lp));
+    const ol = line("lining", "Odere", ln, O, "m", lp.price, 0, why("combo.lining", { flat: fmt(sewn), add: fmt(COMBO.liningAdd), q: fmt(O) }) + np(lp), ii, nd(lp));
     ol.fx = { t: "{F} + {a}", v: { F: flat, a: COMBO.liningAdd } };
       markCustom(ol, cO);
     out.push(ol);
@@ -439,7 +442,7 @@ function comboLines(it: CurtainItem, b: NonNullable<CurtainItem["bottom"]>, ii: 
   const wl = line("work", "Darbs", it.lining ? "šūšana ar oderi" : "", work, "m", workP.price, 0, why("combo.work", { h: fmt(H), e: edges, edgesWhy: why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), l: fmt(L), p: passes, passWhy, q: fmt(work0) }) + (lined ? why("combo.lined", { k: fmt(COMBO.linedWork), q: fmt(work) }) : "") + np(workP), ii, nd(workP));
   wl.fx = { t: lined ? "({H} × {e} + {L} × {p}) × {m}" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L, p: passes, m: COMBO.linedWork } };
   markCustom(wl, cW.filter((c) => c.key === "combo.work"), [...cW.filter((c) => c.key !== "combo.work"), ...cP]);
-  const tl2 = line("tape", "Lenta", tapeLabel, L, "m", tapeP.price, 0, why("combo.tape", { flat: fmt(flat), n: panels, add: fmt(rq(COMBO.tapeAddPerPanel * panels)), q: fmt(L) }) + np(tapeP), ii, nd(tapeP));
+  const tl2 = line("tape", "Lenta", tapeLabel, L, "m", tapeP.price, 0, why("combo.tape", { flat: fmt(sewn), n: panels, add: fmt(rq(COMBO.tapeAddPerPanel * panels)), q: fmt(L) }) + np(tapeP), ii, nd(tapeP));
   tl2.fx = panels > 1 ? { t: "{F} + {a} × {n}", v: { F: flat, a: COMBO.tapeAddPerPanel, n: panels } } : { t: "{F} + {a}", v: { F: flat, a: COMBO.tapeAddPerPanel } };
   markCustom(tl2, cL);
   const sumW = nw > 1 ? `(${ops.map((o) => fmt(o.width)).join("+")})` : fmt(W);

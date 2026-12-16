@@ -37,6 +37,7 @@ export const SLOTS: readonly SlotDef[] = [
   // ---- combined curtain: main fabric on top + a band of another fabric at the bottom (owner 16.12, №439; smart/index.ts comboLines)
   S("combo.pieces", "combo", "count", ["W", "k", "rw", "n"], "макс(полотна; округлить(ширина × сборка ÷ ширина_рулона); округлить_вверх(ширина × 1.7 ÷ ширина_рулона))"),
   S("combo.flat", "combo", "m", ["pieces", "rw"], "куски × ширина_рулона"),
+  S("combo.sewn", "combo", "m", ["flat", "W", "k"], "мин(плоская_ширина; ширина × сборка)"),
   S("combo.fabric", "combo", "m", ["pieces", "join", "H"], "куски × (стык + 0.2)"),
   S("combo.bottom", "combo", "m", ["flat", "H", "join"], "плоская_ширина + 0.2"),
   S("combo.trim", "combo", "m", ["flat", "n"], "плоская_ширина + 0.2 × полотна"),

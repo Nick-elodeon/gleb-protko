@@ -4,10 +4,10 @@ import { route, json, parseBody } from "@/lib/http";
 import { t } from "@/i18n";
 import { getPlan, planError, savePlan } from "@/lib/import/bitrix/migration";
 
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Day = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
 const Body = z.object({ startDay: Day, whatsappDay: Day, finalDay: Day, offDay: Day });
 
-/** PUT: dates of the move plan (start, WhatsApp day, final export, Bitrix off). Owner only. */
+/** PUT: dates of the move plan (start, WhatsApp day, final export, Bitrix off); an empty string means «not set». Owner only. */
 export const PUT = route(async (req: Request) => {
   await requireSession("owner");
   const plan = await parseBody(req, Body);

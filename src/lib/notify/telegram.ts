@@ -171,7 +171,11 @@ export async function undeliveredSince(entity: { type: string; id: string }, sin
 /** Fire-and-forget delivery after the transaction commits. Never throws. */
 export async function deliverMany(ids: string[]): Promise<DeliveryResult[]> {
   const out: DeliveryResult[] = [];
-  for (const id of ids) out.push(await deliverTelegram(id).catch(() => "error" as const));
+  for (const id of ids) {
+    out.push(await deliverTelegram(id).catch(() => "error" as const));
+    // 0058: the same notification also goes to the phone (web push) when its kind is eligible
+    await (await import("../push/deliver")).deliverPush(id).catch(() => undefined);
+  }
   return out;
 }
 

@@ -9,7 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
 import { AccessBox } from "./access-box";
 import { FlagsFields } from "./invite-dialog";
-import { ALL_BIZ, JOB_ORDER, needsCode, raw, roleForJob, type Biz, type Flags, type Job, type Person, type Role } from "./team-api";
+import { ALL_BIZ, JOB_ORDER, needsCode, raw, roleForJob, type Biz, type Flags, type Job, type Person, type PresetInfo, type Role, type Sections, type ShiftCfg } from "./team-api";
+import { PresetChips, SectionsFields, ShiftFields } from "./access-settings";
 import { bizLabel, jobHint, jobLabel, langLabel } from "./text";
 
 const BIZ_CHOICES: Biz[][] = [["polar"], ["homestory"], ["polar", "homestory"]];
@@ -17,7 +18,7 @@ const pick = (on: boolean) => clsx("min-h-[44px] rounded-xl border px-2 text-bod
 const limitText = (c: number | null) => (c == null ? "" : String(c / 100).replace(".", ","));
 
 /** Карточка человека: должность, бизнесы, язык, права словами и предпросмотр «что увидит и сможет». */
-export function PersonDialog({ person, isMe, onClose }: { person: Person; isMe: boolean; onClose: () => void }) {
+export function PersonDialog({ person, isMe, onClose, presets }: { person: Person; isMe: boolean; onClose: () => void; presets: PresetInfo[] }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
@@ -29,6 +30,10 @@ export function PersonDialog({ person, isMe, onClose }: { person: Person; isMe: 
   const [locale, setLocale] = useState<"ru" | "lv">(person.locale);
   const [flags, setFlags] = useState<Flags>(person.flags);
   const [limit, setLimit] = useState(limitText(person.approveLimitCents));
+  const [sections, setSections] = useState<Sections>(person.sections);
+  const [shift, setShift] = useState<ShiftCfg>(person.shift);
+  const [preset, setPreset] = useState<string | null>(null);
+  const applyPreset = (p: PresetInfo) => { setPreset(p.id); setJob(p.job); setBiz(p.businesses); setFlags(p.flags); setSections(p.sections); };
   const [viewOnly, setViewOnly] = useState(person.role === "viewer");
   const role: Role = viewOnly ? "viewer" : roleForJob(job);
 
@@ -49,6 +54,8 @@ export function PersonDialog({ person, isMe, onClose }: { person: Person; isMe: 
         const cur = person.approveLimitCents == null ? null : person.approveLimitCents / 100;
         if (lim !== cur && Number.isFinite(lim ?? 0)) body.approveLimitEur = lim;
       }
+      if (!owner && JSON.stringify(sections) !== JSON.stringify(person.sections)) body.sections = sections;
+      if (JSON.stringify(shift) !== JSON.stringify(person.shift)) body.shift = shift;
       if (!Object.keys(body).length) { onClose(); return; }
       const r = await guard(() => raw(`/api/team/${person.id}`, "PATCH", body), needsCode);
       if (!r.ok) { toast.error(new Error(r.data.error || t("team.err.network")), t("team.person.saveFailed")); return; }
@@ -68,6 +75,7 @@ export function PersonDialog({ person, isMe, onClose }: { person: Person; isMe: 
         <form id="person-form" onSubmit={save} className="space-y-4">
           <label className="block"><span className="label">{t("team.field.name")}</span>
             <input required maxLength={80} className="input w-full" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          {!owner && !isMe && <PresetChips presets={presets} value={preset} onPick={applyPreset} />}
           <fieldset>
             <legend className="label">{t("team.field.job")}</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -99,7 +107,9 @@ export function PersonDialog({ person, isMe, onClose }: { person: Person; isMe: 
               </label>
             </>
           )}
-          <AccessBox job={job} role={role} businesses={biz.length ? biz : ALL_BIZ} flags={flags} limitEur={flags.approve ? limit : ""} />
+          {!owner && <SectionsFields value={sections} onChange={setSections} />}
+          <ShiftFields value={shift} onChange={setShift} businesses={biz} />
+          <AccessBox job={job} role={role} businesses={biz.length ? biz : ALL_BIZ} flags={flags} limitEur={flags.approve ? limit : ""} sections={owner ? null : sections} name={name} />
         </form>
       </Dialog>
       {stepUpDialog}

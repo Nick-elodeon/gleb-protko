@@ -5,6 +5,8 @@ import { requireStepUp } from "@/lib/auth/totp";
 import { route, json, parseBody } from "@/lib/http";
 import { JOBS } from "@/lib/db/schema";
 import { createInvite, listInvites } from "@/lib/team/invites";
+import { deliverInvite, recordSend } from "@/lib/team/invite-send";
+import { PRESET_IDS } from "@/lib/team/presets";
 import { t } from "@/i18n";
 
 const Body = z.object({
@@ -15,6 +17,12 @@ const Body = z.object({
   flags: z.object({ finance: z.boolean(), health: z.boolean(), export: z.boolean(), approve: z.boolean() }).partial().optional(),
   approveLimitEur: z.number().min(0).max(1_000_000).nullable().optional(),
   code: z.string().trim().max(20).optional(),
+  /** 0058: how the system sends the link. */
+  channel: z.enum(["link", "email", "whatsapp"]).optional(),
+  contact: z.string().trim().max(120).optional(),
+  preset: z.enum(PRESET_IDS).nullable().optional(),
+  sections: z.object({ allow: z.array(z.string().max(30)).max(30), grant: z.array(z.string().max(30)).max(30).optional() }).nullable().optional(),
+  shift: z.object({ mode: z.enum(["business", "own"]).optional(), week: z.record(z.string(), z.unknown()).optional(), vacations: z.array(z.object({ from: z.string(), to: z.string() })).max(40).optional() }).nullable().optional(),
 });
 
 export const GET = route(async () => {
@@ -34,6 +42,10 @@ export const POST = route(async (req: Request) => {
   const r = await createInvite({
     actorId: s.userId, nameHint: b.nameHint, job: b.job, businesses: b.businesses, locale: b.locale, flags: b.flags,
     approveLimitCents: b.approveLimitEur == null ? null : Math.round(b.approveLimitEur * 100),
+    channel: b.channel, contact: b.contact, preset: b.preset, sections: b.sections, shift: b.shift,
   });
-  return json({ id: r.invite.id, url: r.url, expiresAt: r.invite.expiresAt });
+  // The system sends the link by the chosen channel; a failure never loses the invitation — the owner gets the link and a fallback.
+  const outcome = await deliverInvite(r.invite, r.url);
+  await recordSend(r.invite.id, outcome);
+  return json({ id: r.invite.id, url: r.url, expiresAt: r.invite.expiresAt, outcome });
 });

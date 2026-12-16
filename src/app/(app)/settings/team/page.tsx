@@ -6,11 +6,13 @@ import { publicUser } from "@/lib/crm/team";
 import { listInvites } from "@/lib/team/invites";
 import { PageHeader } from "@/components/ui";
 import { executorCandidates, resolveExecutor } from "@/lib/crm/executor";
+import { PRESETS, PRESET_IDS, presetLabel } from "@/lib/team/presets";
+import { businessWeek, normalizeVacations, normalizeWeek, stateAt, type Week } from "@/lib/team/shift";
 import { t } from "@/i18n";
 import { TeamView } from "./_components/team-view";
 import { ExecutorPicker } from "./_components/executor-picker";
 import { HandoverPanel } from "./_components/handover-panel";
-import type { InviteItem, Person } from "./_components/team-api";
+import type { InviteItem, Person, PresetInfo, ShiftCfg } from "./_components/team-api";
 
 export const dynamic = "force-dynamic";
 
@@ -40,17 +42,25 @@ export default async function Team({ searchParams }: { searchParams: Promise<{ h
     ]);
     for (const r of [...a, ...b, ...c, ...d]) if (r.id) left.set(r.id, (left.get(r.id) ?? 0) + r.n);
   }
+  // 0058: working hours / vacation and «Сейчас» of every person
+  const shifts = new Map((await db().select().from(schema.userShift)).map((x) => [x.userId, x]));
+  const weeks: Partial<Record<"polar" | "homestory", Week>> = { polar: await businessWeek("polar"), homestory: await businessWeek("homestory") };
+  const now = new Date();
   const people: Person[] = users.map((u) => {
     const p = publicUser(u);
-    return { ...p, job: p.job, lastLoginAt: iso(p.lastLoginAt), disabledAt: iso(p.disabledAt), workTotal: left.get(u.id) ?? 0 };
+    const sh = shifts.get(u.id);
+    const shift: ShiftCfg = { mode: sh?.mode ?? "business", week: normalizeWeek(sh?.week), vacations: normalizeVacations(sh?.vacations) };
+    const st = stateAt({ active: u.active, businesses: u.businesses, ...shift }, weeks, now);
+    return { ...p, job: p.job, lastLoginAt: iso(p.lastLoginAt), disabledAt: iso(p.disabledAt), workTotal: left.get(u.id) ?? 0, sections: u.role === "owner" ? null : u.sections ?? null, shift, now: st };
   });
+  const presets: PresetInfo[] = PRESET_IDS.map((id) => ({ id, label: presetLabel(id), job: PRESETS[id].job, businesses: PRESETS[id].businesses, flags: PRESETS[id].flags, sections: PRESETS[id].sections, invitable: PRESETS[id].invitable }));
   const items: InviteItem[] = invites.map((i) => ({ ...i, createdAt: i.createdAt.toISOString(), expiresAt: i.expiresAt.toISOString(), acceptedAt: iso(i.acceptedAt), revokedAt: iso(i.revokedAt) } as InviteItem));
   return (
     <div className="page-form">
       {head}
       {handover && <HandoverPanel personId={handover} />}
       <ExecutorPicker options={execs} current={executor?.id ?? null} />
-      <TeamView people={people} invites={items} meId={s.userId} />
+      <TeamView people={people} invites={items} meId={s.userId} presets={presets} />
     </div>
   );
 }

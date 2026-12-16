@@ -34,6 +34,8 @@ export type Session = {
   features: Record<string, boolean>;
   /** Язык интерфейса из `users.locale` (`ru` по умолчанию). */
   locale?: Locale;
+  /** 0058: section toggles of the person (null/absent = the role decides alone); read by `can()` for `nav.*` only. */
+  sections?: { allow: string[]; grant?: string[] } | null;
 };
 /** What the JWT carries; everything else is re-read from the DB. */
 export type TokenClaims = Pick<Session, "userId" | "name" | "pv"> & { role: string; /** Версия входов пользователя (`users.session_version`): после отключения старые токены не принимаются. */ sv?: number };
@@ -51,6 +53,7 @@ export async function sessionFromUser(u: User, pv?: string): Promise<Session> {
     approveLimitCents: u.approveLimitCents ?? null,
     features: await loadFeatureFlags(),
     locale: normalizeLocale(u.locale),
+    sections: owner ? null : u.sections ?? null,
   };
 }
 

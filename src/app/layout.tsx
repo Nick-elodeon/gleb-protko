@@ -17,7 +17,11 @@ const onest = localFont({
   display: "swap",
 });
 
-export const metadata: Metadata = { title: "Gleb Protko", description: "Панель управления Polar Recovery Club и HomeStory" };
+export const metadata: Metadata = {
+  title: "Gleb Protko", description: "Панель управления Polar Recovery Club и HomeStory",
+  // 0058: the panel installs on a phone («На экран Домой»); the manifest itself is src/app/manifest.ts
+  icons: { apple: "/icons/apple-touch-icon.png" }, appleWebApp: { capable: true, title: "Gleb Protko", statusBarStyle: "default" },
+};
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F4F5F2" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

@@ -25,7 +25,11 @@ export type NotifyInput = {
 
 /** Delivery hook, called after the transaction commits. Wave 1C: Telegram by notify_mode and quiet hours (./telegram.ts). */
 export type Deliver = (notificationId: string) => Promise<void>;
-let deliverImpl: Deliver = async (id) => { await (await import("./telegram")).deliverTelegram(id).catch(() => undefined); };
+let deliverImpl: Deliver = async (id) => {
+  await (await import("./telegram")).deliverTelegram(id).catch(() => undefined);
+  // 0058: web push to the phone for the push-eligible kinds (new_message, conversation_assigned, lead…); a no-op for the rest
+  await (await import("../push/deliver")).deliverPush(id).catch(() => undefined);
+};
 export function setDeliver(fn: Deliver) {
   deliverImpl = fn;
 }

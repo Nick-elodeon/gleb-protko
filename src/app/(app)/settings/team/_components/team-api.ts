@@ -17,13 +17,30 @@ export const roleForJob = (j: Job): Role => (j === "owner" ? "owner" : j === "ma
 export const JOB_ORDER: Job[] = ["admin", "manager", "master", "smm", "owner"];
 export const ALL_BIZ: Biz[] = ["polar", "homestory"];
 
+export type Sections = { allow: string[]; grant?: string[] } | null;
+export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export const DAY_KEYS: DayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export type ShiftCfg = { mode: "business" | "own"; week: Partial<Record<DayKey, [string, string] | null>>; vacations: { from: string; to: string }[] };
+export const NO_SHIFT: ShiftCfg = { mode: "business", week: {}, vacations: [] };
+/** What the «Сейчас» column shows. `until` is «HH:MM» for a shift, a local date for a vacation. */
+export type NowState = { state: "on" | "off" | "vacation" | "disabled" | "invited"; until?: string };
+export type PresetInfo = { id: string; label: string; job: Job; businesses: Biz[]; flags: Flags; sections: Sections; invitable: boolean };
+
 export type Person = {
   id: string; email: string; name: string; role: Role; job: Job; businesses: Biz[]; active: boolean; flags: Flags; approveLimitCents: number | null;
   telegramLinked: boolean; locale: "ru" | "lv"; lastLoginAt: string | null; disabledAt: string | null; workTotal: number;
+  sections: Sections; shift: ShiftCfg; now: NowState;
 };
 export type InviteItem = {
   id: string; kind: "join" | "reset"; status: "pending" | "accepted" | "revoked" | "expired"; nameHint: string; job: string; businesses: Biz[]; locale: string;
   createdAt: string; expiresAt: string; acceptedAt: string | null; revokedAt: string | null;
   createdByName: string | null; acceptedUserName: string | null; revokedByName: string | null;
+  channel: string; contact: string; sentAt: string | null; sendCount: number; sendError: string | null; preset: string | null;
 };
 export type AccessView = { lines: { id: string; on: boolean; text: string }[]; menu: string[] };
+
+/** Message keys of the section names (the same words as the menu). */
+export const SECTION_NAMES: Record<string, string> = {
+  inbox: "team.menu.inbox", clients: "team.menu.clients", bookings: "team.menu.bookings", tasks: "team.menu.tasks", orders: "team.menu.orders",
+  money: "team.menu.money", marketing: "team.menu.marketing", content: "team.menu.content", ads: "team.menu.ads", settings: "team.menu.settings",
+};

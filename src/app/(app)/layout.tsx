@@ -9,6 +9,7 @@ import { KbdHelp } from "@/components/ui/kbd-help";
 import { FormMessages } from "@/components/shell/form-messages";
 import { SectionTabsAuto } from "@/components/ui/section-tabs-auto";
 import { SectionTabsV2 } from "@/components/shell/section-tabs-v2";
+import { TabAlerts } from "@/components/shell/tab-alerts";
 import { StopStrip } from "@/components/shell/stop-strip";
 import { IntegrationBanner } from "@/components/shell/integration-banner";
 import { loadAiStatusModel, loadIntegrationIssues } from "@/components/shell/load";
@@ -46,6 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
           <MobileNav counts={c} scope={scope} allowed={allowed} bar={bar} />
           <KbdHelp />
+          <TabAlerts />
           <FormMessages />
         </div>
       </ToastProvider>
@@ -71,6 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <MobileNavV2 counts={c} scope={scope} allowed={allowed} role={bar} />
         <KbdHelp />
+          <TabAlerts />
         <FormMessages />
       </div>
     </ToastProvider>

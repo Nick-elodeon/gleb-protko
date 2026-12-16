@@ -27,8 +27,10 @@ export const isMissingAction = (e: unknown) => e instanceof ApiError && (e.statu
 
 type Pending = { key: string; preview: string; id: string | null };
 
-export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse, incoming, onIncomingTaken }: {
+export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse, incoming, onIncomingTaken, canRules = false }: {
   estimateId: string; empty: boolean; onClose: () => void;
+  /** Owner / estimator: «Применить для всех новых смет» of a method or a number. */
+  canRules?: boolean;
   getRev: () => number; flush: () => Promise<void>;
   /** The applied estimate: the editor takes it (one undo step), highlights what changed and offers «Отменить». */
   onApplied: (e: { doc: EstimateDoc; rev: number }, p: AssistantProposal) => void;
@@ -47,6 +49,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   const [photos, setPhotos] = useState<Pending[]>([]);
   const [busy, setBusy] = useState(false);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
+  const [defaults, setDefaults] = useState<Record<string, boolean>>({});
   const [acting, setActing] = useState<string | null>(null);
   /** The proposal applied in this visit: its card offers «Отменить». */
   const [last, setLast] = useState<string | null>(null);
@@ -95,11 +98,23 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
     setActing(p.id);
     try {
       await flush();
-      const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? true } : {}) });
+      const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? true } : {}), ...(p.number && canRules && defaults[p.id] ? { defaults: true } : {}) });
       onApplied(r.estimate, p);
       setHistory(r.history);
       setLast(p.id);
       if (r.lessonId) toast.ok(t("estimates.asst.remembered"));
+    } catch (e) { await fail(e); } finally { setActing(null); }
+  };
+  /** A method: «Применить для всех новых смет» (all) / «Только эта смета» (this). This estimate is recalculated, hand edits kept. */
+  const method = async (p: AssistantProposal, scope: "all" | "this") => {
+    setActing(p.id);
+    try {
+      await flush();
+      const r = await post<{ estimate: { doc: EstimateDoc; rev: number }; version: number | null; history: AssistantHistoryItem[] }>({ action: "assistant_method", proposalId: p.id, rev: getRev(), scope });
+      onApplied(r.estimate, p);
+      setHistory(r.history);
+      setLast(p.id);
+      toast.ok(scope === "all" ? t("formulas.asst.appliedAll", { v: r.version ?? "" }) : t("formulas.asst.appliedThis"));
     } catch (e) { await fail(e); } finally { setActing(null); }
   };
   const dismiss = async (p: AssistantProposal) => {
@@ -210,6 +225,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
             {mine("q", h.text, h.images)}
             <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? !!h.proposal.rule}
               onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)}
+              canRules={canRules} defaults={defaults[h.proposal.id] ?? false} onDefaults={(v) => setDefaults((x) => ({ ...x, [h.proposal.id]: v }))} onMethod={(scope) => void method(h.proposal, scope)}
               onUndo={h.status === "applied" && last === h.proposal.id ? () => { if (onUndoApply()) setLast(null); else toast.show({ text: t("estimates.asst.undoLate"), tone: "neutral" }); } : undefined} />
           </div>
         ))}
@@ -236,13 +252,17 @@ export function groupChanges(changes: AssistantChange[]): [string, AssistantChan
  * reading, the changes by window («Tills · пошив: 62,36 → 64,14 €», the «metres × price» behind «подробнее ▸»), what it does on the way
  * under «Заодно:», and [Применить] [Не надо] always in view (sticky). Status: «Ждёт подтверждения» / «Применено · Отменить» / «Отклонено».
  */
-export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss, onUndo }: {
+export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss, onUndo, canRules = false, defaults = false, onDefaults, onMethod }: {
   p: AssistantProposal; status?: AssistantProposalStatus; busy: boolean; remember: boolean; onRemember: (v: boolean) => void; onApply: () => void; onDismiss: () => void;
   /** «Отменить» of the last applied proposal (one undo step for the whole apply). */ onUndo?: () => void;
+  /** Owner / estimator: may make a method / a number a rule for all new estimates. */ canRules?: boolean;
+  defaults?: boolean; onDefaults?: (v: boolean) => void;
+  /** A method proposal: «Применить для всех новых смет» / «Только эта смета». */ onMethod?: (scope: "all" | "this") => void;
 }) {
   const [more, setMore] = useState(false);
   const done = status !== "proposed";
-  const canApply = p.changes.length > 0 || !!p.rule;
+  const isMethod = !!p.method;
+  const canApply = !isMethod && (p.changes.length > 0 || !!p.rule || (!!p.number && canRules));
   const sum = t("estimates.assistant.f.sum");
   const asked = p.changes.filter((c) => !c.extra), extra = p.changes.filter((c) => c.extra);
   const diff = p.totalAfter - p.totalBefore;
@@ -280,6 +300,14 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
           </div>
         )}
         {details && <button type="button" className="mt-1.5 text-micro text-ink-2 underline underline-offset-2 hover:text-ink" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? t("estimates.asst.less") : t("estimates.asst.more")}</button>}
+        {p.kind && p.kind !== "edit" && <KindNote p={p} />}
+        {p.method && <MethodBlock m={p.method} />}
+        {p.number && !done && canRules && (
+          <label className="mt-2.5 flex items-start gap-2 text-small text-ink-2" data-number="">
+            <input type="checkbox" className="mt-0.5" checked={defaults} onChange={(e) => onDefaults?.(e.target.checked)} />
+            <span>{t("formulas.asst.number", { key: p.number.key, a: p.number.current ?? "—", b: p.number.value })}</span>
+          </label>
+        )}
         {p.questions.length > 0 && (
           <ul className="mt-2 list-disc space-y-0.5 pl-4 text-ink-2">{p.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
         )}
@@ -295,6 +323,13 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
           {status === "applied" ? <>{t("estimates.asst.applied")}{onUndo && <> · <button type="button" className="text-ink-2 underline underline-offset-2 hover:text-ink" onClick={onUndo}>{t("estimates.kb.undoShort")}</button></>}</>
             : status === "dismissed" ? t("estimates.asst.dismissed") : t("estimates.asst.waiting")}
         </span>
+        {!done && isMethod && (
+          <>
+            <button type="button" disabled={busy} onClick={onDismiss} className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("formulas.asst.cancel")}</button>
+            <button type="button" disabled={busy} onClick={() => onMethod?.("this")} className="min-h-10 rounded-xl border border-ink px-3.5 text-small font-semibold hover:bg-stone disabled:opacity-50" data-method="this">{t("formulas.asst.this")}</button>
+            {canRules && <button type="button" disabled={busy} onClick={() => onMethod?.("all")} className="min-h-10 rounded-xl bg-ink px-4 text-small font-semibold text-white hover:bg-ink-2 disabled:opacity-50" data-method="all">{busy ? t("estimates.asst.applying") : t("formulas.asst.all")}</button>}
+          </>
+        )}
         {!done && canApply && (
           <>
             <button type="button" disabled={busy} onClick={onDismiss} className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("estimates.asst.dismiss")}</button>
@@ -302,6 +337,74 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** What kind of correction this is (lesson / number / method / «Ждёт доработки»): one line, so the person knows where it goes. */
+function KindNote({ p }: { p: AssistantProposal }) {
+  if (p.kind === "cannot") {
+    return <p className="mt-2 rounded-lg bg-warn/10 px-2 py-1.5 text-small text-warn-text" data-queued="">{t("formulas.asst.queued")}{p.queued?.text ? <><br /><span className="text-micro">{p.queued.text}</span></> : null}</p>;
+  }
+  const label = p.kind === "lesson" ? t("formulas.asst.kindLesson") : p.kind === "number" ? t("formulas.asst.kindNumber") : p.kind === "method" ? t("formulas.asst.kindMethod") : "";
+  return label ? <p className="mt-1.5 text-micro font-semibold text-muted" data-kind={p.kind}>{label}</p> : null;
+}
+
+/**
+ * A changed calculation method: the formula before → after in words, why, the result on this estimate (было → стало, the lines) and on the
+ * last 20 + golden estimates; a golden estimate that would change is amber «эталон изменится». Nothing is applied by itself.
+ */
+export function MethodBlock({ m }: { m: NonNullable<AssistantProposal["method"]> }) {
+  const [all, setAll] = useState(false);
+  const rows = all ? m.impact.changed : m.impact.changed.slice(0, 6);
+  return (
+    <div className="mt-2 space-y-2" data-method-block="">
+      <div className="rounded-lg bg-stone px-2.5 py-2">
+        <div className="text-micro font-semibold text-ink-2">{t(`formulas.slot.${m.key}`)}</div>
+        <div className="mt-1 text-small"><span className="text-muted">{t("formulas.asst.before")}</span> <s className="text-muted">{m.formulaBefore}</s></div>
+        <div className="text-small"><span className="text-muted">{t("formulas.asst.after")}</span> <b>{m.formulaAfter}</b></div>
+        {(m.was || m.now) && <p className="mt-1 text-small">{m.was} → <b>{m.now}</b></p>}
+        {m.why && <p className="mt-0.5 text-micro text-muted">{t("formulas.asst.why", { why: m.why })}</p>}
+      </div>
+      {m.here && (
+        <div data-here="">
+          <div className="text-small tabular-nums">{t("formulas.asst.here")} {eur(m.here.before)} → <b>{eur(m.here.after)}</b></div>
+          {m.here.changes.length > 0 && groupChanges(m.here.changes).map(([where, cs]) => (
+            <div key={where} className="mt-1">
+              <div className="text-micro font-semibold text-ink-2">{where}</div>
+              <ul className="space-y-0.5 tabular-nums">{cs.map((c, i) => <li key={i}>{c.field ? `${c.field}: ` : ""}{c.before !== null && <><s className="text-muted">{shortValue(c.before)}</s> → </>}<b>{shortValue(c.after) ?? t("estimates.asst.removed")}</b></li>)}</ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <ImpactList impact={m.impact} rows={rows} />
+      {m.impact.changed.length > 6 && <button type="button" className="text-micro text-ink-2 underline underline-offset-2" onClick={() => setAll((v) => !v)}>{all ? t("estimates.asst.less") : t("formulas.impact.all", { n: m.impact.changed.length })}</button>}
+    </div>
+  );
+}
+
+/** «Проверено 24 сметы (эталонов 18): изменятся 5» and the rows; golden ones amber «эталон изменится». */
+export function ImpactList({ impact, rows }: { impact: NonNullable<AssistantProposal["method"]>["impact"]; rows?: NonNullable<AssistantProposal["method"]>["impact"]["changed"] }) {
+  const list = rows ?? impact.changed;
+  return (
+    <div data-impact="">
+      <p className="text-small text-ink-2">
+        {t("formulas.impact.summary", { n: impact.checked, g: impact.golden, c: impact.changed.length })}
+        {impact.goldenChanged > 0 && <span className="ml-1 rounded bg-warn/15 px-1.5 py-0.5 text-micro font-semibold text-warn-text">{t("formulas.impact.goldenN", { n: impact.goldenChanged })}</span>}
+      </p>
+      {list.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-small tabular-nums">
+          {list.map((r) => (
+            <li key={r.id} className={clsx("flex flex-wrap items-baseline gap-x-2 rounded px-1", r.golden && "bg-warn/10")} data-golden={r.golden ? "1" : undefined}>
+              <a href={`/orders/estimates/${r.id}`} className="font-semibold underline-offset-2 hover:underline">№{r.number}</a>
+              <span className="min-w-0 truncate text-muted">{r.title}</span>
+              <span className="ml-auto">{eur(r.before)} → <b>{eur(r.after)}</b> ({r.after > r.before ? "+" : "−"}{eur(Math.abs(r.after - r.before))})</span>
+              {r.golden && <span className="text-micro font-semibold text-warn-text">{t("formulas.impact.golden")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {impact.failed > 0 && <p className="text-micro text-muted">{t("formulas.impact.failed", { n: impact.failed })}</p>}
     </div>
   );
 }

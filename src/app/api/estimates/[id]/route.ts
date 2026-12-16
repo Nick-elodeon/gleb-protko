@@ -3,13 +3,14 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { HttpError, type Session } from "@/lib/auth";
 import { userActor } from "@/lib/mutate";
 import {
-  assertEstimateLinks, calcContext, canSeeCost, duplicateEstimate, estimateFor, refreshPrices, rulesFor, stripCostRules, suggestPosition, estimatesSession,
+  assertEstimateLinks, calcContext, canEditRules, canSeeCost, duplicateEstimate, estimateFor, refreshPrices, rulesFor, stripCostRules, suggestPosition, estimatesSession,
   getEstimate, linkContact, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { captureDraft, learnedInfo, noteEdit, reparseEstimate, teachFromWords } from "@/lib/estimates/learn";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
-import { applyAssistant, assistantHistory, dismissAssistant, proposeAssistant } from "@/lib/estimates/assistant";
+import { applyAssistant, applyMethod, assistantHistory, dismissAssistant, proposeAssistant } from "@/lib/estimates/assistant";
+import { t } from "@/i18n";
 import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT } from "@/lib/estimates/assistant-types";
 import type { Estimate } from "@/lib/db/schema";
 
@@ -63,7 +64,9 @@ const Action = z.discriminatedUnion("action", [
   // `resize`: the editor's own call after the window size / cornice / windows were typed (not a learning signal)
   // «Помощник сметы» (src/lib/estimates/assistant-types.ts): a proposal for any free-form request, «Применить», «Отклонить», the chat
   z.object({ action: z.literal("assistant"), text: z.string().trim().min(1).max(ASSISTANT_MAX_TEXT), images: z.array(z.string().max(40)).max(ASSISTANT_MAX_IMAGES).default([]), rev: z.number().int().min(1) }),
-  z.object({ action: z.literal("assistant_apply"), proposalId: z.string().max(40), rev: z.number().int().min(1), remember: z.boolean().optional() }),
+  z.object({ action: z.literal("assistant_apply"), proposalId: z.string().max(40), rev: z.number().int().min(1), remember: z.boolean().optional(), defaults: z.boolean().optional() }),
+  // «Правила расчёта» (16.12): a method proposal — for all new estimates (owner / estimator) or only this estimate
+  z.object({ action: z.literal("assistant_method"), proposalId: z.string().max(40), rev: z.number().int().min(1), scope: z.enum(["all", "this"]) }),
   z.object({ action: z.literal("assistant_dismiss"), proposalId: z.string().max(40) }),
   z.object({ action: z.literal("assistant_history") }),
   z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40), resize: z.boolean().optional(),
@@ -96,16 +99,24 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       } catch (err) { return stale(s, err); }
     }
     case "assistant": {
-      try { return json(await proposeAssistant(id, { text: b.text, images: b.images, rev: b.rev }, s.userId)); } catch (err) { return stale(s, err); }
+      try { return json(await proposeAssistant(id, { text: b.text, images: b.images, rev: b.rev }, s.userId, s.name)); } catch (err) { return stale(s, err); }
     }
     case "assistant_apply": {
       try {
-        const r = await applyAssistant(id, { proposalId: b.proposalId, rev: b.rev, remember: b.remember }, s.userId);
+        if (b.defaults && !canEditRules(s)) throw new HttpError(403, t("estimates.api.deny"));
+        const r = await applyAssistant(id, { proposalId: b.proposalId, rev: b.rev, remember: b.remember, defaults: b.defaults }, s.userId, s.name);
         // learning: positions filled from a description are its draft (as «Смета из описания»); any other change is an edit
         if (r.fill) await captureDraft(id, { sourceText: r.fill.source, doc: r.estimate.doc, preNotes: r.preNotes, lessonIds: r.fill.lessonIds, append: r.fill.append })
           .catch((err) => console.error("[estimate-learn] capture", (err as Error).message));
         else await learnLater(id);
         return json({ estimate: view(s, r.estimate), lessonId: r.lessonId, reapplied: r.reapplied, proposal: r.proposal, history: await assistantHistory(id) });
+      } catch (err) { return stale(s, err); }
+    }
+    case "assistant_method": {
+      if (b.scope === "all" && !canEditRules(s)) throw new HttpError(403, t("estimates.api.deny"));
+      try {
+        const r = await applyMethod(id, { proposalId: b.proposalId, rev: b.rev, scope: b.scope }, { id: s.userId, name: s.name });
+        return json({ estimate: view(s, r.estimate), version: r.version, proposal: r.proposal, history: await assistantHistory(id) });
       } catch (err) { return stale(s, err); }
     }
     case "assistant_dismiss": {

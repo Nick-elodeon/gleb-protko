@@ -14,7 +14,8 @@ import { db, schema } from "@/lib/db";
 import type { SupplierId } from "@/lib/db/schema/suppliers";
 import type { BlindAsk, BlindItem, SmartPosition } from "../estimates/smart/types";
 import type { EstimateRules, SupplierLink } from "../estimates/types";
-import { isFormulaSupplier, sellCents, supplierFx, supplierRulesFor } from "./formula";
+import { isFormulaSupplier, sellBy, supplierRulesFor } from "./formula";
+import { formulasOf } from "../estimates/formulas/registry";
 import { supplierName } from "./line";
 import { choicesOf, colourLabel, matchBlind, type BlindCandidate, type CatalogRow } from "./match";
 import { price } from "./price";
@@ -33,7 +34,7 @@ const label = (c: BlindCandidate) => `${supplierName(c.supplier)} ${c.title}`.sl
 /** The sell price of a supplier's purchase by the estimate's rules: each supplier its OWN formula (rules.zaluzi / rules.dextera, 15.12). */
 export function supplierSell(s: string, purchase: number, rules: EstimateRules) {
   const r = supplierRulesFor(rules, s);
-  return { sell: sellCents(purchase, r), fx: supplierFx(purchase, r, isFormulaSupplier(s) ? s : "zaluzi") };
+  return sellBy(purchase, r, isFormulaSupplier(s) ? s : "zaluzi", formulasOf(rules));
 }
 
 /**
@@ -93,19 +94,20 @@ export async function repriceBlinds(input: SmartPosition, before: readonly { wid
     if (near(s.w, now.width) && near(s.h, now.height)) continue;
     if (s.supplier === "anwis") {
       const { anwisListPrice, anwisList } = await import("./anwis/pricelist");
-      const { anwisFx, anwisPurchase, anwisRulesOf, anwisSell } = await import("./anwis/formula");
+      const { anwisPurchase, anwisRulesOf, anwisSellBy } = await import("./anwis/formula");
+      const F = formulasOf(o.rules);
       const r = anwisRulesOf(o.rules.anwis);
       const a = anwisListPrice(s.product, s.choices, Math.round(now.width * 1000), Math.round(now.height * 1000));
-      if (typeof it.price === "number" && s.list != null && it.price !== anwisSell(s.list, r)) continue; // a price typed by hand
+      if (typeof it.price === "number" && s.list != null && it.price !== anwisSellBy(s.list, r, F).sell) continue; // a price typed by hand
       if (!a.allowed || a.list === null) { it.match = { status: "not_allowed", query: it.fabric ?? "", taken: s.title }; continue; }
       const l = anwisList();
-      it.supplier = { ...s, w: now.width, h: now.height, purchase: anwisPurchase(a.list, r), list: a.list, source: "pricelist", at: l.validFrom, edition: l.edition, fx: anwisFx(a.list, r) };
-      it.price = anwisSell(a.list, r);
+      const sold = anwisSellBy(a.list, r, F);
+      it.supplier = { ...s, w: now.width, h: now.height, purchase: anwisPurchase(a.list, r), list: a.list, source: "pricelist", at: l.validFrom, edition: l.edition, fx: sold.fx };
+      it.price = sold.sell;
       delete it.match; n++;
       continue;
     }
-    const rules = supplierRulesFor(o.rules, s.supplier);
-    if (typeof it.price === "number" && s.purchase !== null && it.price !== sellCents(s.purchase, rules)) continue; // a price typed by hand
+    if (typeof it.price === "number" && s.purchase !== null && it.price !== supplierSell(s.supplier, s.purchase, o.rules).sell) continue; // a price typed by hand
     let a: Awaited<ReturnType<PriceFn>>;
     try { a = await (o.priceFn ?? price)(s.supplier as SupplierId, s.product, s.choices, now.width, now.height); } catch { it.match = { status: "no_price", query: it.fabric ?? "", taken: s.title }; continue; }
     if (!a.allowed) { it.match = { status: "not_allowed", query: it.fabric ?? "", taken: s.title }; continue; }

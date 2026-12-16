@@ -9,6 +9,7 @@ import { can, seesMoney } from "../auth/can";
 import { assertOrderId, assertContactBiz } from "../auth/biz-guard";
 import { t } from "@/i18n";
 import { ymd } from "../time";
+import { currentFormulas, withFormulas } from "./formulas/store";
 import { calcEstimate, findItem, livePrices, settleLive, snapValid, type EstimateResult } from "./calc";
 import { DEFAULT_RULES, mergeRules } from "./rules";
 import { cloneDoc, newDoc } from "./blank";
@@ -163,8 +164,9 @@ export function withCatalogRates(r: EstimateRules, catalog: readonly CatalogItem
 }
 
 export async function loadRules(): Promise<EstimateRules> {
-  const [[r], catalog] = await Promise.all([db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY)), loadCatalog()]);
-  return withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog);
+  const [[r], catalog, formulas] = await Promise.all([db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY)), loadCatalog(), currentFormulas()]);
+  // «Правила расчёта» (16.12): the calculation formulas in force ride along, a new estimate freezes them in `rules_snap`
+  return withFormulas(withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog), formulas);
 }
 /** The math agent's final rules (B-rules.json / D-rules.json merged): stored over the defaults. */
 export async function saveRules(rules: Record<string, unknown>, note = ""): Promise<EstimateRules> {
@@ -237,14 +239,15 @@ export async function saveDefault(key: string, value: number, who: string): Prom
 }
 
 export async function calcContext(): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
-  const catalog = await loadCatalog();
+  const [catalog, formulas] = await Promise.all([loadCatalog(), currentFormulas()]);
   const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));
-  return { rules: withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog), catalog };
+  return { rules: withFormulas(withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog), formulas), catalog };
 }
 
 /** Rules an estimate is calculated with: its frozen snapshot, or the current rules for rows made before 0044. */
 export async function rulesFor(e: Pick<Estimate, "rulesSnap">): Promise<EstimateRules> {
-  return e.rulesSnap ? mergeRules(e.rulesSnap as Parameters<typeof mergeRules>[0], DEFAULT_RULES) : loadRules();
+  // a row made before 0044 has no frozen rules: today's prices, but never today's changed methods (existing estimates keep version 1)
+  return e.rulesSnap ? mergeRules(e.rulesSnap as Parameters<typeof mergeRules>[0], DEFAULT_RULES) : withFormulas(await loadRules(), {});
 }
 export async function contextFor(e: Pick<Estimate, "rulesSnap">): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
   const [rules, catalog] = await Promise.all([rulesFor(e), loadCatalog()]);
@@ -404,8 +407,11 @@ export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, pa
 export async function refreshPrices(id: string, rev: number): Promise<{ estimate: Estimate; changed: number }> {
   const e = await getEstimate(id);
   if (e.rev !== rev) throw new StaleEstimate(e);
-  const { rules, catalog } = await calcContext();
-  const before = calcEstimate(e.doc, await rulesFor(e), catalog).totalWithDiscount;
+  const { rules: current, catalog } = await calcContext();
+  const old = await rulesFor(e);
+  // prices are refreshed, the calculation methods stay the estimate's own («Правила расчёта» change NEW estimates only)
+  const rules = withFormulas(current, old.formulas ?? {});
+  const before = calcEstimate(e.doc, old, catalog).totalWithDiscount;
   const doc = structuredClone(e.doc);
   let changed = 0;
   const { refillPosition, smartPositionOf } = await import("./fill");

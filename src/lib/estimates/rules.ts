@@ -80,6 +80,8 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
     zaluzi: supplierRulesFor({ suppliers: { ...(base.zaluzi ?? {}), ...(over.suppliers && typeof over.suppliers === "object" ? over.suppliers : {}) }, zaluzi: over.zaluzi }, "zaluzi"),
     dextera: supplierRulesFor({ suppliers: { ...(base.dextera ?? {}), ...(over.suppliers && typeof over.suppliers === "object" ? over.suppliers : {}) }, dextera: over.dextera }, "dextera"),
     anwis: anwisRulesOf({ ...(base.anwis ?? {}), ...(over.anwis && typeof over.anwis === "object" ? over.anwis : {}) }),
+    // the calculation formulas in force when the estimate was made (16.12): kept as frozen, never merged with the current ones
+    ...(over.formulas && typeof over.formulas === "object" && !Array.isArray(over.formulas) ? { formulas: over.formulas as EstimateRules["formulas"] } : {}),
     paymentLabels: Array.isArray(over.paymentLabels) && over.paymentLabels.length ? (over.paymentLabels as string[]) : base.paymentLabels,
   };
 }

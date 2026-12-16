@@ -4,9 +4,10 @@ import { HttpError } from "@/lib/auth";
 import { canSeeCost, estimatesSession } from "@/lib/estimates/service";
 import { price } from "@/lib/suppliers/price";
 import { SupplierError } from "@/lib/suppliers/http";
-import { isFormulaSupplier, sellCents, supplierFx, supplierRulesOf } from "@/lib/suppliers/formula";
+import { isFormulaSupplier, sellBy, supplierRulesOf } from "@/lib/suppliers/formula";
 import { anwisList, anwisListPrice } from "@/lib/suppliers/anwis/pricelist";
-import { anwisFx, anwisPurchase, anwisRulesOf, anwisSell } from "@/lib/suppliers/anwis/formula";
+import { anwisPurchase, anwisRulesOf, anwisSellBy } from "@/lib/suppliers/anwis/formula";
+import { FormulaSetInput } from "@/lib/estimates/formulas/input";
 import { anwisState, outdatedOf } from "@/lib/suppliers/anwis/check";
 import { t } from "@/i18n";
 
@@ -23,6 +24,8 @@ const Body = z.object({
   rules: z.object({ vat: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
   /** ANWIS: the estimate's frozen rules (discount, markup; transport is a fee line of the estimate). */
   anwis: z.object({ discount: z.number(), markup: z.number(), transport: z.number() }).partial().optional(),
+  /** «Правила расчёта»: the estimate's frozen calculation formulas (the supplier price slots); absent → version 1. */
+  formulas: FormulaSetInput.optional(),
 });
 
 /**
@@ -40,11 +43,12 @@ export const POST = route(async (req: Request) => {
     const r = anwisRulesOf(b.anwis);
     const ok = a.allowed && a.list !== null;
     const cost = canSeeCost(s);
+    const sold = ok ? anwisSellBy(a.list!, r, b.formulas) : null;
     return json({
       allowed: ok, source: "pricelist", at: l.validFrom, edition: l.edition, choices: b.choices, why: a.why ?? null,
       ...(st && outdatedOf(st.fields, l) ? { note: "outdated" } : {}),
-      sell: ok ? anwisSell(a.list!, r) : null, charged: a.charged, skipped: a.skipped,
-      ...(cost ? { purchase: ok ? anwisPurchase(a.list!, r) : null, list: a.list, fx: ok ? anwisFx(a.list!, r) : null, extras: a.extras } : { purchase: null, list: null, fx: null, extras: [] }),
+      sell: sold?.sell ?? null, charged: a.charged, skipped: a.skipped,
+      ...(cost ? { purchase: ok ? anwisPurchase(a.list!, r) : null, list: a.list, fx: sold?.fx ?? null, extras: a.extras } : { purchase: null, list: null, fx: null, extras: [] }),
     });
   }
   let a;
@@ -56,8 +60,9 @@ export const POST = route(async (req: Request) => {
     throw e;
   }
   const r = supplierRulesOf(b.rules);
-  const sell = a.purchase !== null && a.allowed ? sellCents(a.purchase, r) : null;
-  const fx = a.purchase !== null && a.allowed ? supplierFx(a.purchase, r, isFormulaSupplier(b.supplier) ? b.supplier : "zaluzi") : null;
+  const sold = a.purchase !== null && a.allowed ? sellBy(a.purchase, r, isFormulaSupplier(b.supplier) ? b.supplier : "zaluzi", b.formulas) : null;
+  const sell = sold?.sell ?? null;
+  const fx = sold?.fx ?? null;
   const cost = canSeeCost(s);
   return json({ ...a, sell, ...(cost ? { fx } : { purchase: null, list: null, fx: null }) });
 });

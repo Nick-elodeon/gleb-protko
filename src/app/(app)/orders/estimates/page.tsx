@@ -15,7 +15,7 @@ export default async function EstimatesPage() {
   const items = await listEstimates({ status: "active" });
   return (
     <div className="page-wide">
-      <PageHeader title={t("estimates.ui.title")} sub={t("estimates.ui.sub")} actions={<Link href="/orders/estimates/prices" className="btn-ghost min-h-[44px]">{t("estimates.prices.title")}</Link>} />
+      <PageHeader title={t("estimates.ui.title")} sub={t("estimates.ui.sub")} actions={<><Link href="/orders/estimates/prices" className="btn-ghost min-h-[44px]">{t("estimates.prices.title")}</Link><Link href="/orders/estimates/rules" className="btn-ghost min-h-[44px]">{t("formulas.title")}</Link></>} />
       <EstimatesList initial={items} canWrite={canWriteEstimates(s)} />
     </div>
   );

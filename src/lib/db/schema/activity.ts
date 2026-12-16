@@ -174,6 +174,8 @@ export const NOTIFICATION_KINDS = [
   "conversation_assigned", "new_message", "lead",
   // 0060: ИИ предлагает первый ответ клиенту — ждёт одобрения (пуш тому, кто на смене; без текста клиента).
   "ai_reply",
+  // 0062 «Правила расчёта»: the estimate assistant could not write a correction as a formula — «Ждёт доработки», owner in Telegram.
+  "estimate_method_request",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationAction = { key: string; label: string };

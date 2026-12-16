@@ -58,6 +58,8 @@ export type HostRules = {
   montage?: { perMeter?: number; blinds?: number; blindsMin?: number };
   delivery?: { key: string; price: number | null }[];
   smart?: unknown;
+  /** «Правила расчёта»: changed calculation methods (formulas/registry.ts FormulaSet). */
+  formulas?: unknown;
 };
 
 const SEED = new Map(SMART_CATALOG_SEED.map((x) => [x.code, x]));

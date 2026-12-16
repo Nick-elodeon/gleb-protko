@@ -12,6 +12,8 @@ import type { BlockInput, BlockKind, CatalogItem, EstimateDoc, EstimateRules, Ex
 import { LINE_KEYS } from "./types";
 import { evalFormula, hasRefs, prettyFormula, renderFx, subStep, substFormula, type Fx, type FxVars, type RefName } from "./formula";
 import { foldOf, panelsOf } from "./ui";
+import { eurToCents, formulasOf, slot } from "./formulas/registry";
+import { fxOfFormula } from "./formulas/display";
 
 export type LineResult = {
   key: LineKey; name: string;
@@ -129,18 +131,31 @@ export function autoFormulas(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Posit
   const h = pos(p.height);
   if (b.kind === "roman") {
     const w = pos(p.width) || base;
-    return { fabric: h ? { t: "{H} + {a}", v: { H: h, a: k.romanAdd ?? 0 }, k: { a: `${kp}.romanAdd` } } : null, work: { t: "{W} × {H}", v: { W: w, H: h } }, tape: null, hooks: null };
+    const F = formulasOf(rules);
+    return {
+      fabric: F?.["block.roman.fabric"] ? fxOfFormula(F["block.roman.fabric"].text, { H: h, radd: k.romanAdd ?? 0 }) : h ? { t: "{H} + {a}", v: { H: h, a: k.romanAdd ?? 0 }, k: { a: `${kp}.romanAdd` } } : null,
+      work: F?.["block.roman.work"] ? fxOfFormula(F["block.roman.work"].text, { W: w, H: h }) : { t: "{W} × {H}", v: { W: w, H: h } }, tape: null, hooks: null,
+    };
   }
   const fold = b.fold ?? k.fold;
   const step = rules.fabricRound > 0 ? rules.fabricRound : 0;
   const fabric: Fx | null = base ? { t: step ? `⌈{B} × {f} + {a}⌉${subStep(step)}` : "{B} × {f} + {a}", v: { B: base, f: fold, a: k.allowance }, k: { ...(b.fold == null ? { f: `${kp}.fold` } : {}), a: `${kp}.allowance` } } : null;
   const m = fabricQty ?? autoQuantities(b, p, rules).fabric;
-  return {
+  const out: Record<LineKey, Fx | null> = {
     fabric,
     work: { t: "{H} × {h} + {M} × {m}", v: { H: h, h: k.workHeight, M: m, m: k.workMeters }, k: { h: `${kp}.workHeight`, m: `${kp}.workMeters` } },
     tape: k.tape && m ? { t: "{M} + {e}", v: { M: m, e: rules.tapeExtra }, k: { e: "rules:tapeExtra" } } : null,
     hooks: k.hooks ? { t: "⌈{B} × {h}⌉", v: { B: base, h: rules.hooksPerMeter }, k: { h: "rules:hooksPerMeter" } } : null,
   };
+  // «Правила расчёта»: a changed slot shows its own formula with the numbers of this block
+  const F = formulasOf(rules);
+  const kindV = { tulle: b.kind === "tulle" ? 1 : 0, blackout: b.kind === "blackout" ? 1 : 0 };
+  const own: [LineKey, string, Record<string, number>][] = [
+    ["fabric", "block.fabric", { base, k: fold, a: k.allowance, step, H: h, ...kindV }], ["work", "block.work", { H: h, kh: k.workHeight, A: m, km: k.workMeters }],
+    ["tape", "block.tape", { A: m, e: rules.tapeExtra, hasTape: k.tape ? 1 : 0 }], ["hooks", "block.hooks", { base, hpm: rules.hooksPerMeter, hasHooks: k.hooks ? 1 : 0 }],
+  ];
+  for (const [line, key, vars] of own) if (F?.[key]) out[line] = fxOfFormula(F[key].text, vars);
+  return out;
 }
 
 /** Size the automatic quantities of a block grow from: cornice length, else window width. */
@@ -155,19 +170,22 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
   const fold = b.fold ?? k.fold;
   const base = baseOf(p);
   const h = pos(p.height);
+  // «Правила расчёта» (16.12): each quantity is a registry slot «block.*», the code below is version 1 and the fallback
+  const F = formulasOf(rules);
   if (b.kind === "roman") {
     const w = pos(p.width) || base;
-    return { fold, fabric: h ? r2(h + (k.romanAdd ?? 0)) : 0, work: r3(w * h), tape: 0, hooks: 0 };
+    return { fold, fabric: r2(slot(F, "block.roman.fabric", { H: h, radd: k.romanAdd ?? 0 }, h ? h + (k.romanAdd ?? 0) : 0).value), work: r3(slot(F, "block.roman.work", { W: w, H: h }, w * h).value), tape: 0, hooks: 0 };
   }
   const step = rules.fabricRound > 0 ? rules.fabricRound : 0;
   const rawFabric = base * fold + k.allowance;
-  const fabric = !base ? 0 : step ? r2(Math.ceil(rawFabric / step - 1e-9) * step) : r2(rawFabric);
+  const kindV = { tulle: b.kind === "tulle" ? 1 : 0, blackout: b.kind === "blackout" ? 1 : 0 };
+  const fabric = !base ? 0 : r2(slot(F, "block.fabric", { base, k: fold, a: k.allowance, step, H: h, ...kindV }, step ? Math.ceil(rawFabric / step - 1e-9) * step : rawFabric).value);
   const m = fabricQty ?? fabric;
-  const work = r2(h * k.workHeight + m * k.workMeters);
-  const tape = k.tape && m ? r2(m + rules.tapeExtra) : 0;
+  const work = r2(slot(F, "block.work", { H: h, kh: k.workHeight, A: m, km: k.workMeters }, h * k.workHeight + m * k.workMeters).value);
+  const tape = r2(slot(F, "block.tape", { A: m, e: rules.tapeExtra, hasTape: k.tape ? 1 : 0 }, k.tape && m ? m + rules.tapeExtra : 0).value);
   const rawHooks = k.hooks ? base * rules.hooksPerMeter : 0;
   // hooks are pieces: always whole, up (owner 15.12 «как ты поставишь 0.7 крючка?»); `hooksRound` is kept for old stored rules
-  const hooks = Math.ceil(r3(rawHooks) - 1e-9);
+  const hooks = slot(F, "block.hooks", { base, hpm: rules.hooksPerMeter, hasHooks: k.hooks ? 1 : 0 }, Math.ceil(r3(rawHooks) - 1e-9)).value;
   return { fold, fabric, work, tape, hooks };
 }
 
@@ -304,8 +322,10 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
   const railM = p.extras.reduce((s, e, i) => s + (e.rail ? extras[i].qty : 0), 0);
   let montageAuto = 0;
   if (doc.montageMode === "with") {
-    if (p.montage.kind === "curtain") montageAuto = Math.round((railM || baseOf(p)) * rules.montage.perMeter) + (railM || baseOf(p) ? rules.montage.base : 0);
-    else if (p.montage.kind === "blinds") montageAuto = rules.montage.blinds;
+    const F = formulasOf(rules);
+    const rail = railM || baseOf(p);
+    if (p.montage.kind === "curtain") montageAuto = eurToCents(slot(F, "block.montage.curtain", { rail, prm: rules.montage.perMeter / 100, pmb: rules.montage.base / 100 }, (Math.round(rail * rules.montage.perMeter) + (rail ? rules.montage.base : 0)) / 100).value);
+    else if (p.montage.kind === "blinds") montageAuto = eurToCents(slot(F, "block.montage.blinds", { pb: rules.montage.blinds / 100 }, rules.montage.blinds / 100).value);
   }
   const montageManual = p.montage.price !== null && doc.montageMode === "with";
   const montageLive = p.montage.price !== null ? liveValue(p.montage.qf, vars) : null;

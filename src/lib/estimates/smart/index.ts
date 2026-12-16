@@ -11,7 +11,9 @@ import { priceBook, type HostRules, type PriceBook } from "./catalog";
 import { compileRules, DEFAULT_SMART_RULES, smartRulesOf, type Compiled, type CompiledFamily, type CompiledProfile, type SmartFamily } from "./rules";
 import { why } from "./why";
 import { colourOf } from "../said";
-import { renderFx, subStep, type Fx } from "../formula";
+import { renderFx, subStep, type EvalVars, type Fx } from "../formula";
+import { eurToCents, formulasOf, slot, type FormulaSet } from "../formulas/registry";
+import { fxOfFormula, wordsFormula } from "../formulas/display";
 import type {
   Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, RomanTape, SmartInput, SmartLine, SmartPosition,
   SmartPositionResult, SmartResult,
@@ -132,7 +134,23 @@ export function blindHint(type: BlindItem["blind"], width: number, height: numbe
 
 // ------------------------------------------------------------------ the model
 
-type Ctx = { catalog: readonly CatalogItem[]; R: Compiled; P: PriceBook; assumptions: Assumption[]; pi: number; cost: CostRow[] };
+type Ctx = { catalog: readonly CatalogItem[]; R: Compiled; P: PriceBook; assumptions: Assumption[]; pi: number; cost: CostRow[]; F: FormulaSet | undefined };
+/** A changed calculation method (registry slot, version ≥ 2) used for a line: its fx and the «why» note. */
+type Custom = { key: string; text: string; version: number; vars: EvalVars; eur?: boolean };
+/** A slot of «Правила расчёта» (formulas/registry.ts): the formula's value, the code's value as the fallback. */
+function sv(ctx: Ctx, key: string, vars: EvalVars, code: number, seen?: Custom[]): number {
+  const r = slot(ctx.F, key, vars, code);
+  if (r.custom && seen) seen.push({ key, text: r.custom.text, version: r.custom.version, vars });
+  return r.value;
+}
+/** The line computed by changed methods: the formula of its own slot as its fx, every changed slot named in «why». */
+function markCustom(l: SmartLine, own: Custom[], other: Custom[] = []): void {
+  const all = [...own, ...other];
+  if (!all.length) return;
+  const mine = own[own.length - 1];
+  if (mine) l.fx = fxOfFormula(mine.text, mine.vars, mine.eur);
+  l.why += all.map((c) => why(c.version ? "rule.custom" : "rule.customThis", { v: c.version, f: wordsFormula(c.text) })).join("");
+}
 type Base = Omit<SmartFamily, "key" | "pattern" | "role">;
 /** A price from the catalog by code; unknown → 0 with «needs price». */
 const priced = (ctx: Ctx, code: string): { price: number; needs: boolean } => { const p = ctx.P.price(code); return { price: p ?? 0, needs: p === null }; };
@@ -190,11 +208,14 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   // owner 15.12 (смета №432): what the text states wins — horizontal seams, a double hem at the bottom, the fabric width
   const hem = it.hem && it.hem > 0 ? it.hem : 0;
   const hemPasses = R.tapePasses + R.doubleHemPasses;
-  const passes = it.passes ?? (hem ? hemPasses : base.passes ?? R.rolePasses[role]);
+  // «Правила расчёта»: the kind of fabric, and every changed method used for a line (fabric / tape / work / hooks)
+  const kindV = { tulle: role === "tulle" ? 1 : 0, velvet: role === "velvet" ? 1 : 0, blackout: role === "blackout" ? 1 : 0 };
+  const cF: Custom[] = [], cL: Custom[] = [], cW: Custom[] = [], cH: Custom[] = [], cP: Custom[] = [], cD: Custom[] = [];
+  const passes = it.passes ?? sv(ctx, "curtain.passes", { hem, tp: R.tapePasses, hp: R.doubleHemPasses, p0: base.passes ?? R.rolePasses[role], ...kindV }, hem ? hemPasses : base.passes ?? R.rolePasses[role], cP);
   // drop allowance: the rules' (top + a plain hem), or with a stated double hem at least top + 2 × hem
   const d0 = base.dropAllowance ?? R.dropAllowance;
   const dHem = hem ? rq(R.topAllowance + 2 * hem) : 0;
-  const dropA = Math.max(d0, dHem);
+  const dropA = sv(ctx, "curtain.dropAllowance", { d: d0, top: R.topAllowance, hem, ...kindV }, Math.max(d0, dHem), cD);
   const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : undefined;
   // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
   const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
@@ -212,9 +233,9 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   if (cut === "width") {
     const a = base.allowance ?? ((fam?.role ?? role) === "tulle" ? R.allowance.light : R.allowance.dense);
     const raw = rq(W * k + a * nw);
-    A = ceilStep(raw, 0.1);
-    L = rq(A + R.tapeExtraPerPiece * nw);
-    edges = 2 * panels * nw;
+    A = sv(ctx, "curtain.fabric.width", { W, k, a, N: nw, n: panels, H, ...kindV }, ceilStep(raw, 0.1), cF);
+    L = sv(ctx, "curtain.tape.width", { A, e: R.tapeExtraPerPiece, N: nw, n: panels }, rq(A + R.tapeExtraPerPiece * nw), cL);
+    edges = sv(ctx, "curtain.edges", { hcut: 0, n: panels, N: nw, drops: 0 }, 2 * panels * nw, cW);
     const aKey = base.allowance !== undefined && famKey ? `${famKey}.allowance` : `smart:allowance.${(fam?.role ?? role) === "tulle" ? "light" : "dense"}`;
     const a1 = base.allowance ?? ((fam?.role ?? role) === "tulle" ? R.allowance.light : R.allowance.dense);
     aFx = { t: nw > 1 ? "⌈{W} × {k} + {a} × {n}⌉₀.₁" : "⌈{W} × {k} + {a}⌉₀.₁", v: { W, k, a: a1, ...(nw > 1 ? { n: nw } : {}) }, k: { ...kKey, a: aKey } };
@@ -230,11 +251,14 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     // a PAIR on a narrow roll (MV 1.40): every panel gets whole drops — ⌈(W × k ÷ 2) ÷ roll − tolerance⌉ each, n = 2 × that (owner's sheet
     // Tāme (427): 3.79 × 1.7 → 3 per panel = 6, 2.98 × 1.7 → 2 per panel = 4, 10 drops); a wide roll keeps the plain count
     const narrowPair = panels === 2 && rw <= 1.6 + 1e-9;
-    const n = it.drops ?? fromQty ?? (narrowPair ? 2 * Math.max(1, Math.ceil(rq((W * k) / 2 / rw) - R.dropTolerance - 1e-9)) : Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9)));
+    const cN: Custom[] = [];
+    const n = it.drops ?? fromQty ?? sv(ctx, "curtain.drops", { W, k, rw, tol: R.dropTolerance, n: panels, H, ...kindV },
+      narrowPair ? 2 * Math.max(1, Math.ceil(rq((W * k) / 2 / rw) - R.dropTolerance - 1e-9)) : Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9)), cN);
     const rawA = rq((H + d) * n);
-    A = base.ceilDrops ? ceilStep(rawA, 0.1) : rawA;
-    L = rq(n * rw);
-    edges = panels === 2 ? 4 * Math.ceil(n / 2) : 2 * n;
+    A = sv(ctx, "curtain.fabric.height", { H, d, drops: n, ceilA: base.ceilDrops ? 1 : 0, rw, ...kindV }, base.ceilDrops ? ceilStep(rawA, 0.1) : rawA, cF);
+    L = sv(ctx, "curtain.tape.height", { drops: n, rw, A }, rq(n * rw), cL);
+    edges = sv(ctx, "curtain.edges", { hcut: 1, n: panels, N: nw, drops: n }, panels === 2 ? 4 * Math.ceil(n / 2) : 2 * n, cW);
+    cD.push(...cN);
     aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: it.cut === "height" ? why("fabric.saidHeight") : maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "")
       + (rollSaid !== undefined ? why("fabric.rollSaid", { rw: fmt(rw) }) : "") + (dHem && dHem >= d0 ? why("fabric.hemAllowance", { d: fmt(d), top: fmt(R.topAllowance), hem: fmt(hem) }) : "");
     lWhy = why("tape.height", { n, rw: fmt(rw), q: fmt(L) });
@@ -245,19 +269,18 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
       : { t: base.ceilDrops ? "⌈({H} + {d}) × {n}⌉₀.₁" : "({H} + {d}) × {n}", v: { H, d, n }, k: { d: dKey } };
     lFx = { t: "{n} × {rw}", v: { n, rw }, k: rollSaid !== undefined ? {} : { rw: famKey ? `${famKey}.dropWidth` : `smart:roleDefaults.${role}.dropWidth` } };
   }
-  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; if (cut === "width") { L = rq(A + R.tapeExtraPerPiece * nw); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
+  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; aFx = undefined; cF.length = 0; if (cut === "width") { cL.length = 0; L = sv(ctx, "curtain.tape.width", { A, e: R.tapeExtraPerPiece, N: nw, n: panels }, rq(A + R.tapeExtraPerPiece * nw), cL); if (lFx) lFx = { ...lFx, v: { ...lFx.v, A } }; } }
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
-  const work = lined ? rq(work0 * 2) : work0;
+  const work = sv(ctx, "curtain.work", { H, edges, A, L, p: passes, lined: lined ? 1 : 0, byA: it.workFrom === "fabric" ? 1 : 0, ...kindV }, lined ? rq(work0 * 2) : work0, cW);
   const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: passWhyOf(it, passes, hem, hemPasses, R) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
   // hooks are pieces (owner 15.12: «как ты поставишь 0.7 крючка?»): whole hooks per curtain panel, up — a pair of 3.38 m on 15/m is
   // 2 × ⌈1.69 × 15⌉ = 2 × 26 = 52, not 50.7; several windows of one width count their panels together
   const hookPanels = panels * nw;
   const sameW = ops.every((o) => Math.abs(o.width - ops[0].width) < 1e-9);
-  const hooks = sameW
-    ? hookPanels * Math.ceil(rq((W / hookPanels) * R.hooksPerM) - 1e-9)
-    : ops.reduce((s, o) => s + panels * Math.ceil(rq((o.width / panels) * R.hooksPerM) - 1e-9), 0);
+  // per window (the registry slot «curtain.hooks»): the same sum as ⌈W ÷ N × 15⌉ × N for windows of one width
+  const hooks = ops.reduce((s, o) => s + sv(ctx, "curtain.hooks", { W: o.width, n: panels, hpm: R.hooksPerM }, panels * Math.ceil(rq((o.width / panels) * R.hooksPerM) - 1e-9), cH), 0);
   const wFx: Fx = { t: lined ? "({H} × {e} + {L} × {p}) × 2" : "{H} × {e} + {L} × {p}", v: { H, e: edges, L: runM, p: passes }, k: it.passes !== undefined || hem ? {} : { p: pKey } };
   const hFx: Fx = sameW
     ? (hookPanels > 1 ? { t: "⌈{W} ÷ {N} × {h}⌉ × {N}", v: { W, N: hookPanels, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } } : { t: "⌈{W} × {h}⌉", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } })
@@ -294,6 +317,10 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     else if (l.kind === "tape" && lFx) l.fx = lFx;
     else if (l.kind === "work") l.fx = wFx;
     else if (l.kind === "hooks") l.fx = hFx;
+    if (l.kind === "fabric") markCustom(l, cF, cD);
+    else if (l.kind === "tape") markCustom(l, cL);
+    else if (l.kind === "work") markCustom(l, cW, cP);
+    else if (l.kind === "hooks") markCustom(l, cH.slice(-1));
   }
   const hookCost = ctx.P.cost("hook");
   ctx.cost.push({ name: "Furnitūra", qty: hooks, unitCost: hookCost, sum: hookCost === null ? null : lineSum(hooks, hookCost), why: why("cost.hooks") });
@@ -312,21 +339,22 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   // Owner 10.12 (смета №427): the roman fabric is turned — it runs along the blind's width, the roll width covers the height. A narrow
   // roll (Magic Velvet 1.40 m) does not cover H + allowance → several widths of fabric: ⌈W + a⌉(step) × n, n = ⌈(H + a) / roll⌉.
   const roll = romanRollWidth(it, ctx);
-  const pieces = ops.map((o) => (roll ? Math.max(1, Math.ceil(rq((o.height + a) / roll) - 1e-9)) : 1));
+  const cF: Custom[] = [], cP: Custom[] = [];
+  const pieces = ops.map((o) => sv(ctx, "roman.pieces", { H: o.height, a, rw: roll ?? 0 }, roll ? Math.max(1, Math.ceil(rq((o.height + a) / roll) - 1e-9)) : 1, cP));
   const narrow = pieces.some((n) => n > 1);
   const rW = rq(ops.reduce((s2, o) => s2 + o.width, 0));
   const st = subStep(R.roman.step);
   let A: number, romanFx: Fx, fWhy: string;
   if (!narrow) {
     const rawA = rq(ops.reduce((s, o) => s + o.width + a, 0));
-    A = ceilStep(rawA, R.roman.step);
+    A = sv(ctx, "roman.fabric", { W: rW, a, blinds: ops.length, step: R.roman.step }, ceilStep(rawA, R.roman.step), cF);
     romanFx = { t: ops.length > 1 ? `⌈{W} + {a} × {n}⌉${st}` : `⌈{W} + {a}⌉${st}`, v: { W: rW, a, ...(ops.length > 1 ? { n: ops.length } : {}) }, k: { a: "smart:roman.allowance" } };
     fWhy = why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(a), step: fmt(R.roman.step), raw: fmt(rawA), q: fmt(A) });
   } else {
     // owner 10.12: rounded like every other fabric line — each width piece up to the roman step, then × n:
     // «⌈2,70 + 0,32⌉₀.₀₅ × 2 = 3,05 × 2 = 6,10»
     const piece = ops.map((o) => ceilStep(rq(o.width + a), R.roman.step));
-    A = rq(piece.reduce((s, p, i) => s + p * pieces[i], 0));
+    A = rq(ops.reduce((s, o, i) => s + sv(ctx, "roman.fabric.narrow", { W: o.width, H: o.height, a, step: R.roman.step, pieces: pieces[i] }, rq(piece[i] * pieces[i]), cF), 0));
     romanFx = ops.length === 1 ? { t: `⌈{W} + {a}⌉${st} × {n}`, v: { W: ops[0].width, a, n: pieces[0] }, k: { a: "smart:roman.allowance" } }
       : { t: ops.map((_, i) => `⌈{W${i + 1}} + {a}⌉${st} × {n${i + 1}}`).join(" + "), v: { a, ...Object.fromEntries(ops.flatMap((o, i) => [[`W${i + 1}`, o.width], [`n${i + 1}`, pieces[i]]])) }, k: { a: "smart:roman.allowance" } };
     fWhy = why("roman.fabricNarrow", { roll: fmt(roll!), parts: ops.map((o, i) => `⌈${fmt(o.width)} + ${fmt(a)}⌉ = ${fmt(piece[i])} × ${pieces[i]}`).join(" + "), h: ops.map((o) => fmt(o.height)).join(", "), a: fmt(a), step: fmt(R.roman.step), q: fmt(A) });
@@ -335,6 +363,7 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const out: SmartLine[] = [line("roman_fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, fWhy + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined)];
   out[0].fx = romanFx;
+  markCustom(out[0], ops.length === 1 ? cF : [], [...(ops.length === 1 ? [] : cF.slice(-1)), ...cP.slice(-1)]);
   if (lined) out.push(liningLine(ctx, it.lining!, A, ii));
   const rateP = it.sewingRate !== undefined ? { price: it.sewingRate, needs: false } : priced(ctx, "work:roman");
   const rate = rateP.price;
@@ -342,8 +371,11 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   // one sewing line per blind, as the sheet writes them («Audums, Darbs, Darbs, Darbs»)
   for (const o of ops) {
     const a = rq(o.width * o.height);
-    out.push(line("roman_work", "Darbs", lined ? "dubultā Rom.ž.š." : "Rom.žal.šūšana", lined ? rq(a * 2) : a, "m²", rate, 0, why("roman.work", { s: `${fmt(o.width)}×${fmt(o.height)}`, q: fmt(a) }) + (lined ? why("work.lined", { q: fmt(a * 2) }) : ""), ii));
+    const cW: Custom[] = [];
+    const q = sv(ctx, "roman.work", { W: o.width, H: o.height, lined: lined ? 1 : 0 }, lined ? rq(a * 2) : a, cW);
+    out.push(line("roman_work", "Darbs", lined ? "dubultā Rom.ž.š." : "Rom.žal.šūšana", q, "m²", rate, 0, why("roman.work", { s: `${fmt(o.width)}×${fmt(o.height)}`, q: fmt(a) }) + (lined ? why("work.lined", { q: fmt(a * 2) }) : ""), ii));
     out[out.length - 1].fx = { t: lined ? "{W} × {H} × 2" : "{W} × {H}", v: { W: o.width, H: o.height } };
+    markCustom(out[out.length - 1], cW);
   }
   if (it.tape) out.push(...romanTapeLines(it.tape, ops, ii, ctx, n));
   else if (!it.noTape) {
@@ -356,12 +388,15 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   }
   if (it.mechanism !== false) {
     for (const o of ops) {
-      const m = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null, ctx.P, R);
+      const m0 = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null, ctx.P, R);
+      const cM: Custom[] = [];
+      const m = m0 ? { ...m0, price: eurToCents(sv(ctx, "roman.mechanism", { cell: m0.cell, mk: ctx.P.tkalnsMarkup, W: o.width, H: o.height }, m0.price / 100, cM)) } : null;
       const veids = `${o.width.toFixed(2)}X${o.height.toFixed(2)}`;
       if (it.mechanismPrice !== undefined) out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", it.mechanismPrice, 0, why("src.manual"), ii));
       else if (!m) out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", 0, 0, why("roman.outside"), ii, "price"));
       else {
         out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", m.price, 0, why("roman.mech", { col: m.col, band: m.band, cell: fmt(m.cell), k: fmt(ctx.P.tkalnsMarkup), q: eur(m.price) }) + (o.height > R.roman.tallH ? why("roman.tall", { h: fmt(R.roman.tallH) }) : ""), ii, o.height > R.roman.tallH ? "price" : undefined));
+        if (cM.length) out[out.length - 1].why += why(cM[0].version ? "rule.custom" : "rule.customThis", { v: cM[0].version, f: wordsFormula(cM[0].text) });
         ctx.cost.push({ name: `Paceļamā sistēma ${veids}`, qty: 1, unitCost: Math.round(m.cell * 100), sum: Math.round(m.cell * 100), why: why("cost.tkalns") });
       }
     }
@@ -386,6 +421,9 @@ export function romanRollWidth(it: RomanItem, ctx: { catalog: readonly CatalogIt
 export function romanTapeRaw(placement: RomanTape["placement"], width: number, height: number): number {
   return rq(placement === "sides3" ? 2 * height + width : placement === "perimeter" ? 2 * (width + height) : placement === "vertical" ? 2 * height : width);
 }
+
+/** Where a roman tape runs, as the 1 / 0 words of a formula (три_стороны, периметр, по_бокам, низ). */
+const placeV = (p: RomanTape["placement"]) => ({ s3: p === "sides3" ? 1 : 0, per: p === "perimeter" ? 1 : 0, vert: p === "vertical" ? 1 : 0, bottom: p === "bottom" ? 1 : 0 });
 
 /** Sewing price choices of the roman tape, cents per metre of seam (owner 15.12: «цены за работу 3-3.5-4 они варьируются»). */
 export const ROMAN_TAPE_WORK_CHOICES = [300, 350, 400] as const;
@@ -423,11 +461,13 @@ function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx, spli
   if (material) {
     for (const o of ops) {
       const raw = romanTapeRaw(t.placement, o.width, o.height);
-      const q = ceilStep(raw, 0.1);
+      const cT: Custom[] = [];
+      const q = sv(ctx, "roman.tape", { W: o.width, H: o.height, ...placeV(t.placement) }, ceilStep(raw, 0.1), cT);
       const w = why(`tape.${t.placement}`, { s: `${fmt(o.width)}×${fmt(o.height)}`, w: fmt(o.width), h: fmt(o.height), raw: fmt(raw), q: fmt(q) }) + why("tape.noAllowance")
         + (t.price !== undefined ? why("tape.price", { p: eur(t.price) }) : found?.price != null ? why("tape.catalog", { name: found.item.name }) : why("needs.price"));
       const l = line("deco_tape", "Lenta", veids, q, "m", price ?? 0, 0, w, ii, price === null ? "price" : undefined);
       l.fx = { t: tplT, v: t.placement === "vertical" ? { H: o.height } : t.placement === "bottom" ? { W: o.width } : { W: o.width, H: o.height } };
+      markCustom(l, cT);
       l.slot = "tape";
       out.push(l);
     }
@@ -439,7 +479,8 @@ function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx, spli
   if (!ops.length || t.workPrice === 0) return out;
   // the seams of every blind, exact; equal blinds (one window split into N) are written once × N
   const same = ops.every((o) => o.width === ops[0].width && o.height === ops[0].height);
-  const per = ops.map((o) => rq(seams * romanTapeRaw(t.placement, o.width, o.height)));
+  const cS: Custom[] = [];
+  const per = ops.map((o) => sv(ctx, "roman.tape.work", { W: o.width, H: o.height, sm: seams, ...placeV(t.placement) }, rq(seams * romanTapeRaw(t.placement, o.width, o.height)), cS));
   const total = rq(per.reduce((x, y) => x + y, 0));
   let fx: Fx;
   if (same) {
@@ -456,6 +497,7 @@ function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx, spli
     + (wp.needs ? why("needs.price") : "");
   const l = line("deco_work", material ? "Darbs" : "Lenta", "šūšana", total, "m", wp.price, 0, w, ii, wp.needs ? "price" : undefined);
   l.fx = fx;
+  markCustom(l, ops.length === 1 ? cS : [], ops.length === 1 ? [] : cS.slice(-1));
   if (!material) l.slot = "tape";
   out.push(l);
   return out;
@@ -483,6 +525,13 @@ function blindAsks(it: BlindItem, ii: number, ctx: Ctx): void {
   if (ss.length > 1) push("blind_system", why("ask.blindSystem", { s: ss[0].label, alt: ss.slice(1, 4).map((x) => x.label).join(" / ") }), ss.slice(0, 6));
 }
 
+/** The €/m² hint of a blind through its slot «blind.hint» (the price in euros). */
+function hintOf(ctx: Ctx, type: BlindItem["blind"], width: number, height: number): ReturnType<typeof blindHint> {
+  const h = blindHint(type, width, height, ctx.R);
+  const price = eurToCents(sv(ctx, "blind.hint", { area: h.area, pm2: h.perM2, minp: h.min, W: width, H: height }, h.price / 100));
+  return { ...h, price };
+}
+
 function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {
   blindAsks(it, ii, ctx);
   const b = ctx.R.blinds[it.blind] ?? ctx.R.blinds.other;
@@ -504,12 +553,12 @@ function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
     const qty = it.qty ?? Math.max(1, ops.length);
     if (it.price !== undefined) return { lines: [line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, why("blind.manual", { n: qty }), ii)], pieces: qty };
     const o = ops[0];
-    const h = o ? blindHint(it.blind, o.width, o.height, ctx.R) : null;
+    const h = o ? hintOf(ctx, it.blind, o.width, o.height) : null;
     return { lines: [line("blind", b.name, it.veids ?? "", qty, "gab.", h?.price ?? 0, disc, h ? why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }) : why("needs.price"), ii, "price")], pieces: qty };
   }
   // one line per opening (different sizes → different prices, as Gleb writes them)
   return {
-    lines: ops.map((o) => { const h = blindHint(it.blind, o.width, o.height, ctx.R); return line("blind", b.name, it.veids ?? "", 1, "gab.", h.price, disc, why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }), ii, "price"); }),
+    lines: ops.map((o) => { const h = hintOf(ctx, it.blind, o.width, o.height); return line("blind", b.name, it.veids ?? "", 1, "gab.", h.price, disc, why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }), ii, "price"); }),
     pieces: ops.length,
   };
 }
@@ -527,22 +576,25 @@ function corniceLines(it: CorniceItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const railP = it.price !== undefined ? { price: it.price, needs: false } : priced(ctx, `rail:${pr.key}`);
   const railCost = ctx.P.cost(`rail:${pr.key}`);
   const curtains = pos.items.filter((x): x is CurtainItem => x.type === "curtain");
-  const autoRows: 1 | 2 = curtains.length >= 2 ? 2 : 1;
+  const autoRows = sv(ctx, "cornice.rows", { curtains: curtains.length }, curtains.length >= 2 ? 2 : 1);
   const rows = it.rows ?? autoRows;
-  const railM = rq(L * rows);
+  const cR: Custom[] = [];
+  const railM = sv(ctx, "cornice.rail", { B: L, rows }, rq(L * rows), cR);
   const price = railP.price;
   const out: SmartLine[] = [line("rail", rows === 2 ? "Sliedes" : "Sliede", pr.veids, railM, "m", price, it.discountPct ?? 0, why(rows === 2 ? "rail.two" : "rail.one", { l: fmt(L), q: fmt(railM), p: eur(price) }) + (railP.needs ? why("needs.price") : ""), ii, railP.needs ? "price" : undefined)];
   out[0].fx = rows === 2 ? { t: "{L} × {r}", v: { L, r: rows } } : { t: "{L}", v: { L } };
+  markCustom(out[0], cR);
   if (railCost !== null) ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: railCost, sum: lineSum(railM, railCost), why: why("cost.tkalns") });
   else ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: null, sum: null, why: why("cost.unknown") });
   if (it.brackets !== false && (pr.bracket || (it.brackets && it.brackets.price !== undefined))) {
-    const auto = Math.max(2, Math.round(L * R.bracketsPerM));
+    const cB: Custom[] = [];
+    const auto = sv(ctx, "cornice.brackets", { B: L, bpm: R.bracketsPerM }, Math.max(2, Math.round(L * R.bracketsPerM)), cB);
     const qty = (it.brackets && it.brackets.qty) ?? auto;
     const bv = (it.brackets && it.brackets.veids) ?? pr.bracketVeids ?? "";
     const bp = (it.brackets && it.brackets.price) ?? (pr.bracket ? ctx.P.price(`bracket:${pr.bracket}`) : null) ?? 0;
     const given = !!(it.brackets && it.brackets.qty !== undefined);
     out.push(line("bracket", "Kronšteini", bv, qty, "gab.", bp, 0, given ? why("src.manual") : why("bracket", { l: fmt(L), q: qty, k: fmt(R.bracketsPerM) }), ii, given ? undefined : "choice"));
-    if (!given && qty === auto) out[out.length - 1].fx = { t: "max(2; round({L} × {b}))", v: { L, b: R.bracketsPerM }, k: { b: "smart:bracketsPerM" } };
+    if (!given && qty === auto) { out[out.length - 1].fx = { t: "max(2; round({L} × {b}))", v: { L, b: R.bracketsPerM }, k: { b: "smart:bracketsPerM" } }; markCustom(out[out.length - 1], cB); }
     if (!given) ctx.assumptions.push({ key: "brackets", position: ctx.pi, item: ii, text: why("ask.brackets", { l: fmt(L), q: qty }) });
   }
   if (it.runners) { const p = priced(ctx, "runners:m"); out.push(line("runners", "Aukla", "ar slīdposmiem", railM, "m", p.price, 0, why("runners", { q: fmt(railM) }), ii, p.needs ? "price" : undefined)); }
@@ -600,7 +652,17 @@ function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): 
       else if (curtainW) ctx.assumptions.push({ key: "montage_curtains", position: pi, text: why("ask.montageCurtains", { m: fmt(curtainW), p: eur(ctx.P.price("montage:existing_m") ?? 0) }), options: [{ value: "existing", label: why("opt.existing") }, ...newCorniceOptions(ctx, pos), { value: "none", label: why("opt.noMontage") }] });
       if (pieces) { sum += pieces * per; parts.push(why("montage.blinds", { n: pieces, p: eur(per) })); fxT.push("{N} × {b}"); fxV.N = pieces; fxV.b = per / 100; if (m.perBlindEur === undefined) fxK.b = "price:montage:blind"; }
       if (m.addEur) { sum += Math.round(m.addEur * 100); parts.push(why("montage.add", { p: fmt(m.addEur) })); fxT.push("{add}"); fxV.add = m.addEur; }
-      if (sum) { montage = line("montage", "Montāžas maksa", "", 1, "", sum, 0, parts.join(" + ") + ` = ${eur(sum)} €`, -1); montage.fx = { t: fxT.join(" + "), v: fxV, k: fxK, unit: "eur" }; }
+      // «Правила расчёта»: the montage method as one formula in euros (slot «montage»); the parts above are the code's fallback
+      const cM: Custom[] = [];
+      const exUsed = !railM && !!curtainW && !!m.existingCornice;
+      const mVars: EvalVars = { rail: railM, prm: (ctx.P.price("montage:rail_m") ?? 0) / 100, cw: exUsed ? curtainW : 0, ex: exUsed ? 1 : 0, pex: (ctx.P.price("montage:existing_m") ?? 0) / 100, blinds: pieces, pb: per / 100, add: m.addEur ?? 0 };
+      const mEur = sv(ctx, "montage", mVars, sum / 100, cM);
+      sum = eurToCents(mEur);
+      if (sum) {
+        montage = line("montage", "Montāžas maksa", "", 1, "", sum, 0, (cM.length ? "" : parts.join(" + ") + ` = ${eur(sum)} €`), -1);
+        montage.fx = { t: fxT.join(" + "), v: fxV, k: fxK, unit: "eur" };
+        if (cM.length) { cM[0].eur = true; markCustom(montage, cM); montage.why = montage.why.replace(/^\s+/, "") + ` = ${eur(sum)} €`; }
+      }
     }
   }
   const windows = Math.max(1, Math.round(pos.windows ?? 1));
@@ -620,7 +682,7 @@ function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): 
  */
 export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] = [], rules: HostRules = {}): SmartResult {
   const R = rules.smart === undefined ? DEFAULT_COMPILED : compileRules(smartRulesOf(rules.smart));
-  const ctx: Ctx = { catalog, R, P: priceBook(catalog, rules), assumptions: [], pi: 0, cost: [] };
+  const ctx: Ctx = { catalog, R, P: priceBook(catalog, rules), assumptions: [], pi: 0, cost: [], F: formulasOf(rules) };
   const positions = input.positions.map((p, i) => position(p, i, input, ctx));
   // Delivery (D17 «Transporta pakalpojumi»)
   let delivery: SmartLine | null = null;
@@ -629,7 +691,14 @@ export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] 
     const zone: DeliveryZone = d.zone ?? (d.place?.trim() ? zoneOf(d.place, R) ?? "manual" : "riga");
     if (!d.zone && !d.place?.trim() && d.price === undefined) ctx.assumptions.push({ key: "delivery_zone", text: why("ask.deliveryZone"), options: [{ value: "riga", label: why("opt.riga") }, { value: "near", label: why("opt.near") }, { value: "manual", label: why("opt.other") }] });
     if (d.price !== undefined) delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", d.price, 0, why("src.manual"), -1);
-    else if (zone === "riga" || zone === "near") { const p = priced(ctx, `delivery:${zone}`); delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", p.price, 0, why(zone === "riga" ? "delivery.riga" : "delivery.near", { place: d.place ?? "", p: eur(p.price) }), -1, p.needs ? "price" : undefined); delivery.fx = { t: "{p}", v: { p: p.price / 100 }, k: { p: `price:delivery:${zone}` }, unit: "eur" }; }
+    else if (zone === "riga" || zone === "near") {
+      const p0 = priced(ctx, `delivery:${zone}`);
+      const cD: Custom[] = [];
+      const p = p0.needs ? p0 : { ...p0, price: eurToCents(sv(ctx, "delivery", { zone: p0.price / 100 }, p0.price / 100, cD)) };
+      delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", p.price, 0, why(zone === "riga" ? "delivery.riga" : "delivery.near", { place: d.place ?? "", p: eur(p.price) }), -1, p.needs ? "price" : undefined);
+      delivery.fx = { t: "{p}", v: { p: p.price / 100 }, k: { p: `price:delivery:${zone}` }, unit: "eur" };
+      if (cD.length) { cD[0].eur = true; markCustom(delivery, cD); }
+    }
     else if (zone === "manual") {
       delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", 0, 0, why("delivery.manual", { place: d.place ?? "" }), -1, "price");
       ctx.assumptions.push({ key: "delivery", text: why("ask.delivery", { place: d.place ?? "" }) });

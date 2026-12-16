@@ -250,6 +250,11 @@ export type EstimateRules = {
   dextera?: { vat: number; markup: number; transport: number };
   /** ANWIS (owner 15.12): sell = price-list price × (1 − discount) × markup; transport (cents) once per estimate as a fee line. */
   anwis?: { discount: number; markup: number; transport: number };
+  /**
+   * «Правила расчёта» (16.12): the calculation methods changed since version 1 (key → formula in words, version), see
+   * src/lib/estimates/formulas/registry.ts. Loaded from `estimate_formulas`, frozen into a new estimate's `rules_snap`; absent = the code.
+   */
+  formulas?: Record<string, { text: string; version: number }>;
 };
 
 export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";

@@ -14,7 +14,7 @@ const pick = (s: { businesses: readonly string[] }, v: unknown): "polar" | "home
   const b = Biz.safeParse(v);
   return b.success ? b.data : s.businesses.includes("homestory") || !s.businesses.length ? "homestory" : "polar";
 };
-export const VOICE_MAX_BYTES = 10_000_000;
+const VOICE_MAX_BYTES = 10_000_000;
 
 /** `?business=` → can this person dictate here right now (speech recognition connected, Polar cloud audio allowed). The mic button hides itself on `false`. */
 export const GET = route(async (req: Request) => {

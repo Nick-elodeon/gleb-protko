@@ -164,6 +164,8 @@ const CASES: Record<string, Case> = {
   "metrics/bindings DELETE": hs({ b: (f) => ({ entityType: "deal", entityId: f.pDeal.id }) }),
   // ---------------------------------------------------------------- заказы, КП, платежи, абонементы (п.1: подтверждённые дыры)
   "estimates POST": pol({ b: () => ({}) }),
+  "estimates/from-photos POST": pol({ form: () => ({ file: file("a.png") }) }),
+  "voice/transcribe POST": hs({ form: () => ({ business: "polar", file: file("a.webm") }) }),
   "estimates/catalog POST": pol({ b: () => ({ op: "create", kind: "fabric", name: "X" }) }),
   "suppliers/price POST": pol({ b: () => ({ supplier: "anwis", product: "x", w: 1, h: 1 }) }),
   "suppliers/accounts POST": ownerOnly(() => ({ action: "check", supplier: "zaluzi" })),

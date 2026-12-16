@@ -531,5 +531,16 @@
   "estimates.fx.e.syntax": "Формула не дописана",
   "estimates.fx.e.empty": "Формула: числа, + − × / ( ) и слова ниже",
   "estimates.fx.helpHint": "Слова берут размеры этой строки и пересчитываются сами. Enter — принять, Esc — отмена",
-  "estimates.fx.helpHintNoWords": "Enter — принять, Esc — отмена"
+  "estimates.fx.helpHintNoWords": "Enter — принять, Esc — отмена",
+  "estimates.photo.add": "Добавить фото эскиза",
+  "estimates.photo.defaultText": "Заполни смету по фото эскиза: окна, размеры, ткани, карнизы.",
+  "estimates.photo.drop": "Отпустите, чтобы добавить фото",
+  "estimates.photo.dropAny": "Отпустите фото — оно уйдёт Помощнику",
+  "estimates.photo.dropEmpty": "Перетащите фото эскиза или нажмите, чтобы сфотографировать",
+  "estimates.photo.dropEmptySub": "Помощник прочитает размеры и предложит смету — вы проверите и нажмёте «Применить».",
+  "estimates.photo.err.noPhoto": "Добавьте фото или опишите заказ словами.",
+  "estimates.photo.max": "Больше {n} фото за раз не нужно: взял первые.",
+  "estimates.photo.n": "Фото {n}",
+  "estimates.photo.remove": "Убрать фото",
+  "estimates.photo.working": "Читаю фото…"
 }

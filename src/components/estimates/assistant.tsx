@@ -17,6 +17,7 @@ import type { EstimateDoc } from "@/lib/estimates/types";
 import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantApplyResponse, type AssistantChange, type AssistantHistoryItem, type AssistantHistoryResponse, type AssistantImage, type AssistantProposal, type AssistantProposalStatus, type AssistantProposeResponse } from "@/lib/estimates/assistant-types";
 import { useToast } from "@/components/ui/toast";
 import { Panel } from "./rail";
+import { MicButton, insertAt } from "@/components/ui/mic-button";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -26,7 +27,7 @@ export const isMissingAction = (e: unknown) => e instanceof ApiError && (e.statu
 
 type Pending = { key: string; preview: string; id: string | null };
 
-export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse }: {
+export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse, incoming, onIncomingTaken }: {
   estimateId: string; empty: boolean; onClose: () => void;
   getRev: () => number; flush: () => Promise<void>;
   /** The applied estimate: the editor takes it (one undo step), highlights what changed and offers «Отменить». */
@@ -36,6 +37,8 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   /** 409: the estimate changed meanwhile — the editor reloads it. */
   onStale: () => Promise<void>;
   learned: { rules: string[]; hasText: boolean }; onReparse: () => void;
+  /** Photos dropped on the estimate («Перетащите фото»): attached here; `send` — also asked right away with a default request (the empty estimate's drop zone). */
+  incoming?: { files: File[]; send: boolean } | null; onIncomingTaken?: () => void;
 }) {
   const toast = useToast();
   const [history, setHistory] = useState<AssistantHistoryItem[] | null>(null);
@@ -67,13 +70,13 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [history, busy]);
 
   const uploading = photos.some((p) => !p.id);
-  const send = async () => {
-    const q = text.trim();
-    if (!q || busy || uploading) return;
-    const ids = photos.map((p) => p.id!).slice(0, ASSISTANT_MAX_IMAGES);
+  const send = async (over?: { text: string; ids: string[] }) => {
+    const q = (over?.text ?? text).trim();
+    if (!q || busy || (!over && uploading)) return;
+    const ids = over?.ids ?? photos.map((p) => p.id!).slice(0, ASSISTANT_MAX_IMAGES);
     setBusy(true); setAsked({ text: q, images: ids });
-    setText("");
-    const kept = photos; setPhotos([]);
+    if (!over) setText("");
+    const kept = over ? [] : photos; if (!over) setPhotos([]);
     try {
       await flush();
       const r = await post<AssistantProposeResponse>({ action: "assistant", text: q, ...(ids.length ? { images: ids } : {}), rev: getRev() });
@@ -82,7 +85,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
       for (const p of kept) URL.revokeObjectURL(p.preview);
     } catch (e) {
       // the request stays in the field: nothing typed or attached is lost
-      setText(q); setPhotos(kept);
+      if (!over) { setText(q); setPhotos(kept); }
       await fail(e);
     } finally { setAsked(null); setBusy(false); requestAnimationFrame(() => area.current?.focus()); }
   };
@@ -103,8 +106,9 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
     try { setHistory((await post<AssistantHistoryResponse>({ action: "assistant_dismiss", proposalId: p.id })).history); } catch (e) { await fail(e); } finally { setActing(null); }
   };
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const addFiles = async (files: FileList | File[] | null): Promise<string[]> => {
+    const got: string[] = [];
+    if (!files?.length) return got;
     const room = ASSISTANT_MAX_IMAGES - photos.length;
     const list = [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)).slice(0, Math.max(0, room));
     if (files.length > room) toast.show({ text: t("estimates.asst.maxPhotos", { n: ASSISTANT_MAX_IMAGES }), tone: "neutral" });
@@ -116,12 +120,24 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
         const fd = new FormData(); fd.set("file", f);
         const r = await api<{ image: AssistantImage }>(`${base}/images`, { method: "POST", body: fd });
         setPhotos((x) => x.map((y) => (y.key === p.key ? { ...y, id: r.image.id } : y)));
+        got.push(r.image.id);
       } catch (e) {
         setPhotos((x) => x.filter((y) => y.key !== p.key)); URL.revokeObjectURL(p.preview);
         await fail(e);
       }
     }));
+    return got;
   };
+  // photos dropped on the estimate: attach; the empty estimate's zone also asks right away
+  useEffect(() => {
+    if (!incoming) return;
+    onIncomingTaken?.();
+    void (async () => {
+      const ids = await addFiles(incoming.files);
+      if (incoming.send && ids.length) { setPhotos([]); await send({ text: t("estimates.photo.defaultText"), ids }); }
+      else area.current?.focus();
+    })();
+  }, [incoming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const footer = (
     <div className="p-2.5" data-native-keys="">
@@ -148,6 +164,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
           onChange={(e) => { setText(e.target.value); e.currentTarget.style.height = "auto"; e.currentTarget.style.height = `${Math.min(140, e.currentTarget.scrollHeight)}px`; }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
           className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-small outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" />
+        <MicButton business="homestory" disabled={busy} onText={(said) => { const a = area.current; const r = insertAt(text, said, a?.selectionStart ?? null, a?.selectionEnd ?? null); setText(r.value); requestAnimationFrame(() => { a?.focus(); a?.setSelectionRange(r.caret, r.caret); }); }} />
         <button type="button" disabled={busy || uploading || !text.trim()} onClick={() => void send()} aria-label={t("estimates.asst.send")} title={t("estimates.asst.send")}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-white disabled:opacity-30">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>

@@ -34,6 +34,9 @@ import { EstimateHeader } from "./header";
 import { BottomBar } from "./bar";
 import { Rail, QuestionsPanel, MarginPanel, openCount, type PanelId } from "./rail";
 import { AssistantPanel } from "./assistant";
+import { isImageFile } from "./photo-intake";
+import { Icon } from "@/components/ui";
+import { ASSISTANT_MAX_IMAGES } from "@/lib/estimates/assistant-types";
 import { atEdge, focusCell, gridTarget } from "./grid";
 import { Floating, type MenuItem } from "./popover";
 import { t } from "@/i18n";
@@ -284,6 +287,14 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
   // ---------------------------------------------------------------- panels, active window, supplier dialog
   const [panel, setPanel] = useState<PanelId | null>(null);
+  /** Photos dropped on the estimate (or picked in the empty zone) on their way to the assistant. */
+  const [incoming, setIncoming] = useState<{ files: File[]; send: boolean } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const toAssistant = (files: FileList | File[] | null | undefined, send: boolean) => {
+    const list = [...(files ?? [])].filter(isImageFile).slice(0, ASSISTANT_MAX_IMAGES);
+    if (!list.length) return;
+    setIncoming({ files: list, send }); setPanel("assistant");
+  };
   useEffect(() => { if (canWrite && isEmptyDoc(initial.doc)) setPanel("assistant"); }, [canWrite, initial.doc]);
   const [activePi, setActivePi] = useState(0);
   const [sup, setSup] = useState<{ pi: number; ei: number } | null>(null);
@@ -571,7 +582,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
   return (
     <FxContext.Provider value={fxCtx}>
-    <div ref={root} className="relative space-y-4 pr-[76px]">
+    <div ref={root} className="relative space-y-4 pr-[76px]" data-est-root=""
+      {...(canWrite ? {
+        onDragOver: (e: React.DragEvent) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDragOver(true); } },
+        onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); },
+        onDrop: (e: React.DragEvent) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDragOver(false); toAssistant(e.dataTransfer.files, false); } },
+      } : {})}>
+      {dragOver && <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-ink/30" data-drop-overlay=""><span className="rounded-2xl bg-white px-6 py-4 text-body font-semibold shadow-pop">{t("estimates.photo.dropAny")}</span></div>}
       <datalist id="est-fabrics">{fabrics.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>
       <datalist id="est-tapes">{tapes.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>
       <datalist id="est-extras">{extrasCat.map((f) => <option key={f.id} value={f.name}>{f.price ? `${eur(f.price)} / ${f.unit}` : ""}</option>)}</datalist>
@@ -597,6 +614,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         onOrder={(o, e) => { setMeta((m) => ({ ...m, ...o })); if (e) adopt(e); }}
         onClient={(id, e) => { setMeta((m) => ({ ...m, contactId: id })); if (e) adopt(e); }} />
 
+      {empty && canWrite && <EmptyPhotoZone onFiles={(f) => toAssistant(f, true)} />}
       {/* ---------------- the windows */}
       {doc.positions.map((p, pi) => (
         <WindowBlock key={p.id} p={p} pi={pi} pr={r.positions[pi]} ro={ro} rules={rules} active={pi === activePi && doc.positions.length > 1} sel={sel} recalc={recalc}
@@ -608,7 +626,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           showDisc={discOn.has(p.id) || hasRowDiscount(r.positions[pi], p)} extrasOpen={!railsClosed.has(p.id)} onExtrasOpen={(v) => toggle(setRailsClosed, p.id, !v)}
           flash={flash} hl={hl} qRows={qRows} onQuestions={(row) => openQuestions(row)} busy={suggesting === p.id} />
       ))}
-      {doc.positions.length === 0 && (
+      {doc.positions.length === 0 && !canWrite && (
         <div className="rounded-2xl border border-dashed border-line bg-white px-6 py-10 text-center">
           <p className="text-body font-semibold">{t("estimates.win.noneTitle")}</p>
           <p className="mt-1 text-small text-muted">{t("estimates.win.noneHint")}</p>
@@ -678,7 +696,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           }}
           onUndoApply={undoApply}
           onStale={async () => { try { const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`); adopt(res.estimate); setConflict(false); } catch (e) { toast.error(e); } }}
-          learned={learned} onReparse={() => void reparse()} />
+          learned={learned} onReparse={() => void reparse()} incoming={incoming} onIncomingTaken={() => setIncoming(null)} />
       )}
       {panel === "questions" && (
         <QuestionsPanel doc={doc} r={r} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onKeepAll={keepAll}
@@ -707,6 +725,21 @@ function typeInto(el: HTMLInputElement, v: string) {
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
   setter?.call(el, v);
   el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** The empty estimate: a big zone «Перетащите фото эскиза или нажмите, чтобы сфотографировать» (a phone opens the camera); the photos go to the assistant at once. */
+export function EmptyPhotoZone({ onFiles }: { onFiles: (f: FileList | File[]) => void }) {
+  const [over, setOver] = useState(false);
+  return (
+    <label data-empty-drop="" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); onFiles(e.dataTransfer.files); }}
+      className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-10 text-center ${over ? "border-primary bg-primary/5" : "border-line bg-white hover:border-ink"}`}>
+      <input type="file" accept="image/*,.heic,.heif" capture="environment" multiple className="sr-only" onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+      <Icon name="camera" className="h-8 w-8 text-ink-2" />
+      <span className="mt-2 text-body font-semibold">{t("estimates.photo.dropEmpty")}</span>
+      <span className="mt-1 text-small text-muted">{t("estimates.photo.dropEmptySub")}</span>
+    </label>
+  );
 }
 
 /** Controlled notes: follows the document (assistant, reload) while not being typed in; commits on leaving the field. One line, grows with the text. */

@@ -1,0 +1,15 @@
+{
+  "voice.err.empty": "Runa netika atpazīta. Mēģiniet vēlreiz vai ievadiet tekstu.",
+  "voice.err.limit": "Stundas limits balss atpazīšanai ir izsmelts: ievadiet tekstu manuāli.",
+  "voice.err.noFile": "Nav ieraksta.",
+  "voice.err.notConfigured": "Runas atpazīšana nav pieslēgta — ievadiet tekstu.",
+  "voice.err.polarOff": "Balss ievade Polar ir izslēgta: ieraksts netiek sūtīts uz mākoni. Ievadiet tekstu.",
+  "voice.err.tooBig": "Ieraksts ir garāks par 10 MB — runājiet īsāk.",
+  "voice.mic.denied": "Nav piekļuves mikrofonam. Atļaujiet mikrofonu šai vietnei pārlūka iestatījumos un mēģiniet vēlreiz.",
+  "voice.mic.noMic": "Mikrofons nav atrasts. Pieslēdziet mikrofonu vai ievadiet tekstu.",
+  "voice.mic.recognizing": "Atpazīstu…",
+  "voice.mic.recording": "Notiek ieraksts {time}",
+  "voice.mic.start": "Diktēt",
+  "voice.mic.stop": "Apturēt ierakstu",
+  "voice.mic.unsupported": "Šis pārlūks nevar ierakstīt balsi. Ievadiet tekstu."
+}

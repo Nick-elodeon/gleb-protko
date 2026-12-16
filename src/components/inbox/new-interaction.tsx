@@ -1,4 +1,5 @@
 "use client";
+import { MicButton, insertAt } from "@/components/ui/mic-button";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -108,6 +109,7 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
           <select className="input" value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS().map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="block"><span className="label">{dir === "in" ? t("clients.newInteraction.chtoNapisalIliSkazal") : dir === "out" ? t("clients.newInteraction.chtoVyOtvetiliIli") : t("common.common.zametka")}</span>
           <textarea required rows={4} maxLength={4000} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={dir === "in" ? t("clients.newInteraction.naprimerHochetShtoryV") : t("clients.newInteraction.korotkoChtoVazhnoPomnit")} /></label>
+        <MicButton business={biz || undefined} onText={(said) => setText((v) => insertAt(v, said, v.length, v.length).value.slice(0, 4000))} />
         {dir === "in" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={noReply} onChange={(e) => setNoReply(e.target.checked)} />{t("clients.newInteraction.etoZvonokIliVopros")}</label>}
         <div>
           {!custom ? <p className="text-sm text-muted">{t("clients.newInteraction.vremyaSeychas")}<button type="button" className="inline-flex min-h-[44px] items-center font-semibold text-primary underline" onClick={() => setCustom(true)}>{t("clients.newInteraction.ukazatDrugoe")}</button></p>

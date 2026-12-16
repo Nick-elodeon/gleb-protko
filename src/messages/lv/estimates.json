@@ -531,5 +531,16 @@
   "estimates.fx.e.syntax": "Formula nav pabeigta",
   "estimates.fx.e.empty": "Formula: skaitļi, + − × / ( ) un vārdi zemāk",
   "estimates.fx.helpHint": "Vārdi ņem šīs rindas izmērus un pārrēķinās paši. Enter — pieņemt, Esc — atcelt",
-  "estimates.fx.helpHintNoWords": "Enter — pieņemt, Esc — atcelt"
+  "estimates.fx.helpHintNoWords": "Enter — pieņemt, Esc — atcelt",
+  "estimates.photo.add": "Pievienot skices foto",
+  "estimates.photo.defaultText": "Aizpildi tāmi pēc skices foto: logi, izmēri, audumi, karnīzes.",
+  "estimates.photo.drop": "Atlaidiet, lai pievienotu foto",
+  "estimates.photo.dropAny": "Atlaidiet foto — tas aizies Palīgam",
+  "estimates.photo.dropEmpty": "Ievelciet skices foto vai nospiediet, lai nofotografētu",
+  "estimates.photo.dropEmptySub": "Palīgs nolasīs izmērus un piedāvās tāmi — jūs pārbaudīsiet un nospiedīsiet «Piemērot».",
+  "estimates.photo.err.noPhoto": "Pievienojiet foto vai aprakstiet pasūtījumu vārdos.",
+  "estimates.photo.max": "Vairāk par {n} foto vienā reizē nevajag: paņēmu pirmos.",
+  "estimates.photo.n": "Foto {n}",
+  "estimates.photo.remove": "Noņemt foto",
+  "estimates.photo.working": "Lasu foto…"
 }

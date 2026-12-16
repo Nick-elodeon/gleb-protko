@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/api-client";
+import { MicButton, type VoiceBiz } from "@/components/ui/mic-button";
 import { taskApi } from "./api";
 import { t } from "@/i18n";
 
@@ -64,6 +65,7 @@ export function QuickAdd({ defaults, placeholder = t("tasks.quickAdd.pozvonitBel
         <Icon name="plus" className="ml-1 h-4 w-4 shrink-0 text-muted" />
         <input ref={input} autoFocus={autoFocus} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("tasks.quickAdd.bystrayaZadacha")} data-quickadd
           placeholder={compact ? t("tasks.quickAdd.podzadacha") : t("tasks.quickAdd.zadacha", { placeholder })} className="min-h-[40px] min-w-0 flex-1 bg-transparent text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink placeholder:text-muted/70" />
+        <MicButton business={(defaults?.business as VoiceBiz | undefined) ?? undefined} onText={(said) => setText((v) => (v ? `${v} ${said}` : said))} className="!min-h-[36px]" />
         <button type="submit" className="btn-primary min-h-[36px] px-3 text-sm" disabled={busy || !text.trim()} aria-label={t("common.common.sozdatZadachu")}>{busy ? "…" : "↵"}</button>
       </form>
       {(parsed?.chips.length || skip.length) ? (

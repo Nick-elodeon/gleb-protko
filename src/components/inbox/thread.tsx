@@ -1,4 +1,5 @@
 "use client";
+import { MicButton, insertAt } from "@/components/ui/mic-button";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -36,12 +37,14 @@ export function fillVars(text: string, vars: Record<string, string | undefined>)
   return text.replace(/\{(имя|дата|сумма|адрес|номер|ссылка)\}/g, (m, k: string) => (vars[k] ? vars[k]! : m));
 }
 
-export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog, triage, summary }: {
+export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog, triage, summary, business }: {
   conversationId: string; messages: Msg[]; templates: { id: string; title: string; text: string }[];
   contactName: string; contactPhone: string | null; vars: Record<string, string | undefined>;
   canSend: boolean; channel: string; channelLabel: string; windowClosed: boolean; manualDialog: boolean;
   /** 5A: the AI triage of the last client message and the latest summary of the dialog. */
   triage?: TriageView; summary?: SummaryView;
+  /** The dialog's business: the mic recognises under its rules (Polar audio switch). */
+  business?: "polar" | "homestory";
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -168,6 +171,8 @@ export function Thread({ conversationId, messages, templates, contactName, conta
               )}
             </div>
             {withFiles && <AttachButton onFiles={att.add} disabled={busy} />}
+            {/* dictation goes into the box for the person to read and send; never sent by itself */}
+            <MicButton business={business} disabled={busy} onText={(said) => setText((v) => insertAt(v, said, v.length, v.length).value.slice(0, 4000))} />
             <label className="btn-quiet min-h-[40px] cursor-pointer px-2 py-1.5 text-small">
               <input type="checkbox" className="accent-[#B87C12]" checked={note} onChange={(e) => setNote(e.target.checked)} />{tl("common.common.zametka")}
             </label>

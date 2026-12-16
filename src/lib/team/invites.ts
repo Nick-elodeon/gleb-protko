@@ -12,6 +12,9 @@ import { env } from "../env";
 import { mutate, userActor, withTx } from "../mutate";
 import { NotFound, UserError } from "../crm/errors";
 import { loginFromName, roleForJob } from "../crm/team";
+import { cleanSections, type UserSections } from "../auth/sections";
+import { normalizeVacations, normalizeWeek } from "./shift";
+import { presetOf } from "./presets";
 import { normalizeLocale, type Locale } from "@/i18n/core";
 import { t } from "@/i18n";
 
@@ -39,6 +42,13 @@ export type CreateInviteInput = {
   locale?: string | null;
   flags?: InviteFlags;
   approveLimitCents?: number | null;
+  /** 0058: how the system sends the link; `link` = the owner copies it. */
+  channel?: "link" | "email" | "whatsapp";
+  contact?: string;
+  preset?: string | null;
+  sections?: UserSections | null;
+  /** Own hours of the person (applied when the link is accepted). */
+  shift?: { mode?: "business" | "own"; week?: unknown; vacations?: unknown } | null;
   now?: Date;
 };
 
@@ -56,6 +66,8 @@ export async function createInvite(p: CreateInviteInput): Promise<{ invite: Team
       tokenHash: hashToken(token), kind: "join", nameHint: (p.nameHint ?? "").trim().slice(0, 80), job: p.job, role: roleForJob(p.job), businesses,
       locale: normalizeLocale(p.locale), canFinance: !!f.finance, canHealth: !!f.health, canExport: !!f.export, canApprove: !!f.approve,
       approveLimitCents: f.approve ? p.approveLimitCents ?? null : null, createdBy: p.actorId, createdAt: now, expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+      channel: p.channel ?? "link", contact: (p.contact ?? "").trim().slice(0, 120), preset: presetOf(p.preset)?.id ?? null, sections: cleanSections(p.sections),
+      shift: p.shift ? { mode: p.shift.mode === "own" ? "own" : "business", week: normalizeWeek(p.shift.week), vacations: normalizeVacations(p.shift.vacations) } : null,
     }).returning();
     await mutate(tx, { entityType: "user_invite", entityId: row.id, actor: userActor(p.actorId), action: "create", changes: { job: [null, p.job], businesses: [null, businesses.join(",")], expiresAt: [null, row.expiresAt.toISOString()] } });
     return row;
@@ -131,8 +143,10 @@ export async function acceptInvite(token: string, a: AcceptInput, now = new Date
     const [user] = await tx.insert(schema.users).values({
       email: login, name, role: inv.role, job: inv.job as Job, businesses: inv.businesses, locale: inv.locale,
       canFinance: owner || inv.canFinance, canHealth: owner || inv.canHealth, canExport: owner || inv.canExport, canApprove: owner || inv.canApprove,
-      approveLimitCents: inv.approveLimitCents, passwordHash, active: true, lastLoginAt: now,
+      approveLimitCents: inv.approveLimitCents, passwordHash, active: true, lastLoginAt: now, sections: owner ? null : inv.sections ?? null,
     }).returning();
+    const sh = inv.shift as { mode?: "business" | "own"; week?: unknown; vacations?: unknown } | null;
+    if (sh) await tx.insert(schema.userShift).values({ userId: user.id, mode: sh.mode === "own" ? "own" : "business", week: normalizeWeek(sh.week), vacations: normalizeVacations(sh.vacations) }).onConflictDoNothing();
     await tx.update(i).set({ userId: user.id }).where(eq(i.id, inv.id));
     await mutate(tx, { entityType: "user", entityId: user.id, actor: userActor(user.id), action: "create", changes: { invite: [null, inv.id], job: [null, inv.job] } });
     await mutate(tx, { entityType: "user_invite", entityId: inv.id, actor: userActor(user.id), changes: { acceptedAt: [null, now.toISOString()], user: [null, user.id] } });
@@ -161,6 +175,7 @@ export type InviteRow = {
   id: string; kind: TeamInvite["kind"]; status: InviteStatus; nameHint: string; job: string; businesses: Business[]; locale: string;
   createdAt: Date; expiresAt: Date; acceptedAt: Date | null; revokedAt: Date | null;
   createdByName: string | null; acceptedUserName: string | null; revokedByName: string | null;
+  channel: string; contact: string; sentAt: Date | null; sendCount: number; sendError: string | null; preset: string | null;
 };
 
 /** Журнал приглашений: кто пригласил, когда принято, кем. Последние 100. */
@@ -172,6 +187,7 @@ export async function listInvites(now = new Date()): Promise<InviteRow[]> {
   return rows.map((r) => ({
     id: r.id, kind: r.kind, status: inviteStatus(r, now), nameHint: r.nameHint, job: r.job, businesses: r.businesses, locale: r.locale,
     createdAt: r.createdAt, expiresAt: r.expiresAt, acceptedAt: r.acceptedAt, revokedAt: r.revokedAt,
+    channel: r.channel, contact: r.contact, sentAt: r.sentAt, sendCount: r.sendCount, sendError: r.sendError, preset: r.preset,
     createdByName: names.get(r.createdBy) ?? null, acceptedUserName: r.userId ? names.get(r.userId) ?? null : null, revokedByName: r.revokedBy ? names.get(r.revokedBy) ?? null : null,
   }));
 }

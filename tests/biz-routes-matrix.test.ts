@@ -348,7 +348,8 @@ const CASES: Record<string, Case> = {
   "decisions/tasks/[id] POST": hs({ p: id("pTask"), b: () => ({ action: "done" }) }),
   // ---------------------------------------------------------------- команда (владелец)
   "team/[id]/handover POST": ownerOnly(), "team/[id]/invite-link POST": ownerOnly(), "team/[id] PATCH": ownerOnly(),
-  "team/access POST": ownerOnly(), "team/invites/[id] DELETE": ownerOnly(), "team/invites POST": ownerOnly(),
+  "team/access POST": ownerOnly(), "team/invites/[id] DELETE": ownerOnly(), "team/invites POST": ownerOnly(), "team/invites/[id]/resend POST": ownerOnly(),
+  "push/subscribe POST": none(SELF), "push/subscribe DELETE": none(SELF),
   // ---------------------------------------------------------------- «Сегодня»
   "today/arrive POST": pol({ b: () => ({ bookingId: "x" }) }) /* админ HomeStory? нет: менеджер HomeStory не отмечает визиты Polar */,
   "today/close-day POST": hs({ b: () => ({ business: "polar" }) }),

@@ -75,3 +75,4 @@ export * from "./mkt-insights";
 export * from "./ai-loop";
 export * from "./idea-engine";
 export * from "./estimates";
+export * from "./team-ops";

@@ -52,6 +52,8 @@ export const users = pgTable("users", {
   notifyMode: text("notify_mode").notNull().default("instant"),
   /** {from: "22:00", to: "08:00"} in Europe/Riga. */
   quietHours: jsonb("quiet_hours").$type<{ from: string; to: string } | null>(),
+  /** 0058: section toggles. `allow` narrows the menu of the role (null = no narrowing); `grant` is the short list of sections the preset gives beyond the role (see can.ts). Owner ignores it. */
+  sections: jsonb("sections").$type<{ allow: string[]; grant?: string[] } | null>(),
   locale: text("locale").notNull().default("ru"),
   /** S13 (волна 3): PIN для денежных решений в Telegram (scrypt `соль:хэш`; это не вход в панель и не 2FA). */
   tgPinHash: text("tg_pin_hash"),

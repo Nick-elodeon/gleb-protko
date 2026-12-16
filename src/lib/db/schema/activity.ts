@@ -191,6 +191,8 @@ export const notifications = pgTable("notifications", {
   resolvedAt: ts("resolved_at"),
   deliveredTgAt: ts("delivered_tg_at"),
   tgMessageId: text("tg_message_id"),
+  /** 0058: when the web push for this notification went out (one push per notification). */
+  pushedAt: ts("pushed_at"),
   dedupeKey: text("dedupe_key"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [

@@ -7,6 +7,7 @@ import { env } from "../env";
 import { mutate, userActor, withTx } from "../mutate";
 import { deliverMany } from "../notify";
 import { NotFound, UserError } from "./errors";
+import { cleanSections, type UserSections } from "../auth/sections";
 import { normalizeLocale } from "@/i18n/core";
 import { EMPTY_WORK, notifyReceiver, raiseHandoverCard, resolveHandoverCard, transferWork, workOf, type Work } from "../team/handover";
 
@@ -23,7 +24,7 @@ export const JOB_LABEL: Record<Job, string> = { owner: "Владелец", admin
 export const publicUser = (u: User) => ({
   id: u.id, email: u.email, name: u.name, role: normalizeRole(u.role), job: u.job, businesses: u.businesses, active: u.active, createdAt: u.createdAt,
   flags: { finance: u.canFinance, health: u.canHealth, export: u.canExport, approve: u.canApprove }, approveLimitCents: u.approveLimitCents,
-  telegramLinked: !!u.telegramChatId, locale: normalizeLocale(u.locale), lastLoginAt: u.lastLoginAt, disabledAt: u.disabledAt,
+  sections: u.sections ?? null, telegramLinked: !!u.telegramChatId, locale: normalizeLocale(u.locale), lastLoginAt: u.lastLoginAt, disabledAt: u.disabledAt,
 });
 export type PublicUser = ReturnType<typeof publicUser>;
 
@@ -92,6 +93,8 @@ export type UpdateUserInput = {
   job?: Job; businesses?: Business[]; flags?: Partial<{ finance: boolean; health: boolean; export: boolean; approve: boolean }>; approveLimitCents?: number | null;
   /** Язык интерфейса человека (RU/LV). */
   locale?: string;
+  /** 0058: section toggles (`null` = no narrowing). */
+  sections?: UserSections | null;
   /** Только при `active: false`: кому передать открытые дела. Без этого дела остаются, а владельцу приходит карточка «Передайте дела». */
   handover?: { to: string } | null;
 };
@@ -132,6 +135,7 @@ export async function updateUser(id: string, p: UpdateUserInput, actorId: string
     ...(p.approveLimitCents !== undefined ? { approveLimitCents: p.approveLimitCents } : {}),
     ...(p.active !== undefined ? { active: p.active } : {}), ...(p.name ? { name: p.name } : {}),
     ...(p.locale ? { locale: normalizeLocale(p.locale) } : {}),
+    ...(p.sections !== undefined && cur.role !== "owner" ? { sections: cleanSections(p.sections) } : {}),
   };
   if (closing) Object.assign(set, { sessionVersion: cur.sessionVersion + 1, disabledAt: new Date(), disabledBy: actorId, telegramChatId: null, telegramLinkCode: null, telegramLinkExpires: null });
   if (reopening) Object.assign(set, { sessionVersion: cur.sessionVersion + 1, disabledAt: null, disabledBy: null });
@@ -165,5 +169,5 @@ export async function updateUser(id: string, p: UpdateUserInput, actorId: string
 }
 
 /** Что меняет доступ человека: роль, должность, бизнесы, права-флаги, лимит утверждения. Имя, пароль и закрытие доступа — нет. */
-export const changesAccess = (b: { role?: unknown; job?: unknown; businesses?: unknown; flags?: unknown; approveLimitEur?: unknown }) =>
-  b.role !== undefined || b.job !== undefined || b.businesses !== undefined || b.flags !== undefined || b.approveLimitEur !== undefined;
+export const changesAccess = (b: { role?: unknown; job?: unknown; businesses?: unknown; flags?: unknown; approveLimitEur?: unknown; sections?: unknown }) =>
+  b.sections !== undefined || b.role !== undefined || b.job !== undefined || b.businesses !== undefined || b.flags !== undefined || b.approveLimitEur !== undefined;

@@ -407,6 +407,13 @@
       "when": 1797543135040,
       "tag": "0057_client_identity_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797888734040,
+      "tag": "0058_team_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { schema } from "../db";
 import type { Business } from "../db/schema";
 import { HttpError, type Role, type Session } from "../auth";
+import { sectionsVerdict } from "./sections";
 
 export const NAV_ITEMS = [
   "today", "decisions", "inbox", "tasks", "clients", "orders", "bookings", "money", "marketing", "lab", "autopilot", "settings",
@@ -196,7 +197,9 @@ export function can(session: CanSession | null | undefined, action: Action, reso
   if (!GLOBAL.has(action) && resource.business && !session.businesses.includes(resource.business)) return false;
   if (resource.business === null && session.role !== "owner" && OWNER_ONLY_WHEN_UNASSIGNED.has(action)) return false;
   const rule = row[session.role];
-  return typeof rule === "function" ? rule(session, resource) : rule === true;
+  const base = typeof rule === "function" ? rule(session, resource) : rule === true;
+  // 0058: section toggles of the person narrow the menu (and grant only the short safe list), the owner is never touched.
+  return action.startsWith("nav.") && session.sections ? sectionsVerdict(session, action.slice(4), base) : base;
 }
 
 /** Throw 403 with a clear Russian message. */

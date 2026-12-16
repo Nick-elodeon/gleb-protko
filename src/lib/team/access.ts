@@ -16,6 +16,8 @@ export type AccessInput = {
   businesses: Business[];
   flags: { finance: boolean; health: boolean; export: boolean; approve: boolean };
   approveLimitCents: number | null;
+  /** 0058: section toggles (null = the role decides alone). */
+  sections?: { allow: string[]; grant?: string[] } | null;
 };
 
 export type AccessLine = { id: string; on: boolean; text: string };
@@ -49,7 +51,7 @@ export async function sessionFromAccess(a: AccessInput): Promise<Session> {
   const fake = {
     id: "00000000-0000-0000-0000-000000000000", email: "preview@team", name: "", passwordHash: "", role, job: a.job, businesses: a.businesses,
     canFinance: a.flags.finance, canHealth: a.flags.health, canExport: a.flags.export, canApprove: a.flags.approve, approveLimitCents: a.approveLimitCents,
-    locale: "ru",
+    sections: a.sections ?? null, locale: "ru",
   } as unknown as User;
   return sessionFromUser(fake);
 }

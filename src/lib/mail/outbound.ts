@@ -47,3 +47,30 @@ export async function sendViaMailbox(conv: Pick<Conversation, "business" | "exte
     smtp.close?.();
   }
 }
+
+/**
+ * A letter that starts no thread (the invitation of a colleague): from the business box, subject and text as given. Null when the business has no
+ * working box (the caller offers «скопировать ссылку»). Otherwise the Message-ID.
+ */
+export async function sendPlainMail(business: Business, to: string, subject: string, text: string): Promise<string | null> {
+  const box = await mailboxForSend(business);
+  if (!box) return null;
+  let auth: MailAuth;
+  try { auth = await mailAuthOf(box); } catch { throw new MailSendError(t("mail.err.unreadable")); }
+  const domain = auth.address.split("@")[1] ?? "localhost";
+  const messageId = `<${OWN_ID_PREFIX}${randomUUID()}@${domain}>`;
+  const smtp = await openSmtp(auth);
+  try {
+    const info = await smtp.sendMail({ from: { name: BRAND[business], address: auth.address }, to, subject, text, messageId });
+    return (info.messageId ?? messageId).replace(/^<|>$/g, "");
+  } catch (e) {
+    const code = mailErrorCode(e);
+    if (code === "auth" || code === "app_password") {
+      await setMailboxHealth(box.id, "broken");
+      await patchMailboxMeta(box.id, { lastError: mailErrorText(code, "smtp") });
+    }
+    throw new MailSendError(mailErrorText(code, "smtp"));
+  } finally {
+    smtp.close?.();
+  }
+}

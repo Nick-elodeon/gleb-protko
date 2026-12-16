@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
 import { JOBS } from "@/lib/db/schema";
+import { cleanSections } from "@/lib/auth/sections";
 import { describeAccess } from "@/lib/team/access";
 import { t } from "@/i18n";
 
@@ -15,10 +16,11 @@ export const POST = route(async (req: Request) => {
     businesses: z.array(z.enum(["polar", "homestory"])).min(1),
     flags: z.object({ finance: z.boolean(), health: z.boolean(), export: z.boolean(), approve: z.boolean() }).partial().optional(),
     approveLimitEur: z.number().min(0).max(1_000_000).nullable().optional(),
+    sections: z.object({ allow: z.array(z.string().max(30)).max(30), grant: z.array(z.string().max(30)).max(30).optional() }).nullable().optional(),
   }));
   const f = b.flags ?? {};
   return json(await describeAccess({
-    job: b.job, role: b.role, businesses: b.businesses, approveLimitCents: b.approveLimitEur == null ? null : Math.round(b.approveLimitEur * 100),
+    job: b.job, role: b.role, businesses: b.businesses, sections: cleanSections(b.sections), approveLimitCents: b.approveLimitEur == null ? null : Math.round(b.approveLimitEur * 100),
     flags: { finance: !!f.finance, health: !!f.health, export: !!f.export, approve: !!f.approve },
   }));
 });

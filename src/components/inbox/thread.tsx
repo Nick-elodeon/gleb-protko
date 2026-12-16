@@ -14,8 +14,9 @@ import { AiPanel } from "./ai-panel";
 import type { TriageView } from "@/lib/messaging/triage";
 import type { SummaryView } from "@/lib/messaging/summary";
 import { t as tl } from "@/i18n";
+import { MessageMedia, AttachButton, FileChips, DropOverlay, TemplateSender, useComposerFiles, postFiles, type MediaView } from "./media";
 
-type Msg = { id: string; direction: "in" | "out" | "note"; text: string; at: string; delivery: string; error: string | null; author: string };
+type Msg = { id: string; direction: "in" | "out" | "note"; text: string; at: string; delivery: string; error: string | null; author: string; /** 0056: photos, voice, files */ media?: MediaView[]; /** sent from the WhatsApp Business app */ fromPhone?: boolean };
 
 /** Copy text; falls back to a hidden textarea when the Clipboard API is not available (plain http on a LAN address). */
 export async function copyText(text: string): Promise<boolean> {
@@ -53,6 +54,17 @@ export function Thread({ conversationId, messages, templates, contactName, conta
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
   const manual = !canSend && !note; // no way to send through the channel: the person sends it themselves and marks it
+  const att = useComposerFiles();
+  const withFiles = canSend && !note && !manualDialog && !windowClosed; // a closed 24 h window takes only a template
+  const sendFiles = () => run(async () => {
+    setErr(null);
+    try {
+      const r = await postFiles(conversationId, att.files, text);
+      if (r.message.delivery === "failed") setErr(tl("clients.thread.soobschenieSohranenoNoNe", { error: r.message.error }));
+      else toast.ok(tl("common.common.otpravleno2"));
+      setText(""); att.clear(); router.refresh();
+    } catch (e) { setErr(errorMessage(e)); }
+  });
 
   const post = (body: { text: string; note?: boolean; manual?: boolean; draftRunId?: string }) => run(async () => {
     setErr(null);
@@ -63,7 +75,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
       setText(""); setNote(false); setDraftRunId(null); router.refresh();
     } catch (e) { setErr(errorMessage(e)); }
   });
-  const send = () => { if (text.trim()) void post({ text, note, manual: manual ? true : undefined, draftRunId: !note && draftRunId ? draftRunId : undefined }); };
+  const send = () => { if (withFiles && att.files.length) { void sendFiles(); return; } if (text.trim()) void post({ text, note, manual: manual ? true : undefined, draftRunId: !note && draftRunId ? draftRunId : undefined }); };
   const messageAction = (mid: string, action: "retry" | "manual") => run(async () => {
     try {
       const r = await request<{ message: Msg }>(`/api/inbox/${conversationId}/messages/${mid}`, { method: "POST", body: { action } });
@@ -78,7 +90,8 @@ export function Thread({ conversationId, messages, templates, contactName, conta
   let lastDay = "";
   return (
     <>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-stone px-4 py-5 md:px-6">
+      <div className="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-stone px-4 py-5 md:px-6" {...(withFiles ? att.drop : {})}>
+        <DropOverlay show={withFiles && att.over} />
         {messages.length === 0 && <div className="py-10 text-center text-sm text-muted">{tl("clients.thread.soobscheniyPokaNet")}</div>}
         {messages.map((m) => {
           const day = dm(m.at);
@@ -93,8 +106,10 @@ export function Thread({ conversationId, messages, templates, contactName, conta
                   m.direction === "out" && "rounded-br-md bg-primary text-white",
                   m.direction === "note" && "rounded-br-md border border-warn/30 bg-[#FBF3E2] text-ink")}>
                   {m.direction === "note" && <div className="mb-0.5 text-micro font-semibold text-warn-text">{tl("clients.thread.zametkaDlyaKomandy", { author: m.author ? `, ${m.author}` : "" })}</div>}
-                  <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                  {m.media?.length ? <MessageMedia media={m.media} out={m.direction === "out"} /> : null}
+                  {m.text && <div className="whitespace-pre-wrap break-words">{m.text}</div>}
                   <div className={clsx("mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-micro", m.direction === "out" ? "text-white/80" : "text-muted")}>
+                    {m.direction === "out" && m.fromPhone && <span className="font-semibold">{tl("channels.thread.fromPhone")}</span>}
                     {m.direction === "out" && m.author && <span>{m.author}</span>}
                     <span className="num">{hm(m.at)}</span>
                     {m.direction === "out" && m.delivery === "manual_sent" && <span className="font-semibold">{tl("clients.thread.otpravlenoVruchnuyu")}</span>}
@@ -124,14 +139,18 @@ export function Thread({ conversationId, messages, templates, contactName, conta
             {tl("clients.thread.soobscheniyaUhodyatVruchnuyuSkopiruy")}
           </div>
         )}
-        {windowClosed && !note && !manual && <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn-text">{tl("clients.thread.proshloBolsheChasovS")}</div>}
+        {windowClosed && !note && !manual && (channel === "whatsapp"
+          ? <TemplateSender conversationId={conversationId} vars={vars} onSent={(r) => { if (r.delivery === "failed") setErr(tl("clients.thread.soobschenieSohranenoNoNe", { error: r.error })); else toast.ok(tl("common.common.otpravleno2")); router.refresh(); }} />
+          : <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn-text">{tl("clients.thread.proshloBolsheChasovS")}</div>)}
+        {att.problem && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad-text">{att.problem}</div>}
         {err && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad-text">{err}</div>}
         {triage !== undefined && !note && (
           <AiPanel conversationId={conversationId} triage={triage} summary={summary ?? null} onUse={(t, id) => { setText(t); setDraftRunId(id); }} />
         )}
-        <div className={clsx("rounded-xl border transition-colors", note ? "border-warn/40 bg-[#FBF3E2]" : "border-line focus-within:border-primary")}>
+        <div className={clsx("rounded-xl border transition-colors", note ? "border-warn/40 bg-[#FBF3E2]" : "border-line focus-within:border-primary")} {...(withFiles ? att.drop : {})}>
+          {withFiles && <FileChips files={att.files} onRemove={att.remove} />}
           <textarea value={text} maxLength={4000} onChange={(e) => { const v = e.target.value; setText(v); if (v === "/") setTplOpen(true); }} rows={manual ? 3 : 2}
-            placeholder={note ? tl("clients.thread.zametkaVidnaTolkoKomande") : tl("clients.thread.otvetDlyaShablony", { first })} aria-label={tl("clients.thread.tekstOtveta")}
+            placeholder={note ? tl("clients.thread.zametkaVidnaTolkoKomande") : withFiles && att.files.length ? tl("channels.composer.caption") : tl("clients.thread.otvetDlyaShablony", { first })} aria-label={tl("clients.thread.tekstOtveta")}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") send(); if (e.key === "Escape") setTplOpen(false); }}
             className="block w-full resize-none bg-transparent px-3 pt-2.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-ink placeholder:text-muted/70" />
           <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
@@ -148,6 +167,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
                 </div>
               )}
             </div>
+            {withFiles && <AttachButton onFiles={att.add} disabled={busy} />}
             <label className="btn-quiet min-h-[40px] cursor-pointer px-2 py-1.5 text-small">
               <input type="checkbox" className="accent-[#B87C12]" checked={note} onChange={(e) => setNote(e.target.checked)} />{tl("common.common.zametka")}
             </label>
@@ -164,7 +184,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
             ) : (
               <>
                 <span className="ml-auto hidden text-micro text-muted sm:inline">⌘ Enter</span>
-                <button onClick={send} disabled={!text.trim() || busy} className={clsx("btn ml-2 min-h-[40px] text-white", note ? "bg-warn hover:bg-warn/90" : "bg-primary hover:bg-primary/90")}>
+                <button onClick={send} disabled={(!text.trim() && !(withFiles && att.files.length)) || busy} className={clsx("btn ml-2 min-h-[40px] text-white", note ? "bg-warn hover:bg-warn/90" : "bg-primary hover:bg-primary/90")}>
                   <Icon name="send" className="h-4 w-4" />{note ? tl("common.common.sohranit") : tl("clients.thread.otpravit")}
                 </button>
               </>

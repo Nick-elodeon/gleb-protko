@@ -25,6 +25,7 @@ import { leadCardView, peopleOf } from "@/lib/crm/lead-view";
 import { listServices, serviceName } from "@/lib/crm/services";
 import { countUnrouted } from "@/lib/crm/unrouted";
 import { t as tl } from "@/i18n";
+import { mediaViews } from "@/lib/channels/media";
 
 const PAGE = 100;
 
@@ -37,7 +38,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
   const cv = schema.conversations;
   const conds = viewConds(view, biz, session?.userId ?? null);
   const unrouted = session?.role === "owner" ? await countUnrouted().catch(() => 0) : 0;
-  const CH = ["instagram", "whatsapp", "telegram", "email", "phone"] as const;
+  const CH = ["instagram", "whatsapp", "messenger", "telegram", "email", "phone"] as const;
   const limit = Math.min(1000, Math.max(PAGE, Number(sp.n) || PAGE));
   if (sp.ch && (CH as readonly string[]).includes(sp.ch)) conds.push(eq(cv.channel, sp.ch as (typeof CH)[number]));
   const list = await db().select({ c: cv, name: schema.contacts.name }).from(cv)
@@ -73,6 +74,8 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
       const [triage, summary, lead, people, convSvcs] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null),
         leadCardView(conv.id).catch(() => null), peopleOf(conv.business).catch(() => []), listServices([conv.business])]);
       const msgs = msgsDesc.reverse();
+      // 0056: photos, voice notes (with the transcript) and files of the messages
+      const media = await mediaViews(msgs).catch(() => ({} as Awaited<ReturnType<typeof mediaViews>>));
       const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
       const manualDialog = isManualConversation(conv);
       const canSendChannel = await channelReady(conv.business, conv.channel);
@@ -163,7 +166,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
             {contact.unsubscribedAt && <UnsubscribedBanner contactId={contact.id} />}
             <Thread
               conversationId={conv.id}
-              messages={msgs.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.createdAt.toISOString(), delivery: m.delivery, error: m.error, author: m.authorId ? names[m.authorId] ?? "" : "" }))}
+              messages={msgs.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.createdAt.toISOString(), delivery: m.delivery, error: m.error, author: m.authorId ? names[m.authorId] ?? "" : "", media: media[m.id], fromPhone: m.fromPhone }))}
               templates={templates.map((t) => ({ id: t.id, title: t.title, text: t.text }))}
               contactName={contact.name}
               contactPhone={contact.phone}
@@ -195,7 +198,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               <details className="relative">
                 <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-small font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? tl("clients.common.kanal") : tl("clients.common.kanal")} ▾</summary>
                 <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-line bg-white py-1 shadow-pop">
-                  {["instagram", "whatsapp", "telegram", "email", "phone"].map((ch) => (
+                  {["instagram", "whatsapp", "messenger", "telegram", "email", "phone"].map((ch) => (
                     <Link key={ch} href={sp.ch === ch ? `?view=${view}` : `?view=${view}&ch=${ch}`} aria-current={sp.ch === ch ? "true" : undefined}
                       className={clsx("flex min-h-[44px] items-center gap-2.5 px-3 text-sm hover:bg-stone", sp.ch === ch && "font-semibold")}><ChannelIcon channel={ch} />{CHANNEL_LABEL[ch]}{sp.ch === ch && <span className="ml-auto text-xs text-muted">{tl("clients.view.sbrosit")}</span>}</Link>
                   ))}

@@ -69,7 +69,7 @@ export const ORDER_KIND_LABEL: Record<Order["kind"], string> = { get cleaning() 
 
 export const CHANNEL_LABEL: Record<string, string> = {
   instagram: "Instagram", whatsapp: "WhatsApp", telegram: "Telegram", email: "Email", sms: "SMS",
-  get phone() { return t("common.constants.zvonok"); }, get web() { return t("common.constants.sayt"); }, altegio: "Altegio", get meta_lead() { return t("common.constants.lidFormaMeta"); },
+  get phone() { return t("common.constants.zvonok"); }, get web() { return t("common.constants.sayt"); }, altegio: "Altegio", get meta_lead() { return t("common.constants.lidFormaMeta"); }, messenger: "Messenger",
 };
 
 /** Default client message per order stage (editable in automations). */

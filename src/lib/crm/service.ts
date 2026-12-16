@@ -133,6 +133,8 @@ export async function ingestInbound(p: {
    * in the dialog, but nothing reacts to it — no «ждёт ответа», no new-lead task, no `conversation.message_received` (no AI, no auto-reply).
    */
   quiet?: boolean;
+  /** 0056: the known client of this thread (Messenger: a PSID is not a contact field) — reused instead of a lookup by hint. */
+  contactId?: string;
 }) {
   const at = p.at ?? now();
   const quiet = Boolean(p.quiet);
@@ -140,7 +142,8 @@ export async function ingestInbound(p: {
     const [dup] = await db().select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.externalId, p.externalMessageId));
     if (dup) return { duplicate: true as const };
   }
-  const contact = await findOrCreateContact(p.business, p.channel, p.contact);
+  const known = p.contactId ? (await db().select().from(schema.contacts).where(eq(schema.contacts.id, p.contactId)))[0] : undefined;
+  const contact = known ?? await findOrCreateContact(p.business, p.channel, p.contact);
   const cv = schema.conversations;
   const [existing] = await db().select({ id: cv.id, status: cv.status }).from(cv).where(and(eq(cv.channel, p.channel), eq(cv.externalId, p.threadId), eq(cv.business, p.business)));
   const preview = (p.text || (p.attachments?.length ? "Вложение" : "")).slice(0, 140);

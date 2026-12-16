@@ -116,16 +116,28 @@ export const conversations = pgTable("conversations", {
   index("conv_contact_idx").on(t.contactId),
 ]);
 
+/**
+ * A file of a message. `url` of a stored file is `/api/attachments/<attachmentId>` (private, after login and can()); old rows keep the
+ * provider URL. 0056: `kind`, `bytes`, `durationSec`; `failed` — the file did not arrive (why), `pending` — still downloading.
+ */
+export type MessageAttachment = {
+  url: string; mime: string; name?: string;
+  attachmentId?: string; assetId?: string; kind?: "image" | "audio" | "voice" | "video" | "document" | "sticker";
+  bytes?: number; durationSec?: number | null; failed?: string; pending?: boolean;
+};
+
 export const messages = pgTable("messages", {
   id: uuid("id").primaryKey().defaultRandom(),
   conversationId: uuid("conversation_id").notNull(),
   direction: msgDirEnum("direction").notNull(),
   text: text("text").notNull().default(""),
-  attachments: jsonb("attachments").$type<{ url: string; mime: string; name?: string }[]>().notNull().default([]),
+  attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
   externalId: text("external_id"),
   authorId: uuid("author_id"),
   delivery: text("delivery").notNull().default("sent"), // queued | sent | delivered | read | failed
   error: text("error"),
+  /** 0056: sent from the WhatsApp Business app on the phone (coexistence echo / history), shown «с телефона». */
+  fromPhone: boolean("from_phone").notNull().default(false),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("msg_conv_idx").on(t.conversationId, t.createdAt), uniqueIndex("msg_ext_idx").on(t.externalId)]);
 

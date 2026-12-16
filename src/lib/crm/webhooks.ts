@@ -6,9 +6,12 @@ import type { Business } from "../db/schema";
 import { ingestInbound, findOrCreateContact, createDeal, createTask } from "./service";
 import { onNewLead } from "./automations";
 import { newLeadStage } from "./pipelines";
-import { onInstagram, onMetaLead, onTelegramStart, onWhatsApp, saveMetaLead, type IgReferral, type LeadAdsIds, type WaReferral } from "../tracking/messaging";
+import { onMetaLead, onTelegramStart, saveMetaLead, type LeadAdsIds } from "../tracking/messaging";
+import { handleWhatsAppChange, handleInstagramEntry, handleMessengerEntry, telegramMedia, emailMedia, type TgMessage } from "../channels/inbound";
+import { attachInboundMedia, pendingOf, type MediaSource } from "../channels/media";
 import { redact } from "../integrations/redact";
 import { resolveBusinessForAccount } from "./routing";
+import { setChannelsFetch } from "../channels/http";
 
 export function verifyMetaSignature(raw: string, header: string | null) {
   const secret = env().META_APP_SECRET;
@@ -92,6 +95,8 @@ export async function queueUnrouted(m: { channel: string; accountId: string; thr
   ]);
   return true;
 }
+/** `changes[].field` of a WhatsApp Business Account webhook handled by `lib/channels/inbound` (0056: coexistence fields). */
+const WA_FIELDS = new Set(["messages", "smb_message_echoes", "history", "smb_app_state_sync"]);
 
 type MetaPayload = { object?: string; entry?: { id: string; time?: number; changes?: { field: string; value: Record<string, unknown> }[]; messaging?: Record<string, unknown>[] }[] };
 
@@ -99,30 +104,10 @@ type MetaPayload = { object?: string; entry?: { id: string; time?: number; chang
 export async function handleMeta(p: MetaPayload) {
   let handled = 0;
   for (const entry of p.entry ?? []) {
-    // WhatsApp
+    // WhatsApp (Meta Cloud API / 360dialog): messages with files, statuses, coexistence echoes, history, contacts of the phone app
     for (const ch of entry.changes ?? []) {
-      if (ch.field === "messages" && p.object === "whatsapp_business_account") {
-        const v = ch.value as { metadata?: { phone_number_id: string }; contacts?: { wa_id: string; profile?: { name?: string } }[]; messages?: { from: string; id: string; timestamp: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string } }; referral?: WaReferral }[]; statuses?: { id: string; status: string }[] };
-        const accountId = v.metadata?.phone_number_id ?? "";
-        const business = await resolveBusinessForAccount("whatsapp", accountId);
-        for (const m of v.messages ?? []) {
-          const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
-          const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type}]`;
-          if (!business) {
-            await queueUnrouted({ channel: "whatsapp", accountId, threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
-            handled++;
-            continue;
-          }
-          const r = await ingestInbound({ business, channel: "whatsapp", threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
-          // M0-6 / M6: keep the ad ids of Click-to-WhatsApp (`referral`) and our `[ref:…]` code; never fails the message itself
-          if (!r.duplicate) await onWhatsApp({ business, contactId: r.contact.id, conversationId: r.conversation.id, messageId: m.id, text, at: new Date(Number(m.timestamp) * 1000), referral: m.referral ?? null }).catch((e) => console.error("[webhooks] wa attribution", (e as Error).name));
-          handled++;
-        }
-        for (const st of v.statuses ?? []) {
-          // statuses can arrive out of order: only move forward sent → delivered → read
-          const lower = st.status === "read" ? ["queued", "sent", "delivered"] : st.status === "delivered" ? ["queued", "sent"] : st.status === "failed" ? ["queued", "sent"] : [];
-          if (lower.length) await db().update(schema.messages).set({ delivery: st.status }).where(and(eq(schema.messages.externalId, st.id), inArray(schema.messages.delivery, lower)));
-        }
+      if (p.object === "whatsapp_business_account" && WA_FIELDS.has(ch.field)) {
+        handled += await handleWhatsAppChange(ch.field, ch.value as never);
       }
       // Lead Ads
       if (ch.field === "leadgen") {
@@ -131,37 +116,18 @@ export async function handleMeta(p: MetaPayload) {
         handled++;
       }
     }
-    // Instagram Direct
-    if (p.object === "instagram") {
-      const business = await resolveBusinessForAccount("instagram", entry.id);
-      for (const ev of entry.messaging ?? []) {
-        const m = ev as { sender: { id: string }; recipient: { id: string }; timestamp: number; message?: { mid: string; text?: string; is_echo?: boolean; attachments?: { type: string; payload?: { url?: string } }[]; referral?: IgReferral }; referral?: IgReferral };
-        if (!m.message || m.message.is_echo) continue;
-        if (!business) {
-          await queueUnrouted({
-            channel: "instagram", accountId: entry.id, threadId: m.sender.id, contact: { igUserId: m.sender.id }, text: m.message.text ?? "",
-            attachments: (m.message.attachments ?? []).filter((a) => a.payload?.url).map((a) => ({ url: a.payload!.url!, mime: a.type })), externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),
-          });
-          handled++;
-          continue;
-        }
-        const r = await ingestInbound({
-          business, channel: "instagram", threadId: m.sender.id, contact: { igUserId: m.sender.id },
-          text: m.message.text ?? "", externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),
-          attachments: (m.message.attachments ?? []).filter((a) => a.payload?.url).map((a) => ({ url: a.payload!.url!, mime: a.type })),
-        });
-        // M0-6 / M6: `referral.ad_id` of Click-to-Instagram-Direct (the ad title is untrusted text and is not stored)
-        if (!r.duplicate) await onInstagram({ business, contactId: r.contact.id, conversationId: r.conversation.id, messageId: m.message.mid, senderId: m.sender.id, at: new Date(m.timestamp), referral: m.message.referral ?? m.referral ?? null }).catch((e) => console.error("[webhooks] ig attribution", (e as Error).name));
-        handled++;
-      }
-    }
+    // Instagram Direct (files are downloaded at once: the CDN links expire)
+    if (p.object === "instagram") handled += await handleInstagramEntry(entry);
+    // Facebook Messenger (object=page, messaging)
+    if (p.object === "page" && entry.messaging?.length) handled += await handleMessengerEntry(entry);
   }
   return handled;
 }
 
 type FetchLike = typeof fetch;
 let fetchImpl: FetchLike = (...a) => fetch(...a);
-export function setWebhookFetch(f: FetchLike) { fetchImpl = f; }
+/** Tests: the fake also serves the media downloads of `lib/channels` (inbound files). */
+export function setWebhookFetch(f: FetchLike) { fetchImpl = f; setChannelsFetch(f); }
 
 /**
  * Token that may read a lead: the Page token of the bound Page connection (system user, never expires), then the stored Meta Ads
@@ -233,22 +199,26 @@ export async function handleLead(v: { leadgen_id: string; page_id?: string; form
 }
 
 /** Telegram bot used by clients of one business (not Gleb's approval bot). */
-export async function handleTelegramClient(business: Business, u: { update_id: number; message?: { message_id: number; date: number; chat: { id: number }; from?: { id: number; first_name?: string; last_name?: string; username?: string }; text?: string; caption?: string } }) {
+export async function handleTelegramClient(business: Business, u: { update_id: number; message?: { message_id: number; date: number; chat: { id: number }; from?: { id: number; first_name?: string; last_name?: string; username?: string }; text?: string; caption?: string } & TgMessage }) {
   const m = u.message;
   if (!m || !m.from) return 0;
   if (m.text === "/start") return 0;
+  // 0056: photos, documents, voice notes of the client are stored in the dialog (bot getFile → private storage)
+  const media = telegramMedia(business, m);
   const r = await ingestInbound({
     business, channel: "telegram", threadId: String(m.chat.id),
     contact: { telegramId: String(m.from.id), telegramUsername: m.from.username, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(" ") || undefined },
-    text: m.text ?? m.caption ?? "[вложение]", externalMessageId: `tg:${business}:${m.chat.id}:${m.message_id}`, at: new Date(m.date * 1000),
+    text: m.text ?? m.caption ?? (media.length ? "" : "[вложение]"), externalMessageId: `tg:${business}:${m.chat.id}:${m.message_id}`, at: new Date(m.date * 1000),
+    attachments: pendingOf(media),
   });
+  if (!r.duplicate && media.length && r.message) await attachInboundMedia({ messageId: r.message.id, conversationId: r.conversation.id, business, items: media, caption: m.caption });
   // M6-1: deep link `/start <code>` of a site button
   if (!r.duplicate && m.text?.startsWith("/start ")) await onTelegramStart({ business, contactId: r.contact.id, conversationId: r.conversation.id, text: m.text, at: new Date(m.date * 1000) }).catch((e) => console.error("[webhooks] tg attribution", (e as Error).name));
   return 1;
 }
 
 /** Postmark inbound JSON. */
-export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string; Headers?: { Name: string; Value: string }[] }) {
+export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string; Headers?: { Name: string; Value: string }[]; Attachments?: { Name?: string; Content?: string; ContentType?: string; ContentID?: string }[] }) {
   const to = (p.ToFull?.map((t) => t.Email).join(",") ?? p.To ?? "").toLowerCase();
   const addr = (v: string | undefined) => v?.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0];
   const hs = addr(e().EMAIL_FROM_HOMESTORY), polar = addr(e().EMAIL_FROM_POLAR);
@@ -265,7 +235,8 @@ export async function handleEmail(p: { MessageID: string; FromFull?: { Email: st
     ]);
     return 0;
   }
-  const r = await ingestEmail({ business, from, fromName: p.FromFull?.Name ?? p.FromName, text, messageId: p.MessageID, at: p.Date ? new Date(p.Date) : undefined, kind: mailKind({ from, headers: p.Headers }) });
+  const files = emailMedia((p.Attachments ?? []).filter((a) => a.Content).map((a) => ({ name: a.Name, mime: a.ContentType, content: a.Content!, inline: Boolean(a.ContentID) && /^image\//.test(a.ContentType ?? "") })));
+  const r = await ingestEmail({ business, from, fromName: p.FromFull?.Name ?? p.FromName, text, messageId: p.MessageID, at: p.Date ? new Date(p.Date) : undefined, kind: mailKind({ from, headers: p.Headers }), files });
   return r.stored || r.duplicate ? 1 : 0;
 }
 
@@ -303,6 +274,8 @@ export function mailKind(p: { from: string; headers?: { Name: string; Value: str
  */
 export async function ingestEmail(p: {
   business: Business; from: string; fromName?: string | null; text: string; messageId: string; at?: Date; kind?: MailKind; quiet?: boolean;
+  /** 0056: files of the letter (stored in the dialog after the letter itself). */
+  files?: MediaSource[];
 }): Promise<{ stored: boolean; duplicate?: boolean; reason?: "skip" | "bulk_unknown"; conversationId?: string; contactId?: string }> {
   const kind = p.kind ?? "normal";
   if (kind === "skip") return { stored: false, reason: "skip" };
@@ -317,7 +290,9 @@ export async function ingestEmail(p: {
   const r = await ingestInbound({
     business: p.business, channel: "email", threadId: email, contact: { email, name: p.fromName || undefined },
     text: p.text.slice(0, 8000), externalMessageId: `em:${p.messageId}`, at: p.at && !Number.isNaN(p.at.getTime()) ? p.at : undefined, quiet,
+    attachments: pendingOf(p.files ?? []),
   });
   if (r.duplicate) return { stored: false, duplicate: true };
+  if (p.files?.length && r.message) await attachInboundMedia({ messageId: r.message.id, conversationId: r.conversation.id, business: p.business, items: p.files, caption: p.text, transcribe: !quiet });
   return { stored: true, conversationId: r.conversation.id, contactId: r.contact.id };
 }

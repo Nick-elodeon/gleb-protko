@@ -10,11 +10,16 @@ import { authUrl, OAUTH_NONCE_COOKIE, oauthStatus, signState, type OAuthKind } f
 export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
   const url = new URL(req.url);
-  const kind: OAuthKind = url.searchParams.get("kind") === "threads" ? "threads" : "meta";
+  const k = url.searchParams.get("kind");
+  const kind: OAuthKind = k === "threads" ? "threads" : k === "meta_inbox" ? "meta_inbox" : "meta";
   const business = url.searchParams.get("business") === "homestory" ? "homestory" : "polar";
-  const back = (msg: string) => NextResponse.redirect(panelUrl(`/settings/integrations?error=${encodeURIComponent(msg)}`, req), 303);
-  assertCan(s, "content.connect", { business }, "Подключения соцсетей меняет владелец.");
-  if (!(await loadFeatureFlags())["content.queue"]) return back("Подключения ещё не включены владельцем.");
+  const back = (msg: string) => NextResponse.redirect(panelUrl(`${kind === "meta_inbox" ? "/settings/channels" : "/settings/integrations"}?error=${encodeURIComponent(msg)}`, req), 303);
+  // «Каналы» (meta_inbox): pages and Instagram accounts for the inbox — owner only, no content flag needed
+  if (kind === "meta_inbox") assertCan(s, "integration.manage", {}, "Каналы подключает владелец.");
+  else {
+    assertCan(s, "content.connect", { business }, "Подключения соцсетей меняет владелец.");
+    if (!(await loadFeatureFlags())["content.queue"]) return back("Подключения ещё не включены владельцем.");
+  }
   const st = oauthStatus()[kind];
   if (!st.configured) return back(st.reason ?? "Приложение Meta не настроено.");
   // Owner decision 2026-11-18: social connections do not require 2FA. With 2FA on, a fresh step-up is still asked.

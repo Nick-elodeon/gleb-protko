@@ -8,15 +8,17 @@ import { completeOAuth, OAUTH_NONCE_COOKIE, verifyState } from "@/lib/content/pu
 export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
   const url = new URL(req.url);
+  let page = "/settings/integrations";
   const back = (q: string) => {
-    const r = NextResponse.redirect(panelUrl(`/settings/integrations?${q}`, req), 303);
+    const r = NextResponse.redirect(panelUrl(`${page}?${q}`, req), 303);
     r.cookies.set(OAUTH_NONCE_COOKIE, "", { path: "/api/integrations/meta", maxAge: 0 });
     return r;
   };
   const nonce = req.headers.get("cookie")?.split(/;\s*/).find((c) => c.startsWith(`${OAUTH_NONCE_COOKIE}=`))?.slice(OAUTH_NONCE_COOKIE.length + 1);
   const st = verifyState(url.searchParams.get("state") ?? "", nonce);
   if (!st || st.u !== s.userId) return back(`error=${encodeURIComponent("Ссылка подключения устарела или чужая: начните заново.")}`);
-  assertCan(s, "content.connect", { business: st.b });
+  if (st.k === "meta_inbox") { page = "/settings/channels"; assertCan(s, "integration.manage", {}); }
+  else assertCan(s, "content.connect", { business: st.b });
   if (url.searchParams.get("error")) return back(`error=${encodeURIComponent("Доступ не выдан: подключение отменено.")}`);
   const code = url.searchParams.get("code");
   if (!code) return back(`error=${encodeURIComponent("Meta не вернула код подключения.")}`);

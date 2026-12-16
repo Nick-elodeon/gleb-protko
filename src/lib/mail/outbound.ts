@@ -18,7 +18,7 @@ const BRAND: Record<Business, string> = { homestory: "HomeStory", polar: "Polar 
 const replySubject = (s: string) => (/^\s*(re|aw|ответ|atb)\s*:/i.test(s) ? s : `Re: ${s}`);
 
 /** Null when the business has no working box (the caller falls back to Postmark). Otherwise the Message-ID of the sent letter. */
-export async function sendViaMailbox(conv: Pick<Conversation, "business" | "externalId">, contact: Pick<Contact, "email">, text: string): Promise<string | null> {
+export async function sendViaMailbox(conv: Pick<Conversation, "business" | "externalId">, contact: Pick<Contact, "email">, text: string, files: { name: string; buf: Buffer; mime: string }[] = []): Promise<string | null> {
   const thread = conv.externalId ? await mailThread(conv.business, conv.externalId).catch(() => null) : null;
   const box = await mailboxForSend(conv.business, thread?.mailboxId);
   if (!box) return null;
@@ -32,6 +32,7 @@ export async function sendViaMailbox(conv: Pick<Conversation, "business" | "exte
   try {
     const info = await smtp.sendMail({
       from: { name: BRAND[conv.business], address: auth.address }, to: contact.email, subject, text, messageId,
+      ...(files.length ? { attachments: files.map((f) => ({ filename: f.name, content: f.buf, contentType: f.mime })) } : {}),
       ...(thread ? { inReplyTo: thread.messageId, references: thread.references } : {}),
     });
     return (info.messageId ?? messageId).replace(/^<|>$/g, "");

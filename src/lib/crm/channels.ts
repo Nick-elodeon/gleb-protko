@@ -1,4 +1,5 @@
 import { env } from "../env";
+import { setChannelsFetch } from "../channels/http";
 import type { Business, Contact, Conversation } from "../db/schema";
 
 /**
@@ -11,7 +12,8 @@ export class ChannelError extends Error {
 
 type FetchLike = typeof fetch;
 let fetchImpl: FetchLike = (...a) => fetch(...a);
-export function setChannelFetch(f: FetchLike) { fetchImpl = f; }
+/** Tests: one fake for every outgoing provider call (also the WhatsApp / Messenger adapters of `lib/channels`). */
+export function setChannelFetch(f: FetchLike) { fetchImpl = f; setChannelsFetch(f); }
 
 const up = (b: Business) => (b === "polar" ? "POLAR" : "HOMESTORY") as "POLAR" | "HOMESTORY";
 
@@ -26,21 +28,25 @@ async function call(url: string, init: RequestInit) {
   return data;
 }
 
-export async function sendOut(conv: Pick<Conversation, "business" | "channel" | "externalId">, contact: Pick<Contact, "email" | "name">, text: string): Promise<string> {
+export async function sendOut(conv: Pick<Conversation, "business" | "channel" | "externalId"> & { windowEndsAt?: Date | null }, contact: Pick<Contact, "email" | "name">, text: string): Promise<string> {
   const e = env();
   const B = up(conv.business);
   const v = e.META_GRAPH_VERSION;
   switch (conv.channel) {
     case "whatsapp": {
-      const phoneId = e[`WHATSAPP_PHONE_ID_${B}`];
-      if (!e.WHATSAPP_TOKEN || !phoneId) throw new ChannelError("WhatsApp не подключён", true);
-      const d = await call(`https://graph.facebook.com/${v}/${phoneId}/messages`, {
-        method: "POST", headers: { Authorization: `Bearer ${e.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", to: conv.externalId, type: "text", text: { body: text } }),
-      }) as { messages?: { id: string }[] };
-      return d.messages?.[0]?.id ?? "";
+      // 0056: the number of the business in «Каналы» (Meta Cloud API or 360dialog), env as before
+      const { whatsappSendText } = await import("../channels/outbound");
+      return whatsappSendText(conv.business, conv.externalId, text);
+    }
+    case "messenger": {
+      const { messengerSendText } = await import("../channels/outbound");
+      return messengerSendText(conv, text);
     }
     case "instagram": {
+      // 0056: an Instagram account picked in «Каналы» after «Войти через Meta» answers with its Page token
+      const { instagramSendViaPage } = await import("../channels/outbound");
+      const viaPage = await instagramSendViaPage(conv.business, conv.externalId, { text });
+      if (viaPage !== null) return viaPage;
       const token = e[`IG_INBOX_TOKEN_${B}`];
       const igId = e[`IG_INBOX_ID_${B}`] ?? "me";
       if (!token) throw new ChannelError("Instagram Direct не подключён", true);
@@ -91,6 +97,10 @@ export async function channelReady(business: Business, channel: Conversation["ch
   if (channel === "email") {
     const { mailboxReady } = await import("../mail/creds");
     if (await mailboxReady(business)) return true;
+  }
+  if (channel === "whatsapp" || channel === "messenger" || channel === "instagram") {
+    const { channelAccountReady } = await import("../channels/outbound");
+    if (await channelAccountReady(business, channel).catch(() => false)) return true;
   }
   return channelConfigured(business, channel);
 }

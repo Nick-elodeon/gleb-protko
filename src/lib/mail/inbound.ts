@@ -17,6 +17,7 @@ import type { IntegrationCredential } from "@/lib/db/schema/mkt";
 import { env } from "@/lib/env";
 import { t } from "@/i18n";
 import { ingestEmail, mailKind } from "@/lib/crm/webhooks";
+import { emailMedia } from "@/lib/channels/inbound";
 import { activeMailboxRows, mailAuthOf, mailboxMeta, normAddress, ownMailAddresses, patchMailboxMeta, setMailboxHealth, type MailboxMeta } from "./creds";
 import { mailErrorCode, mailErrorText, openImap, type ImapLike } from "./transport";
 
@@ -78,7 +79,9 @@ export async function processParsed(box: { id: string; business: Business; addre
   const body = stripQuoted(parsed.text ?? "");
   const text = [parsed.subject ? t("mail.in.subject", { subject: parsed.subject }) : "", body, files.length ? t("mail.in.attachments", { list: files.slice(0, 10).join(", ") }) : ""].filter(Boolean).join("\n\n");
   const at = parsed.date && !Number.isNaN(parsed.date.getTime()) ? parsed.date : o.receivedAt ?? undefined;
-  const r = await ingestEmail({ business: box.business, from, fromName: parsed.from?.value?.[0]?.name || null, text: text || t("mail.in.empty"), messageId: id, at, kind, quiet: o.quiet });
+  // 0056: the files themselves go into the dialog (inline pictures of the signature are not files)
+  const media = emailMedia((parsed.attachments ?? []).map((a) => ({ name: a.filename ?? null, mime: a.contentType, content: a.content, inline: a.contentDisposition === "inline" || Boolean(a.related) })));
+  const r = await ingestEmail({ business: box.business, from, fromName: parsed.from?.value?.[0]?.name || null, text: text || t("mail.in.empty"), messageId: id, at, kind, quiet: o.quiet, files: media });
   if (r.stored) {
     // References of the letter; a client program that sends none still continues the thread we know
     let refs = refsOf(parsed.references);

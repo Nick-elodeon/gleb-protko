@@ -14,7 +14,8 @@ import { userActor, SYSTEM } from "@/lib/mutate";
 import { redact } from "./redact";
 import { signState as signStateShared, verifyState as verifyStateShared, stateKey, type SignedState } from "@/lib/integrations/state";
 
-export type OAuthKind = "meta" | "threads";
+/** `meta_inbox` (0056, «Каналы»): the same Meta login with the messaging permissions — pages and Instagram accounts for the inbox. */
+export type OAuthKind = "meta" | "threads" | "meta_inbox";
 export const OAUTH_NONCE_COOKIE = "gp_oauth_n";
 
 const threadsApp = () => ({ id: process.env.THREADS_APP_ID, secret: process.env.THREADS_APP_SECRET });
@@ -23,6 +24,7 @@ const metaApp = () => ({ id: env().META_APP_ID, secret: env().META_APP_SECRET })
 export function oauthStatus(): Record<OAuthKind, { configured: boolean; reason: string | null }> {
   const m = metaApp(), t = threadsApp();
   return {
+    meta_inbox: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Вход через Meta ещё не включён на сервере (приложение Meta). Это настраивает исполнитель." },
     meta: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Публикацию в Instagram и Facebook ещё не включили на сервере. Это настраивает исполнитель — нажмите «Передать исполнителю»." },
     threads: t.id && t.secret ? { configured: true, reason: null } : { configured: false, reason: "Публикацию в Threads ещё не включили на сервере. Это настраивает исполнитель — нажмите «Передать исполнителю»." },
   };
@@ -39,6 +41,8 @@ export function verifyState(state: string, nonce: string | undefined, now = Date
 
 export const META_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish", "instagram_manage_insights", "read_insights"];
 export const THREADS_SCOPES = ["threads_basic", "threads_content_publish"];
+/** «Каналы»: read and answer Messenger and Instagram Direct of the chosen pages, subscribe the page to the message webhooks. */
+export const INBOX_SCOPES = ["pages_show_list", "pages_manage_metadata", "pages_messaging", "instagram_basic", "instagram_manage_messages", "business_management"];
 
 export function authUrl(kind: OAuthKind, state: string): string {
   if (kind === "threads") {
@@ -47,7 +51,7 @@ export function authUrl(kind: OAuthKind, state: string): string {
     return u.toString();
   }
   const u = new URL(`https://www.facebook.com/${env().META_GRAPH_VERSION}/dialog/oauth`);
-  u.search = new URLSearchParams({ client_id: metaApp().id ?? "", redirect_uri: redirectUri(), scope: META_SCOPES.join(","), response_type: "code", state, auth_type: "rerequest" }).toString();
+  u.search = new URLSearchParams({ client_id: metaApp().id ?? "", redirect_uri: redirectUri(), scope: (kind === "meta_inbox" ? INBOX_SCOPES : META_SCOPES).join(","), response_type: "code", state, auth_type: "rerequest" }).toString();
   return u.toString();
 }
 

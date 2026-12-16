@@ -30,7 +30,8 @@ export async function POST(req: Request, { params }: Ctx) {
     if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"))) return new Response("bad signature", { status: 401 });
   } else if (provider === "tg-polar" || provider === "tg-homestory") {
     if (!keyOk(req.headers.get("x-telegram-bot-api-secret-token"))) return new Response("forbidden", { status: 401 });
-  } else if (provider === "email" || provider === "altegio") {
+  } else if (provider === "email" || provider === "altegio" || provider === "wa360") {
+    // wa360: WhatsApp through 360dialog (same payload as Meta, no Meta signature): the secret key in the URL set by «Каналы»
     if (!keyOk(u.searchParams.get("key"))) return new Response("forbidden", { status: 401 });
   } else return new Response("unknown provider", { status: 404 });
 
@@ -40,6 +41,7 @@ export async function POST(req: Request, { params }: Ctx) {
 
   try {
     if (provider === "meta") await handleMeta(payload);
+    else if (provider === "wa360") { if (payload.object === "whatsapp_business_account") await handleMeta(payload); }
     else if (provider === "tg-polar") await handleTelegramClient("polar", payload as never);
     else if (provider === "tg-homestory") await handleTelegramClient("homestory", payload as never);
     else if (provider === "email") await handleEmail(payload as never);

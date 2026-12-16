@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox"];
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox", "channels"];
 export const CY = /[А-Яа-яЁё]/;
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
@@ -83,7 +83,7 @@ export function usedKeys(root = ROOT) {
 /** Склонять ли ключ динамически (имя собирается в коде): такие ключи не считаются «неиспользуемыми». */
 // content.wp4.threads.phase.: the key is returned by genPhase() (lib/content/wp4/threads-state.ts) and translated in the Threads view
 // content.el. / decisions.postCard.fmt.: element names and format words picked from a table (editor/element-name.ts, approvals/post-label.ts)
-export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label.", "content.cal.", "content.wp4.threads.phase.", "content.el.", "decisions.postCard.fmt."];
+export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label.", "content.cal.", "content.wp4.threads.phase.", "content.el.", "decisions.postCard.fmt.", "channels.kind.", "channels.service."];
 
 /** Список LV на вычитку: ключи без LV (экран показывает RU) и ключи с черновиком LV. */
 export function lvReviewList(root = ROOT, sources = {}) {

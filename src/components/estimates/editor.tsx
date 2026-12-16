@@ -536,7 +536,12 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
   }, []);
   // a click into a cell ends the row selection; a click into empty space too
   useEffect(() => {
-    const down = (e: PointerEvent) => { const el = e.target as HTMLElement; if (!el.closest?.("[data-handle]") && !el.closest?.("[data-floating]") && !el.closest?.('[role="menu"]')) setSel(null); };
+    const down = (e: PointerEvent) => {
+      const el = e.target as HTMLElement;
+      if (!el.closest?.("[data-handle]") && !el.closest?.("[data-floating]") && !el.closest?.('[role="menu"]')) setSel(null);
+      // owner 17.12: a click on an empty place hides the formula and brings back the hint (a click on a number selects it again on focus)
+      if (!el.closest?.("[data-fx-bar]") && !el.closest?.("[data-fx-card]") && !el.closest?.("[data-floating]") && !el.closest?.('[role="menu"]') && !el.closest?.("[data-bar-sel]")) barStore.clear();
+    };
     document.addEventListener("pointerdown", down);
     return () => document.removeEventListener("pointerdown", down);
   }, []);

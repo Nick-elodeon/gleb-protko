@@ -62,6 +62,8 @@ export class BarStore {
   select(snap: BarSnap, api: { current: BarApi }) { const moved = this.snap?.id !== snap.id; this.api = api; if (moved || !same(this.snap, snap)) { this.snap = snap; this.emit(); } }
   /** The selected cell re-rendered (its value / formula changed). */
   sync(snap: BarSnap) { if (this.snap?.id === snap.id && !same(this.snap, snap)) { this.snap = snap; this.emit(); } }
+  /** A click on an empty place: nothing selected, the bar shows its hint again. */
+  clear() { if (this.snap) { this.snap = null; this.api = null; this.emit(); } }
   /** The cell is gone (row removed, window collapsed). */
   drop(id: string) { if (this.snap?.id === id) { this.snap = null; this.api = null; this.emit(); } }
 }

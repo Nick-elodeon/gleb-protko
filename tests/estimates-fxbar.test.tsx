@@ -2,7 +2,7 @@
 /**
  * The formula bar of the estimate editor (owner 16.12, «как в Excel»): the selected cell's formula whole in a wide input pinned at the
  * top; Enter applies it through the cell's own commit (qty + `qf`, autosave), Esc cancels, a broken formula says why and saves nothing,
- * «вернуть расчёт» brings the system value back. Empty state: «Выберите ячейку — здесь будет её формула».
+ * «вернуть расчёт» brings the system value back. Empty state: «Нажмите на число — здесь появится его формула».
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
@@ -76,7 +76,7 @@ describe("the formula bar in the editor", () => {
   it("empty state, then selecting a cell shows its name, the whole formula and the result", async () => {
     await mount(filled());
     expect(q("[data-fx-bar]")).not.toBeNull();
-    expect(q("[data-fx-bar-empty]")?.textContent).toContain("Выберите ячейку — здесь будет её формула");
+    expect(q("[data-fx-bar-empty]")?.textContent).toContain("Нажмите на число — здесь появится его формула");
     await focus(cell("Darbs · Skaits"));
     expect(q("[data-fx-bar-name]")?.textContent).toBe("Logs 1 · Tills Peri Tull · Darbs · Skaits");
     const doc = filled();
@@ -89,6 +89,15 @@ describe("the formula bar in the editor", () => {
     if (tg) { await act(async () => { tg.click(); }); expect(q("[data-fx-bar-why]")?.textContent?.length).toBeGreaterThan(5); }
     // Tab to the next cell: the bar follows
     await focus(cell("Darbs · Cena"));
+    expect(q("[data-fx-bar-name]")?.textContent).toBe("Logs 1 · Tills Peri Tull · Darbs · Cena");
+    // owner 17.12: a click on an empty place hides the formula, the hint comes back
+    await act(async () => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(q("[data-fx-bar-name]")).toBeNull();
+    expect(q("[data-fx-bar-empty]")?.textContent).toContain("Нажмите на число");
+    // a click into the bar itself keeps the cell (in the browser the empty click blurs the cell; here blur it by hand)
+    cell("Darbs · Cena").blur();
+    await focus(cell("Darbs · Cena"));
+    await act(async () => { q("[data-fx-bar]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(q("[data-fx-bar-name]")?.textContent).toBe("Logs 1 · Tills Peri Tull · Darbs · Cena");
   });
 

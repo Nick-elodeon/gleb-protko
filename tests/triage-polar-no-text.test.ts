@@ -39,23 +39,20 @@ async function dialog(business: "polar" | "homestory", text: string, language = 
   convId = v.id;
 }
 
-describe("триаж Polar без текста клиента", () => {
-  it("manual polar_no_text: модель не вызвана, ai_runs нет, карточки нет, язык взят из контакта", async () => {
+describe("триаж Polar (16.12: текст читается, здоровье — нет)", () => {
+  // 16.12: владелец отменил S9 для разбора входящего — сообщения Polar читает ИИ (чтобы администратор видел суть и ничего не терялось).
+  it("Polar: разбор читает текст (решение владельца 16.12), черновик — в «Решения»", async () => {
     await dialog("polar", "Сколько стоит купель?", "lv");
     const f = fixture(() => good); client.setFixtureClient(f.client);
     const r = await triage.triageConversation(convId, { kind: "user", id: ownerId });
-    expect(r).toMatchObject({ mode: "manual", reason: "polar_no_text", runId: null });
-    expect((r as { reasonText: string }).reasonText).toMatch(/LV/);
-    expect((r as { reasonText: string }).reasonText).toMatch(/сами/);
-    expect(f.calls).toHaveLength(0);
-    expect(await D().select().from(S().aiRuns)).toHaveLength(0);
-    expect((await D().select().from(S().approvals).where(eq(S().approvals.kind, "message.send")))).toHaveLength(0);
+    expect(r.mode).toBe("ai");
+    expect(f.calls).toHaveLength(1);
   });
 
-  it("повтор с force тоже не читает текст", async () => {
-    await dialog("polar", "Привет");
+  it("Polar: слова о здоровье по-прежнему не уходят в модель (шлюз)", async () => {
+    await dialog("polar", "У меня болит спина, можно в купель?");
     const f = fixture(() => good); client.setFixtureClient(f.client);
-    expect(await triage.triageConversation(convId, { kind: "user", id: ownerId }, { force: true })).toMatchObject({ reason: "polar_no_text" });
+    expect(await triage.triageConversation(convId, { kind: "user", id: ownerId }, { force: true })).toMatchObject({ mode: "manual", reason: "special_category" });
     expect(f.calls).toHaveLength(0);
   });
 

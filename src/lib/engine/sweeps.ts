@@ -18,7 +18,6 @@ import { runRuleSweeps, requeueStaleRuns } from "./dispatcher";
 import { sweepDeletedFiles } from "./files";
 
 const MIN = 60_000, H = 60 * MIN, D = 24 * H;
-const SLA_MS = 15 * MIN;
 
 let sweepNow: Date | null = null;
 async function put<N extends AnyEventName>(name: N, p: EventPayload<N>): Promise<boolean> {
@@ -86,18 +85,24 @@ export async function sweepTasks(now: Date): Promise<number> {
   return n;
 }
 
-/** conversation.sla_breached: SLA 100 % (level 1) and 200 % (level 2), not older than 2 days. */
+/**
+ * conversation.sla_breached: «напомнить» (level 1, `slaDueAt` уже посчитан в рабочих минутах) и «ещё через N минут — владельцу»
+ * (level 2, минуты эскалации бизнеса, тоже только рабочее время), not older than 2 days. Настройки — «Распределение».
+ */
 export async function sweepSla(now: Date): Promise<number> {
   if (!(await live("crm.sla_escalation"))) return 0;
   const C = schema.conversations;
   const rows = await db().select({ id: C.id, slaDueAt: C.slaDueAt, business: C.business }).from(C)
     .where(and(eq(C.status, "open"), lte(C.slaDueAt, now), gt(C.slaDueAt, new Date(now.getTime() - 2 * D))));
   let n = 0;
+  const { routingSettings } = await import("../crm/routing");
+  const { addWorkingMinutes, workingMinutesBetween } = await import("../crm/working-hours");
   for (const r of rows) {
     const due = r.slaDueAt!;
-    const minutes = Math.round((now.getTime() - due.getTime() + SLA_MS) / MIN);
+    const cfg = await routingSettings(r.business);
+    const minutes = cfg.reminderMin + workingMinutesBetween(due, now, cfg.hours);
     if (await put("conversation.sla_breached", { data: { minutes, level: 1 }, entity: { type: "conversation", id: r.id }, business: r.business, dedupeKey: `sla:${r.id}:${due.toISOString()}:1` })) n++;
-    if (now.getTime() >= due.getTime() + SLA_MS
+    if (now.getTime() >= addWorkingMinutes(due, cfg.escalationMin, cfg.hours).getTime()
       && await put("conversation.sla_breached", { data: { minutes, level: 2 }, entity: { type: "conversation", id: r.id }, business: r.business, dedupeKey: `sla:${r.id}:${due.toISOString()}:2` })) n++;
   }
   return n;

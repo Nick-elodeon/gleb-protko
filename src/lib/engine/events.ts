@@ -25,6 +25,10 @@ export type EngineEvents = {
   /** engine: a run failed for good / an event could not be dispatched after 5 attempts */
   "automation.run_failed": { ruleKey: string; runId: string; error: string };
   "event.dispatch_failed": { eventId: number; name: string; error: string };
+  /** 16.12 «Входящие»: диалог передан человеку («Передать другому», «Принять»). */
+  "conversation.assigned": { assigneeId: string; previousId: string | null };
+  /** 16.12 «Входящие»: новое сообщение клиента (для пуша ответственному / владельцам; без текста клиента). */
+  "inbox.new_message": { conversationId: string; messageId: string; assigneeId: string | null };
 };
 export type AnyEvents = DomainEvents & EngineEvents;
 export type AnyEventName = keyof AnyEvents;

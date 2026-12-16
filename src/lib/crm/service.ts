@@ -18,6 +18,10 @@ import { getSetting } from "../settings";
 import { revokeAllMarketing } from "../consent/service";
 import { isStopMessage } from "../consent/purposes";
 import { applyUnsubscribeIntent } from "../consent/unsubscribe";
+import { routingSettings } from "./routing";
+import { addWorkingMinutes } from "./working-hours";
+import { autoLead, notifyNewMessage, suggestLead } from "./leads";
+import { routingAutoReply } from "./autoreply";
 
 type Channel = Conversation["channel"];
 const now = () => new Date();
@@ -110,7 +114,15 @@ export async function findOrCreateContact(business: Business, source: Channel, h
 // ------------------------------------------------------------------ inbox
 
 const WINDOW_MS = 24 * 3600_000;
-const SLA_MS = 15 * 60_000;
+
+/**
+ * Когда истекает время первого ответа: «Напомнить через N минут» бизнеса, считая только рабочие часы (ночью и в выходной таймер
+ * стоит и начинается в момент открытия). Настройки — «Распределение» (`inbox_routing`).
+ */
+export async function slaDueFor(business: Business, at: Date): Promise<Date> {
+  const cfg = await routingSettings(business);
+  return addWorkingMinutes(at, cfg.reminderMin, cfg.hours);
+}
 
 /** Store an inbound message; idempotent by provider message id. */
 export async function ingestInbound(p: {
@@ -130,12 +142,13 @@ export async function ingestInbound(p: {
   }
   const contact = await findOrCreateContact(p.business, p.channel, p.contact);
   const cv = schema.conversations;
-  const [existing] = await db().select({ id: cv.id }).from(cv).where(and(eq(cv.channel, p.channel), eq(cv.externalId, p.threadId), eq(cv.business, p.business)));
+  const [existing] = await db().select({ id: cv.id, status: cv.status }).from(cv).where(and(eq(cv.channel, p.channel), eq(cv.externalId, p.threadId), eq(cv.business, p.business)));
   const preview = (p.text || (p.attachments?.length ? "Вложение" : "")).slice(0, 140);
+  const slaDue = quiet ? null : await slaDueFor(p.business, at);
   const [conv] = await db().insert(cv).values({
     business: p.business, channel: p.channel, externalId: p.threadId, contactId: contact.id,
     status: "open", unread: quiet ? 0 : 1, lastMessageAt: at, lastPreview: preview,
-    windowEndsAt: new Date(at.getTime() + WINDOW_MS), slaDueAt: quiet ? null : new Date(at.getTime() + SLA_MS),
+    windowEndsAt: new Date(at.getTime() + WINDOW_MS), slaDueAt: slaDue,
   }).onConflictDoUpdate({
     target: [cv.channel, cv.externalId, cv.business],
     set: quiet
@@ -144,7 +157,7 @@ export async function ingestInbound(p: {
       : {
         status: "open", unread: sql`${cv.unread} + 1`, lastMessageAt: at, lastPreview: preview,
         windowEndsAt: new Date(at.getTime() + WINDOW_MS),
-        slaDueAt: sql`coalesce(${cv.slaDueAt}, ${new Date(at.getTime() + SLA_MS).toISOString()}::timestamptz)`,
+        slaDueAt: sql`coalesce(${cv.slaDueAt}, ${slaDue!.toISOString()}::timestamptz)`,
       },
   }).returning();
   // The message and `conversation.message_received` commit together (wave 2A: consumers crm.new_lead, hs.lead_reply).
@@ -170,6 +183,19 @@ export async function ingestInbound(p: {
   if (msg && p.text) await applyUnsubscribeIntent({ contactId: contact.id, business: p.business, channel: p.channel, text: p.text, messageId: msg.id }).catch((e) => console.error("[unsubscribe]", e));
   // Rule «новая заявка»: first message of a new dialog gets a call-back task (rules are tuned in Settings). Engine: crm.new_lead.
   if (!existing && !(await legacySilenced("new_lead"))) await newLeadTask({ conversationId: conv.id, contactId: contact.id, contactName: contact.name, business: p.business, at }).catch((e) => console.error("[rules] new_lead", e));
+  if (msg) {
+    // 16.12: первая переписка человека без открытой сделки — сразу заявка «Новая» (ждёт «Принять»), предложение правилами сразу,
+    // ИИ уточнит его в разборе входящего. Новый диалог или снова открытый (был закрыт).
+    let lead: { dealId: string } | null = null;
+    if (!existing || existing.status === "closed") {
+      lead = await autoLead({ business: p.business, contact, conversationId: conv.id, channel: p.channel, at }).catch((e) => { console.error("[leads] auto", e); return null; });
+      if (lead) await suggestLead(conv.id, null, at).catch((e) => console.error("[leads] suggest", e));
+    }
+    // уведомление для пуша: новая заявка → `lead`, иначе → `new_message` (+ событие inbox.new_message)
+    await notifyNewMessage({ conversation: conv, contactName: contact.name, preview, messageId: msg.id, lead: Boolean(lead) }).catch((e) => console.error("[leads] new_message", e));
+    // Ночь / выходной: один автоответ за закрытый период (шаблон бизнеса, обычный путь отправки).
+    await routingAutoReply(conv.id, at).catch((e) => console.error("[autoreply]", (e as Error).message));
+  }
   await kickEngine();
   return { duplicate: false as const, conversation: conv, message: msg, contact };
 }

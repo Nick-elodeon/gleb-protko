@@ -113,7 +113,7 @@ async function noAiContacts(ids: string[]): Promise<boolean> {
 }
 
 /** Why this context may not go to a model (C3/C4, no_ai), or null. */
-async function contextBlock(ctx: ContextPack): Promise<{ reason: ManualReason; issues: string[] } | null> {
+async function contextBlock(ctx: ContextPack, agentKey?: string): Promise<{ reason: ManualReason; issues: string[] } | null> {
   const scan = scanForForbidden(ctx.facts);
   const untrustedSpecial = (ctx.untrusted ?? []).some((u) => textHasSpecialCategory(u.text));
   const classes = ctx.classes ?? [];
@@ -122,7 +122,7 @@ async function contextBlock(ctx: ContextPack): Promise<{ reason: ManualReason; i
   }
   if (await noAiContacts(ctx.contactIds ?? [])) return { reason: "no_ai_contact", issues: [] };
   // S9: a Polar client's text never reaches a model; nothing of the context is stored either.
-  if (await polarTextBlocked({ contactIds: ctx.contactIds })) return { reason: "polar_client", issues: [] };
+  if (await polarTextBlocked({ contactIds: ctx.contactIds, agentKey })) return { reason: "polar_client", issues: [] };
   return null;
 }
 
@@ -212,7 +212,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
   }).returning({ id: schema.aiRuns.id });
   const aiRunId = row.id;
 
-  const block = await contextBlock(ctx);
+  const block = await contextBlock(ctx, def.key);
   const manualReason: ManualReason | null = opts.forceManual ? "forced" : block?.reason ?? null;
   if (manualReason) {
     // C3/no_ai: nothing of the context is stored in ai_runs.input.

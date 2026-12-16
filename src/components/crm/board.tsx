@@ -8,6 +8,8 @@ import { api as request, errorMessage } from "@/lib/api-client";
 import { t } from "@/i18n";
 
 export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory";
+  /** «Заявки» (16.12): чипы изделий, инициалы ответственного, вторая пометка (просрочка ответа) и пометка «ИИ предложил». */
+  chips?: string[]; owner?: string | null; alert?: string; ai?: string;
   /** Этапы, куда карточку можно перенести (у химчистки нет «Замера» и «КП», у пошива нет «Забора»). Без списка — любые колонки. */
   allowed?: string[] };
 /** `count`/`sum` — итоги этапа с сервера, когда на доске показана только часть карточек (большие перенесённые воронки). */
@@ -69,10 +71,14 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
                     className={clsx("group cursor-grab rounded-[10px] border border-line bg-white p-3 active:cursor-grabbing rail", c.biz === "polar" ? "rail-polar" : "rail-homestory")}>
                     <Link href={c.href} className="block text-sm font-semibold leading-snug hover:text-primary">{c.title}</Link>
                     <div className="mt-0.5 truncate text-xs text-muted">{c.sub}</div>
+                    {c.chips && c.chips.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{c.chips.map((x) => <span key={x} className="rounded-full border border-line px-1.5 text-micro text-muted">{x}</span>)}</div>}
+                    {c.ai && <div className="mt-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-micro font-semibold text-primary" data-ai-pending>{c.ai}</div>}
+                    {c.alert && <div className="mt-1.5 rounded bg-bad/10 px-1.5 py-0.5 text-micro font-semibold text-bad-text" data-overdue>{c.alert}</div>}
                     <div className="mt-2.5 flex items-center gap-2 text-xs">
                       {c.value > 0 && <Money value={c.value} className="font-semibold" />}
                       {c.flag && <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn-text">{c.flag}</span>}
                       <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad-text" : "text-muted")} title={t("clients.board.dneyNaEtape")}>{t("clients.board.dn", { days: c.days })}</span>
+                      {c.owner && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-stone-2 text-micro font-semibold" title={c.owner}>{c.owner.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>}
                     </div>
                     <select aria-label={t("clients.board.perenestiNaEtap")} value={c.stage} onChange={(e) => move(c.id, e.target.value)}
                       className="mt-2 w-full rounded-md border border-line bg-stone px-2 py-1 text-xs text-muted md:sr-only md:focus:not-sr-only md:group-hover:not-sr-only">

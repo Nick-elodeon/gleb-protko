@@ -22,11 +22,12 @@ describe("правило «сделка следует за заказом» (ч
   it("пошив: дата замера → «Замер назначен», размеры → «Замер выполнен», КП отправлено → «КП отправлено», деньги → «Предоплата»", () => {
     expect(dealTargetFromOrders("hs_sewing", [f()]).stageKey).toBeNull();
     expect(dealTargetFromOrders("hs_sewing", [f({ measureAt: new Date() })]).stageKey).toBe("measure_set");
-    expect(dealTargetFromOrders("hs_sewing", [f({ measured: true })]).stageKey).toBe("measured");
-    expect(dealTargetFromOrders("hs_sewing", [f({ quote: "draft" })]).stageKey).toBe("measured");
+    expect(dealTargetFromOrders("hs_sewing", [f({ measured: true })]).stageKey).toBe("measure_set");
+    expect(dealTargetFromOrders("hs_sewing", [f({ quote: "draft" })]).stageKey).toBe("measure_set");
     expect(dealTargetFromOrders("hs_sewing", [f({ quote: "sent" })]).stageKey).toBe("quote");
     expect(dealTargetFromOrders("hs_sewing", [f({ quote: "accepted", paidCents: 60000 })]).stageKey).toBe("prepaid");
-    expect(dealTargetFromOrders("hs_sewing", [f({ stage: "in_work" })]).stageKey).toBe("prepaid");
+    expect(dealTargetFromOrders("hs_sewing", [f({ stage: "in_work" })]).stageKey).toBe("production");
+    expect(dealTargetFromOrders("hs_sewing", [f({ stage: "delivery" })]).stageKey).toBe("montage");
   });
   it("химчистка: КП → «Оценка отправлена», забор → «Забор назначен»; заказ другого вида этап не двигает", () => {
     expect(dealTargetFromOrders("hs_cleaning", [f({ kind: "cleaning", quote: "sent" })]).stageKey).toBe("estimate");
@@ -118,7 +119,7 @@ describe("сделка следует за заказом (база)", () => {
     const o = await svc.createOrder({ kind: "sewing", contactId: c.id, dealId: deal.id, address: "Rīga", measureAt: new Date(Date.now() + 86_400_000), stage: "measure", actor: "Глеб" });
     expect((await stageOf(deal.id)).stage).toBe("hs_sewing:measure_set");
     await orders.updateOrderFields(o.id, { items: [{ room: "Гостиная", windows: 1, kind: "Портьеры", widthCm: 300, heightCm: 260 }] }, "Глеб");
-    expect((await stageOf(deal.id)).stage).toBe("hs_sewing:measured");
+    expect((await stageOf(deal.id)).stage).toBe("hs_sewing:measure_set");
     const q = await quote.createQuote(o.id, { name: "Глеб" });
     await quote.updateDraft(q.id, { lines: [{ title: "Портьеры", qty: 1, unit: "шт", price: 1200 }], discountPercent: 0, discountLabel: "", prepayPercent: 50, terms: "", language: "ru", validUntil: null });
     await quote.sendQuote(q.id, { name: "Глеб" });
@@ -130,7 +131,7 @@ describe("сделка следует за заказом (база)", () => {
     for (const st of ["prepaid", "in_work", "ready", "delivery", "done"] as const) await svc.moveOrder(o.id, st, { actor: "Глеб" });
     const won = await stageOf(deal.id);
     expect(won.status).toBe("won");
-    expect(won.stage).toBe("hs_sewing:prepaid");
+    expect(won.stage).toBe("hs_sewing:montage");
     const acts = await D().select().from(S().activities).where(eq(S().activities.ref, `deal:${deal.id}`));
     expect(acts.some((a) => a.text.includes(`по заказу №${o.number}`))).toBe(true);
   });
@@ -141,7 +142,7 @@ describe("сделка следует за заказом (база)", () => {
     const feed = await import("@/lib/activity/feed");
     const page = await feed.activityFeed(owner, { type: "deal", id: d.id });
     const notes = page.items.filter((i) => i.kind === "change" && i.action === "note").map((i) => (i as { summary: string }).summary);
-    expect(notes.some((t) => t.includes("Замер выполнен") && t.includes("по заказу"))).toBe(true);
+    expect(notes.some((t) => t.includes("Смета отправлена") && t.includes("по заказу"))).toBe(true);
     expect(page.has.changes).toBe(true);
   });
 

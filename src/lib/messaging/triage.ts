@@ -3,6 +3,10 @@
  * client's language from the knowledge base and the catalog. Nothing is sent: the draft becomes an approval `message.send`
  * («Решения») and a «Подставить ответ» button in the dialog. A client with «не обрабатывать ИИ» and any text with signs of health
  * never reaches the model (gateway: `no_ai_contact` / `special_category`) — the person answers by hand.
+ * 16.12 (переезд из Bitrix): the same run suggests the service of the request, the product kinds, «не заявка» and a confidence;
+ * the code adds the responsible person (on shift, load, who handled the client) and the Polar health flag (`lib/crm/leads`).
+ * Polar: the owner reversed S9 for this agent only — Polar messages go to the model; health words still never do, and the model
+ * never answers a medical question (no verdict, the admin checks contraindications).
  * Validator (code): money, terms, promises and links in the draft must come from the catalog and the knowledge base.
  */
 import { and, desc, eq } from "drizzle-orm";
@@ -14,15 +18,18 @@ import { REFUSAL_TEXT } from "../ai";
 import type { ManualReason } from "../ai/run-agent";
 import { loadFeatureFlags } from "../auth/flags";
 import { polarTextBlocked } from "../ai/polar-text";
+import { PRODUCT_KINDS } from "../crm/services";
 import { requestApproval } from "../approvals";
 import { deliverMany } from "../notify";
 import { withTx, type Actor } from "../mutate";
 import { stageLabel, ORDER_STAGE_LABEL } from "../crm/constants";
 import { dm, hm } from "../time";
 import { checkReply, type Corpus } from "./guard";
+import { suggestLead } from "../crm/leads";
 import { loadCorpus, threadMessages, lastInbound } from "./facts";
 import { runRepairing } from "./run";
 import { fingerprintOf } from "./kinds";
+import { listServices } from "../crm/services";
 
 export const TriageInput = z.object({ conversationId: z.string().uuid(), repair: z.string().max(1500).optional() });
 export type TriageInput = z.infer<typeof TriageInput>;
@@ -38,6 +45,10 @@ export const TriageOutput = z.object({
   summary: z.string().min(3).max(240).meta({ title: "Суть", description: "Одно предложение для сотрудника, по-русски" }),
   reply: z.string().max(900).meta({ title: "Черновик ответа", description: "На языке клиента. Пустая строка, если отвечать должен человек (жалоба, деньги, здоровье, неясно)" }),
   next_action: z.string().max(200).meta({ title: "Следующий шаг", description: "Что сделать сотруднику, по-русски" }),
+  service: z.string().max(40).optional().meta({ title: "Услуга", description: "Ключ услуги из facts.services, к которой относится заявка" }),
+  product_kinds: z.array(z.enum(PRODUCT_KINDS)).max(5).optional().meta({ title: "Изделия", description: "Только для услуги order: какие изделия упоминает клиент" }),
+  not_lead_reason: z.string().max(160).optional().meta({ title: "Не заявка", description: "Пусто, если это клиент. Иначе коротко по-русски: поставщик, реклама, спам, сотрудник" }),
+  confidence: z.number().min(0).max(1).optional().meta({ title: "Уверенность", description: "0–1: насколько уверен в услуге и в том, что это заявка" }),
 });
 export type TriageOutput = z.infer<typeof TriageOutput>;
 
@@ -49,6 +60,8 @@ export const TRIAGE_RULES = [
   "Если сообщение — жалоба, спор о деньгах, вопрос о здоровье или непонятно, что хочет клиент: reply = пустая строка, а в next_action напиши, что сделать человеку.",
   "Не подписывайся именем человека и не пиши, что ты ИИ: подпись добавит сотрудник.",
   "Если в facts есть поле repair — прошлый ответ был отклонён проверкой по этой причине: исправь именно это.",
+  "Определи услугу заявки: service = ключ из facts.services. Для order перечисли изделия (product_kinds): curtains — шторы и тюль, roman — римские, blinds — жалюзи, рулонные, плиссе, cornices — карнизы, montage — монтаж. Если пишет поставщик, реклама, спам или сотрудник — заполни not_lead_reason; иначе оставь пустым. confidence — твоя уверенность от 0 до 1.",
+  "Никогда не отвечай на вопросы о здоровье, болезнях, беременности, давлении, сердце и противопоказаниях и не говори, можно ли клиенту сауну или купель: reply = пустая строка, next_action — «проверить противопоказания».",
 ].join("\n");
 
 async function contextOf(conversationId: string, repair?: string): Promise<ContextPack> {
@@ -67,6 +80,7 @@ async function contextOf(conversationId: string, repair?: string): Promise<Conte
   return {
     facts: {
       business: conv.business, channel: conv.channel, client_language: contact?.language ?? "lv",
+      services: (await listServices([conv.business])).map((x) => ({ key: x.key, name: x.nameRu })),
       catalog: corpus.catalog.map(({ name, unit, price, durationMin }) => ({ name, unit, price, ...(durationMin ? { durationMin } : {}) })),
       knowledge, hours_and_rules: corpus.extra ?? [],
       open_deals: deals.map((d) => stageLabel(d.stage, d.business)), recent_orders: orders.map((o) => ORDER_STAGE_LABEL[o.stage]),
@@ -111,21 +125,27 @@ export async function triageConversation(conversationId: string, actor: Actor, o
   if (!last) return { mode: "manual", runId: null, reason: "no_message", reasonText: "В диалоге нет сообщений клиента." };
   const [conv] = await db().select().from(schema.conversations).where(eq(schema.conversations.id, conversationId));
   if (!conv) return { mode: "manual", runId: null, reason: "no_message", reasonText: "Диалог не найден." };
-  // S9 (03-spec §8): the text of a Polar client never goes to the model (health may be in it). Language comes from the contact; the person answers by hand.
-  // One switch brings the old behaviour back: the flag `ai.polar_triage_text` (off by default, health words still stop the model in the gateway).
-  // Same rule for a HomeStory dialog of a person who is also a Polar client (Polar dialogs, deals or the Polar mark on the contact).
-  if (await polarTextBlocked({ business: conv.business, contactIds: [conv.contactId] })) {
+  // 16.12: S9 reversed by the owner for this agent (`POLAR_TEXT_AGENTS` in polar-text: Polar text may go to the model; health words are
+  // still stopped by the gateway). Removing `inbound_triage` from that list brings the old manual path back here.
+  if (await polarTextBlocked({ business: conv.business, contactIds: [conv.contactId], agentKey: "inbound_triage" })) {
     const [c] = await db().select({ language: schema.contacts.language }).from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
+    await suggestLead(conversationId, null).catch((e) => console.error("[triage] lead rules", (e as Error).message));
     return { mode: "manual", runId: null, reason: "polar_no_text", reasonText: `Клиенты Polar: ИИ их сообщения не читает. Язык клиента: ${(c?.language ?? "lv").toUpperCase()}. Ответьте сами.` };
   }
   const r = await runRepairing<TriageInput, TriageOutput>("inbound_triage", { type: "conversation", id: conversationId }, { conversationId }, actor,
     { business: conv.business, idempotencyKey: opts.force ? `triage:${last.id}:${Date.now()}` : `triage:${last.id}` });
   if (r.mode === "manual" || !r.output) {
+    // the request still gets a suggestion: rules (service by keywords, responsible person, health flag)
+    await suggestLead(conversationId, null).catch((e) => console.error("[triage] lead rules", (e as Error).message));
     return { mode: "manual", runId: r.runId, reason: r.reason ?? "ai_failed", reasonText: r.reasonText ?? REFUSAL_TEXT.ai_failed };
   }
   const out = r.output;
+  await suggestLead(conversationId, { service: out.service, product_kinds: out.product_kinds, not_lead_reason: out.not_lead_reason, confidence: out.confidence })
+    .catch((e) => console.error("[triage] lead", (e as Error).message));
   let approvalId: string | null = null;
-  if (out.reply.trim() && !r.reused) {
+  // Polar: a draft that touches health is never offered (the model must not give a medical answer; the admin answers by hand).
+  const medical = conv.business === "polar" && textHasSpecialCategory(out.reply);
+  if (out.reply.trim() && !r.reused && !medical) {
     const [contact] = await db().select({ name: schema.contacts.name }).from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
     const version = await fingerprintOf(conversationId);
     const ap = await withTx((tx) => requestApproval(tx, {

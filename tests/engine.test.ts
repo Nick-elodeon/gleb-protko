@@ -385,9 +385,10 @@ describe("levels and engine-only rules", () => {
     expect(owner.filter((n) => n.entityId === late.id)).toHaveLength(1);
   });
 
-  it("crm.sla_escalation: 100 % to the owner (no assignee), 200 % once more", async () => {
+  it("crm.sla_escalation: reminder to the owner (no assignee), escalation after 30 more working minutes once more", async () => {
     const c = await contact("polar");
-    const [conv] = await dbm.db().insert(T().conversations).values({ business: "polar", channel: "whatsapp", externalId: "sla-1", contactId: c.id, status: "open", slaDueAt: new Date(NOW.getTime() - 20 * 60_000) }).returning();
+    // 16.12 «Распределение»: эскалация — через `escalation_min` (30) рабочих минут после напоминания; NOW = 12:00 Риги, Polar открыт
+    const [conv] = await dbm.db().insert(T().conversations).values({ business: "polar", channel: "whatsapp", externalId: "sla-1", contactId: c.id, status: "open", slaDueAt: new Date(NOW.getTime() - 40 * 60_000) }).returning();
     for (let i = 0; i < 2; i++) { await E.runSweeps(NOW); await drain(); }
     const n = await dbm.db().select().from(T().notifications).where(and(eq(T().notifications.entityId, conv.id), eq(T().notifications.userId, ownerId)));
     expect(n).toHaveLength(2);

@@ -1,48 +1,50 @@
 /**
- * /inbox при `ui.owner_v2` (03-spec §10.2 П9): чипы «Новые заявки · Ждут ответа · Все».
- * «Новые заявки» = открытые диалоги людей, которые появились в CRM за период «Сегодня» (месяц по сегодня): ТЕ ЖЕ люди, что считает `crmLeads`
- * (`lib/numbers`, число «Заявки»): человек считается по самой ранней из дат — контакт или его первая сделка.
+ * /inbox (Main.dc.html, 16.12): чипы «Новые · Мои · Ждут ответа · Все». Число на чипе = строкам списка под ним.
+ *  - «Новые» — открытые диалоги, чья заявка ждёт «Принять» (`inbox_leads.status = pending`);
+ *  - «Мои» — открытые диалоги, где ответственный — я;
+ *  - «Ждут ответа» — клиент написал, никто не ответил (идёт таймер первого ответа);
+ *  - «Все» — все диалоги бизнеса, и закрытые.
  */
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
-import { crmLeads, resolveRange, type CrmLeads } from "../numbers";
-import { newPeopleIdsSql } from "../numbers/leads";
-import { ymd } from "../time";
+import { t } from "@/i18n";
 
-export const INBOX_VIEWS_V2 = [
-  { key: "new", label: "Новые заявки" },
-  { key: "unread", label: "Ждут ответа" },
-  { key: "all", label: "Все" },
+export const INBOX_VIEWS = [
+  { key: "new", get label() { return t("inbox.view.new"); } },
+  { key: "mine", get label() { return t("inbox.view.mine"); } },
+  { key: "unread", get label() { return t("inbox.view.waiting"); } },
+  { key: "all", get label() { return t("inbox.view.all"); } },
 ] as const;
-export type InboxViewV2 = (typeof INBOX_VIEWS_V2)[number]["key"];
-export const isViewV2 = (v: string | undefined): v is InboxViewV2 => INBOX_VIEWS_V2.some((x) => x.key === v);
+export type InboxView = (typeof INBOX_VIEWS)[number]["key"];
+export const isInboxView = (v: string | undefined): v is InboxView => INBOX_VIEWS.some((x) => x.key === v);
 
-/** The SAME period as «Новые заявки» on «Сегодня» (month by today): the number of the chip = the number on the main screen. */
-export const NEW_LEADS_PRESET = "mtd" as const;
-export const newLeadsRange = (now = new Date()) => resolveRange(NEW_LEADS_PRESET, ymd(now), "today");
+const cv = schema.conversations;
+/** Диалоги с заявкой, которая ждёт «Принять». */
+export const pendingLeadConvs = (biz: Business[]): SQL =>
+  sql`${cv.id} in (select ${schema.inboxLeads.conversationId} from ${schema.inboxLeads} where ${schema.inboxLeads.status} = 'pending' and ${schema.inboxLeads.business} in ${biz} and ${schema.inboxLeads.conversationId} is not null)`;
 
-/** SQL: «новый человек» периода: ТОТ ЖЕ запрос, что считает `crmLeads` (одна функция в `lib/numbers/leads`). */
-export const newPeopleIds = (biz: Business[], range: ReturnType<typeof newLeadsRange>): SQL => newPeopleIdsSql(biz, range);
-
-/**
- * `new`/`unread`/`all` — ровно столько строк, сколько покажет список под чипом (аудит w6: «Новые заявки 2», а строка одна).
- * `leads` — число «Новые заявки» с «Сегодня» (люди, а не диалоги); `newNoDialog` — новые люди без открытого диалога
- * (форма сайта, клиент, заведённый вручную): список показывает о них отдельную строку со ссылкой.
- */
-export type InboxChipCounts = { new: number; unread: number; all: number; leads: CrmLeads; newNoDialog: number };
-
-export async function inboxChipCounts(biz: Business[], now = new Date()): Promise<InboxChipCounts> {
-  const range = newLeadsRange(now);
-  const cv = schema.conversations;
-  const [leads, rows] = await Promise.all([
-    crmLeads({ biz, unassigned: false }, range),
-    db().execute(sql`select count(*) filter (where status <> 'closed')::int as open, count(*)::int as total,
-        count(*) filter (where status <> 'closed' and sla_due_at is not null)::int as waiting,
-        count(*) filter (where status <> 'closed' and contact_id in ${newPeopleIds(biz, range)})::int as fresh,
-        count(distinct contact_id) filter (where status <> 'closed' and contact_id in ${newPeopleIds(biz, range)})::int as fresh_people
-      from ${cv} where business in ${biz}`) as unknown as Promise<{ open: number; total: number; waiting: number; fresh: number; fresh_people: number }[]>,
-  ]);
-  const r = rows[0];
-  return { new: r?.fresh ?? 0, unread: r?.waiting ?? 0, all: r?.total ?? 0, leads, newNoDialog: Math.max(0, (leads.value ?? 0) - (r?.fresh_people ?? 0)) };
+/** Условия списка для чипа (без фильтра канала). */
+export function viewConds(view: InboxView, biz: Business[], userId: string | null): SQL[] {
+  const c: SQL[] = [inArray(cv.business, biz)];
+  if (view !== "all") c.push(ne(cv.status, "closed"));
+  if (view === "new") c.push(pendingLeadConvs(biz));
+  if (view === "mine") c.push(userId ? eq(cv.assigneeId, userId) : sql`false`);
+  if (view === "unread") c.push(isNotNull(cv.slaDueAt));
+  return c;
 }
+
+export type InboxChipCounts = Record<InboxView, number>;
+
+export async function inboxChipCounts(biz: Business[], userId: string | null): Promise<InboxChipCounts> {
+  if (!biz.length) return { new: 0, mine: 0, unread: 0, all: 0 };
+  const out = {} as InboxChipCounts;
+  for (const v of INBOX_VIEWS) {
+    const [r] = await db().select({ n: sql<number>`count(*)::int` }).from(cv).where(and(...viewConds(v.key, biz, userId)));
+    out[v.key] = r?.n ?? 0;
+  }
+  return out;
+}
+
+/** Открытый вид по умолчанию: есть новые — «Новые», иначе ждут ответа — «Ждут ответа», иначе «Все». */
+export const defaultView = (c: InboxChipCounts): InboxView => (c.new > 0 ? "new" : c.unread > 0 ? "unread" : "all");

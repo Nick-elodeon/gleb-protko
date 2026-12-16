@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7417,
-    "lvDraft": 7417,
+    "ru": 7427,
+    "lvDraft": 7427,
     "lvMissing": 0
   },
   "draft": {
@@ -4503,6 +4503,7 @@
     "formulas.golden.window": "draft",
     "formulas.group.blind": "draft",
     "formulas.group.block": "draft",
+    "formulas.group.combo": "draft",
     "formulas.group.cornice": "draft",
     "formulas.group.curtain": "draft",
     "formulas.group.delivery": "draft",
@@ -4538,6 +4539,15 @@
     "formulas.slot.block.roman.work": "draft",
     "formulas.slot.block.tape": "draft",
     "formulas.slot.block.work": "draft",
+    "formulas.slot.combo.bottom": "draft",
+    "formulas.slot.combo.fabric": "draft",
+    "formulas.slot.combo.flat": "draft",
+    "formulas.slot.combo.lining": "draft",
+    "formulas.slot.combo.passes": "draft",
+    "formulas.slot.combo.pieces": "draft",
+    "formulas.slot.combo.tape": "draft",
+    "formulas.slot.combo.trim": "draft",
+    "formulas.slot.combo.work": "draft",
     "formulas.slot.cornice.brackets": "draft",
     "formulas.slot.cornice.rail": "draft",
     "formulas.slot.cornice.rows": "draft",

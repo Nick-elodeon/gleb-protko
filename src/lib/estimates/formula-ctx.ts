@@ -61,6 +61,10 @@ export const CTX_WORDS = {
   vat: { ru: "ндс", lv: "pvn", alias: [] },
   disc: { ru: "скидка", lv: "atlaide", alias: [] },
   list: { ru: "прайс", lv: "cenrādis", alias: [] },
+  // combined curtain (owner 16.12, №439): main fabric down to the join, the bottom band of another fabric
+  join: { ru: "стык", lv: "salaidums", alias: ["высота_стыка", "salaiduma_augstums"] },
+  flat: { ru: "плоская_ширина", lv: "plakanais_platums", alias: ["ширина_полотна"] },
+  deco: { ru: "с_декором", lv: "ar_dekoru", alias: ["с_бахромой"] },
 } as const satisfies Record<string, { ru: string; lv: string; alias: readonly string[] }>;
 export type CtxKey = keyof typeof CTX_WORDS;
 export const CTX_KEYS = Object.keys(CTX_WORDS) as CtxKey[];

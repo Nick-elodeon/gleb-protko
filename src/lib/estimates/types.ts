@@ -120,8 +120,12 @@ export const ExtraInput = z.object({
   qf: str(300).nullable().default(null),
   /** Priced from a supplier («Цена от поставщика»). */
   supplier: SupplierLink.nullable().optional(),
-  /** A line of a product block (lining, sewn-on trim): shown and summed inside that block (`block` = its id), counted like an extra row. A block that is gone → a row of «Карниз и монтаж». */
-  attach: z.object({ block: str(40), as: z.enum(["lining", "trim"]) }).nullable().optional(),
+  /**
+   * A row of a product block (owner 16.12, №439): lining «Odere», a sewn-on decorative tape / fringe, the bottom fabric «Audums (apakša)»
+   * of a combined curtain. Shown, summed and printed inside that block (`block` = its id), counted like an extra row; a block that is
+   * gone → a row of «Карниз и монтаж».
+   */
+  attach: z.object({ block: str(40), as: z.enum(["lining", "trim", "bottom"]) }).nullable().optional(),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 

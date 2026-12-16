@@ -115,7 +115,9 @@ export function WindowBlock(props: WindowProps) {
   const { p, pi, pr, ro, rules, active, sel, recalc, set, onResize, pickLine, menu, select, onActivate, addQuick, addBlock, addBlind, openSupplier, blockMenu, warn, showDisc, collapsed, onCollapse, flash, hl, qRows, onQuestions } = props;
   const isSel = (x: Target) => !!sel && sel.pi === x.pi && sel.bi === x.bi && sel.ei === x.ei && sel.key === x.key;
   const winSel = isSel({ pi });
+  // rows of a product block (lining, sewn-on tape, the bottom fabric of a combined curtain — owner 16.12, №439): inside that block
   const inBlock = (e: ExtraInput) => attachedTo(p, e) !== null;
+  const ownTotal = (bi: number) => p.extras.reduce((s, e, ei) => s + (attachedTo(p, e) === bi ? (pr.extras[ei]?.total ?? 0) : 0), 0);
   const blinds = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && isBlindExtra(e));
   const rails = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && !isBlindExtra(e));
   const attachedTotal = p.extras.reduce((s, e, ei) => s + (inBlock(e) ? (pr.extras[ei]?.total ?? 0) : 0), 0);
@@ -140,7 +142,7 @@ export function WindowBlock(props: WindowProps) {
           {p.room && <><Sep />{p.room}</>}
           {sizeText && <><Sep /><span className="tabular-nums">{sizeText}</span></>}
           {pr.windows > 1 && <><Sep />× {pr.windows}</>}
-          {p.blocks.map((b, bi) => <span key={b.id} className="tabular-nums"><Sep />{KIND_LV[b.kind]} {num2(pr.blocks[bi]?.total ?? 0)}</span>)}
+          {p.blocks.map((b, bi) => <span key={b.id} className="tabular-nums"><Sep />{KIND_LV[b.kind]} {num2((pr.blocks[bi]?.total ?? 0) + ownTotal(bi))}</span>)}
           {blinds.length > 0 && <span className="tabular-nums"><Sep />Žalūzijas {num2(blindsTotal)}</span>}
           <span className="flex-1" />
           <b className="text-body tabular-nums">{eur(pr.total)}</b>
@@ -219,7 +221,7 @@ export function WindowBlock(props: WindowProps) {
                 {fold && <><Sep /><FoldSelect value={fold.value} isDefault={fold.isDefault} ro={ro || props.busy} onChange={(v) => props.onFold(bi, v)} /></>}
                 {panelsText && <><Sep /><span className="text-ink-2">{panelsText}</span></>}
                 <span className="flex-1" />
-                <b className="text-body tabular-nums">{eur(br.total + p.extras.reduce((s, e, ei) => s + (attachedTo(p, e) === bi ? (pr.extras[ei]?.total ?? 0) : 0), 0))}</b>
+                <b className="text-body tabular-nums">{eur(br.total + ownTotal(bi))}</b>
                 {!ro && <Menu label={t("estimates.win.blockMenu")} items={blockMenu(bi)} />}
               </div>
               <table className="w-full table-fixed border-collapse text-small">

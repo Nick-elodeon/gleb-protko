@@ -11,7 +11,7 @@
  */
 import { evalFormula, type EvalVars } from "../formula";
 
-export type SlotGroup = "curtain" | "roman" | "blind" | "cornice" | "montage" | "delivery" | "block" | "supplier";
+export type SlotGroup = "curtain" | "combo" | "roman" | "blind" | "cornice" | "montage" | "delivery" | "block" | "supplier";
 /** m — metres, pcs — pieces, count — a count the next formulas read, m2, eur — a price in euros. `per`: evaluated per window / blind and summed. */
 export type SlotDef = { key: string; group: SlotGroup; unit: "m" | "pcs" | "count" | "m2" | "eur"; words: readonly string[]; seed: string; per?: "window" | "blind" };
 
@@ -34,6 +34,16 @@ export const SLOTS: readonly SlotDef[] = [
   S("curtain.edges", "curtain", "count", ["hcut", "n", "N", "drops"], "если(крой_по_высоте; если(полотна = 2; 4 × округлить_вверх(отрезы ÷ 2); 2 × отрезы); 2 × полотна × окна)"),
   S("curtain.work", "curtain", "m", ["H", "edges", "A", "L", "p", "lined", "byA", "velvet", "tulle", "blackout"], "(высота × швы + если(по_ткани; ткань; лента) × проходы) × если(подкладка; 2; 1)"),
   S("curtain.hooks", "curtain", "pcs", ["W", "n", "hpm"], "полотна × округлить_вверх(ширина ÷ полотна × крючков_на_метр)", "window"),
+  // ---- combined curtain: main fabric on top + a band of another fabric at the bottom (owner 16.12, №439; smart/index.ts comboLines)
+  S("combo.pieces", "combo", "count", ["W", "k", "rw", "n"], "макс(полотна; округлить(ширина × сборка ÷ ширина_рулона); округлить_вверх(ширина × 1.7 ÷ ширина_рулона))"),
+  S("combo.flat", "combo", "m", ["pieces", "rw"], "куски × ширина_рулона"),
+  S("combo.fabric", "combo", "m", ["pieces", "join", "H"], "куски × (стык + 0.2)"),
+  S("combo.bottom", "combo", "m", ["flat", "H", "join"], "плоская_ширина + 0.2"),
+  S("combo.trim", "combo", "m", ["flat", "n"], "плоская_ширина + 0.2 × полотна"),
+  S("combo.lining", "combo", "m", ["flat", "H"], "плоская_ширина + 0.3"),
+  S("combo.passes", "combo", "count", ["deco"], "2 + 2 + 1 + если(с_декором; 2; 0)"),
+  S("combo.tape", "combo", "m", ["flat", "n"], "плоская_ширина + 0.2 × полотна"),
+  S("combo.work", "combo", "m", ["H", "edges", "L", "p", "lined"], "(высота × швы + лента × проходы) × если(подкладка; 1.5; 1)"),
   // ---- roman blinds (romanLines, romanTapeLines)
   S("roman.pieces", "roman", "count", ["H", "a", "rw"], "если(ширина_рулона > 0; макс(1; округлить_вверх((высота + припуск) ÷ ширина_рулона)); 1)", "blind"),
   S("roman.fabric", "roman", "m", ["W", "a", "blinds", "step"], "округлить_вверх(ширина + припуск × изделия; шаг)"),
@@ -66,7 +76,7 @@ export const SLOTS: readonly SlotDef[] = [
   S("supplier.anwis", "supplier", "eur", ["list", "disc", "mk"], "прайс × (1 − скидка) × наценка"),
 ];
 export const SLOT = new Map(SLOTS.map((s) => [s.key, s]));
-export const GROUPS: readonly SlotGroup[] = ["curtain", "roman", "blind", "cornice", "montage", "delivery", "block", "supplier"];
+export const GROUPS: readonly SlotGroup[] = ["curtain", "combo", "roman", "blind", "cornice", "montage", "delivery", "block", "supplier"];
 export const isSlot = (key: string) => SLOT.has(key);
 
 /** A changed slot as it travels in the rules: the formula and its version (≥ 2; version 1 is the seed). */
@@ -125,7 +135,7 @@ const EXAMPLE: Record<string, number> = {
   H: 2.6, W: 2.4, B: 2.4, L: 5.1, A: 5, n: 2, k: 2, N: 1, rw: 1.4, a: 0.25, d: 0.3, top: 0.1, hem: 0, drops: 4, tol: 0.2, e: 0.1, edges: 4, p: 3, tp: 2, hp: 3, p0: 3,
   lined: 0, byA: 0, hcut: 0, tulle: 0, velvet: 0, blackout: 0, ceilA: 1, hpm: 15, step: 0.05, pieces: 1, blinds: 1, s3: 1, per: 0, vert: 0, bottom: 0, sm: 2,
   cell: 40, mk: 2.42, area: 2, pm2: 60, minp: 60, rows: 2, bpm: 1.7, curtains: 2, rail: 4.8, prm: 16, cw: 0, ex: 0, pex: 10, pb: 30, add: 0, zone: 20,
-  base: 2.4, kh: 2, km: 2, hasTape: 1, hasHooks: 1, radd: 0.35, pmb: 0, pur: 61.78, vat: 1.21, disc: 0.3, list: 100,
+  join: 2.1, flat: 9, deco: 1, base: 2.4, kh: 2, km: 2, hasTape: 1, hasHooks: 1, radd: 0.35, pmb: 0, pur: 61.78, vat: 1.21, disc: 0.3, list: 100,
 };
 /** The example values of the words a slot reads. */
 export function exampleVars(key: string): EvalVars {

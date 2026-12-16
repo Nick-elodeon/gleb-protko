@@ -97,6 +97,8 @@ function randomInput(r: () => number): SmartInput {
     if (kind < 0.55) {
       items.push({ type: "curtain", fabric: pick(r, ["Yildiz 102", "Serim 28", "Blek 24", "MV 2213", "Magic Velvet 2283", "Deko 98", "Gerster", "Nezināms"]), ...(r() < 0.4 ? { ratio: pick(r, [1.5, 2, 2.5]) } : {}), ...(r() < 0.5 ? { panels: pick(r, [1, 2] as const) } : {}),
         ...(r() < 0.15 ? { hem: 0.1 } : {}), ...(r() < 0.1 ? { lining: true } : {}), ...(r() < 0.1 ? { rollWidth: pick(r, [1.4, 2.8, 3]) } : {}), ...(r() < 0.1 ? { cut: pick(r, ["width", "height"] as const) } : {}) });
+      // the combined curtain (№439): main fabric down to the join, a bottom of another fabric, fringe, lining
+      if (r() < 0.15) Object.assign(items[0], { bottom: { fabric: pick(r, ["MV 2213", ""]), ...(r() < 0.7 ? { join: size(r, 0.8, 2.6) } : { band: size(r, 0.2, 0.7) }) }, ...(r() < 0.6 ? { trim: { name: "B12", price: 450 } } : {}) });
       if (r() < 0.5) items.push({ type: "curtain", role: "tulle", fabric: pick(r, ["Yildiz 102", "Serim 28"]) });
       if (r() < 0.7) items.push({ type: "cornice", profile: pick(r, ["KS balts", "DS", "CKS melns"]), ...(r() < 0.3 ? { runners: true } : {}) });
     } else if (kind < 0.8) {

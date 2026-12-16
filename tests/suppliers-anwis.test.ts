@@ -174,14 +174,14 @@ describe("the owner's formula (15.12)", () => {
     const empty: D = { positions: [{ extras: [] }, { extras: [] }], fees: [] };
     const one: D = structuredClone(empty); one.positions[0].extras.push(line("anwis"));
     syncAnwisTransport(empty, one, 1500);
-    expect(one.fees).toEqual([{ name: ANWIS_FEE_NAME, price: 1500 }]);
+    expect(one.fees).toEqual([{ name: ANWIS_FEE_NAME, price: 1500, supplier: "anwis" }]);
     const two: D = structuredClone(one); two.positions[1].extras.push(line("anwis"), line("zaluzi"));
     syncAnwisTransport(one, two, 1500);
     expect(two.fees).toHaveLength(1); // still one line for the whole estimate
     const edited: D = structuredClone(two); edited.fees[0].price = 2000;
     const three: D = structuredClone(edited); three.positions[0].extras = [];
     syncAnwisTransport(edited, three, 1500);
-    expect(three.fees).toEqual([{ name: ANWIS_FEE_NAME, price: 2000 }]); // the owner's edit stays while Anwis lines remain
+    expect(three.fees).toEqual([{ name: ANWIS_FEE_NAME, price: 2000, supplier: "anwis" }]); // the owner's edit stays while Anwis lines remain
     const none: D = structuredClone(three); none.positions[1].extras = [line("zaluzi")];
     syncAnwisTransport(three, none, 1500);
     expect(none.fees).toEqual([]);

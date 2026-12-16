@@ -1,14 +1,14 @@
 /**
  * The owner's ANWIS formula (15.12), pure (browser and server): sell = price-list price × (1 − discount) × markup; the transport
- * 15 € is added ONCE PER ESTIMATE as the fee line «Transports (Anwis)» (rule `anwis.transport`), never per line.
+ * 15 € is added ONCE PER ESTIMATE as the fee line «Transports» (supplier kept inside) (rule `anwis.transport`), never per line.
  */
 import type { Fx } from "../../estimates/formula";
 import { slot, type FormulaSet } from "../../estimates/formulas/registry";
 import { fxOfFormula } from "../../estimates/formulas/display";
-import { TRANSPORT_FEE_NAME, syncTransport } from "../transport";
+import { TRANSPORT_FEE, syncTransport } from "../transport";
 
 
-/** sell = price-list price × (1 − discount) × markup; transport once per estimate (a fee line «Transports (Anwis)»). */
+/** sell = price-list price × (1 − discount) × markup; transport once per estimate (a fee line «Transports»). */
 export type AnwisRules = { discount: number; markup: number; transport: number };
 export const DEFAULT_ANWIS_RULES: AnwisRules = { discount: 0.3, markup: 1.7, transport: 1500 };
 
@@ -35,8 +35,8 @@ export function anwisFx(listCents: number, r: AnwisRules = DEFAULT_ANWIS_RULES):
   return { t: "{p} × {d} × {m}", v: { p: listCents / 100, d: r6(1 - r.discount), m: r.markup }, k: { m: "rules:anwis.markup" }, unit: "eur" };
 }
 
-/** The one fee line of an estimate with Anwis blinds. */
-export const ANWIS_FEE_NAME = TRANSPORT_FEE_NAME.anwis;
+/** The one fee line of an estimate with Anwis blinds: «Transports» (the supplier is kept inside the fee, never printed). */
+export const ANWIS_FEE_NAME = TRANSPORT_FEE;
 
 /** Anwis's transport fee kept in step with its lines (the generic per-supplier code in ../transport.ts). */
 export function syncAnwisTransport<D extends NonNullable<Parameters<typeof syncTransport>[1]>>(before: D | null, after: D, transportCents: number): void {

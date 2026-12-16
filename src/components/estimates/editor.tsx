@@ -26,6 +26,7 @@ import { changedCells, clipText, confirmAll, copyOf, DocHistory, dropQuestion, h
 import { supplierRulesFor } from "@/lib/suppliers/formula";
 import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
 import { syncSupplierTransports } from "@/lib/suppliers/transport";
+import { checkWarnings, pdfBlockers } from "@/lib/estimates/pdf-check";
 import { NumCell } from "./fields";
 import { FxContext, type FxCtx } from "./fx";
 import { BarContext, BarStore, FormulaBar } from "./formula-bar";
@@ -69,6 +70,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   // «Обновить цены из прайса» keeps the estimate's own methods: the rows stay «by the rules of the estimate's day»
   const oldRules = useMemo(() => new Set(oldRules0 ?? []), [oldRules0]);
   const [meta, setMeta] = useState({ rev: initial.rev, status: initial.status, orderId: initial.orderId, orderNumber: initial.orderNumber, quoteId: initial.quoteId, contactId: initial.contactId ?? null });
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
   const [save, setSave] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [conflict, setConflict] = useState(false);
   const [pdfLang, setPdfLang] = useState<EstimateLang>(initial.doc.language);
@@ -113,22 +116,33 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     setSave("dirty"); setHistTick((x) => x + 1);
   }, [canWrite, put]);
 
-  const flush = useCallback(async () => {
-    if (!dirty.current || conflict) return;
-    dirty.current = false;
-    setSave("saving");
-    try {
-      const res = await api<{ estimate: { rev: number; status: EstimateStatus } }>(`/api/estimates/${initial.id}`, { method: "PATCH", body: { doc: docRef.current, rev: revRef.current } });
-      revRef.current = res.estimate.rev;
-      setMeta((m) => ({ ...m, rev: res.estimate.rev }));
-      setSave(dirty.current ? "dirty" : "saved");
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      if (status === 409) setConflict(true);
-      dirty.current = true;
-      setSave("error");
-      toast.error(e);
-    }
+  /** The save on its way (a second flush waits for it instead of returning while the server still has the old document). */
+  const inflight = useRef<Promise<boolean> | null>(null);
+  /** Save now; true — the server has exactly what is on screen (the PDF may be made), false — the save failed (offline, 409). */
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (inflight.current) await inflight.current;
+    if (conflict) return false;
+    if (!dirty.current) return true;
+    const run = (async () => {
+      dirty.current = false;
+      setSave("saving");
+      try {
+        const res = await api<{ estimate: { rev: number; status: EstimateStatus } }>(`/api/estimates/${initial.id}`, { method: "PATCH", body: { doc: docRef.current, rev: revRef.current } });
+        revRef.current = res.estimate.rev;
+        setMeta((m) => ({ ...m, rev: res.estimate.rev }));
+        setSave(dirty.current ? "dirty" : "saved");
+        return true;
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (status === 409) setConflict(true);
+        dirty.current = true;
+        setSave("error");
+        toast.error(e);
+        return false;
+      }
+    })();
+    inflight.current = run;
+    try { return await run; } finally { if (inflight.current === run) inflight.current = null; }
   }, [initial.id, conflict, toast]);
 
   // autosave 0.8 s after the last change; leaving with unsaved changes asks
@@ -189,14 +203,46 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       toast.show({ text: t("estimates.ui.reloaded"), tone: "neutral", ms: 15000, action: { label: t("estimates.ui.reapply"), onClick: () => { history.current.push(docRef.current); put(mine); dirty.current = true; setSave("dirty"); } } });
     } catch (e) { toast.error(e); }
   };
-  /** Save first, then open the PDF (it is made from the stored document). */
+  /** «Отметить отправленной» (after a download / share): the status «Отправлена» in one tap. */
+  const setStatus = async (st: EstimateStatus) => { const res = await act<{ estimate: { rev: number } }>({ action: "status", status: st }); if (res) { revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, status: st, rev: res.estimate.rev })); } };
+  const offerSent = () => {
+    if (!canWrite || (metaRef.current.status !== "draft" && metaRef.current.status !== "ready")) return;
+    toast.show({ text: t("estpdf.sentAsk"), tone: "neutral", ms: 12000, action: { label: t("estpdf.markSent"), onClick: () => void setStatus("sent") } });
+  };
+  /** The save failed: no PDF (it would be made from the older stored document), «Повторить» tries the save and the PDF again. */
+  const notSaved = (again: () => void) => toast.show({ text: t("estpdf.notSaved"), tone: "bad", ms: 15000, action: { label: t("estpdf.retry"), onClick: again } });
+  /** Save first, then open the PDF (it is made from the stored document); when the save fails, nothing is downloaded. */
   const openPdf = async (lang: EstimateLang, download: boolean) => {
     setPdfLang(lang);
     const w = download ? null : window.open("about:blank", "_blank");
-    await flush();
+    if (!(await flush())) { w?.close(); notSaved(() => void openPdf(lang, download)); return; }
     const url = `/api/estimates/${initial.id}/pdf?lang=${lang}${download ? "&download=1" : ""}`;
     if (w) w.location.href = url; else window.location.href = url;
+    if (download) offerSent();
   };
+  /** «Поделиться» (a phone): the PDF as a file into WhatsApp / mail. When the browser wants a fresh tap for it, the toast gives one. */
+  const sharePdf = async (lang: EstimateLang) => {
+    setPdfLang(lang);
+    if (!(await flush())) { notSaved(() => void sharePdf(lang)); return; }
+    let file: File;
+    try {
+      const res = await fetch(`/api/estimates/${initial.id}/pdf?lang=${lang}`);
+      if (!res.ok) throw new Error(t("estpdf.shareFail"));
+      file = new File([await res.blob()], `Tame_${initial.number}_${lang}.pdf`, { type: "application/pdf" });
+    } catch (e) { toast.error(e); return; }
+    const go = async () => {
+      try { await navigator.share({ files: [file], title: `Tāme Nr. ${initial.number}` }); offerSent(); } catch (e) {
+        const name = (e as { name?: string }).name;
+        if (name === "NotAllowedError") toast.show({ text: t("estpdf.shareReady"), tone: "neutral", ms: 15000, action: { label: t("estpdf.share"), onClick: () => void go() } });
+        else if (name !== "AbortError") toast.error(e);
+      }
+    };
+    await go();
+  };
+  const [canShare, setCanShare] = useState(false);
+  useEffect(() => {
+    try { setCanShare(typeof navigator.share === "function" && !!navigator.canShare?.({ files: [new File([""], "a.pdf", { type: "application/pdf" })] })); } catch { setCanShare(false); }
+  }, []);
 
   const act = useCallback(async <T,>(body: unknown, ok?: string): Promise<T | null> => {
     await flush();
@@ -536,20 +582,21 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const keep = (q: Question) => update((d) => dropQuestion(d, q.positionId, q.index));
   const keepAll = () => { let n = 0; update((d) => { n = confirmAll(d); }); if (n) toast.show({ text: t("estimates.q.keptAll", { n }), tone: "neutral", action: { label: t("estimates.kb.undoShort"), onClick: undo } }); };
   /** Scroll to the question's row (its window opens), light it up; `edit` — the cursor into its quantity cell. */
-  const showQuestion = (q: Question, edit = false) => {
-    const row = questionRow(docRef.current, q);
-    const pi = docRef.current.positions.findIndex((p) => p.id === q.positionId);
+  const showQuestion = (q: Question, edit = false) => showRow(q.positionId, questionRow(docRef.current, q), edit ? ["2", "3"] : null);
+  /** Scroll to a row of a window (it opens), light it up; `cols` — the cursor into the first of these cells there is. */
+  const showRow = (positionId: string, row: string | null, cols: string[] | null) => {
+    const pi = docRef.current.positions.findIndex((p) => p.id === positionId);
     if (pi < 0) return;
     setActivePi(pi);
-    setCollapsed((s) => { if (!s.has(q.positionId)) return s; const n = new Set(s); n.delete(q.positionId); return n; });
-    if (row?.includes(":e:") || row?.endsWith(":m")) setRailsClosed((s) => { const n = new Set(s); n.delete(q.positionId); return n; });
+    setCollapsed((s) => { if (!s.has(positionId)) return s; const n = new Set(s); n.delete(positionId); return n; });
+    if (row?.includes(":e:") || row?.endsWith(":m")) setRailsClosed((s) => { const n = new Set(s); n.delete(positionId); return n; });
     point(row);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const el = row ? root.current?.querySelector<HTMLElement>(`[data-line-row="${row}"]`) ?? root.current?.querySelector<HTMLElement>(`[data-row="${row}"]`) : null;
-      (el ?? document.getElementById(`win-${q.positionId}`))?.scrollIntoView({ block: "center", behavior: "smooth" });
-      if (edit && row) {
+      (el ?? document.getElementById(`win-${positionId}`))?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (cols && row) {
         const cells = [...(root.current?.querySelectorAll<HTMLElement>(`[data-row="${row}"]`) ?? [])];
-        focusCell(cells.find((c) => c.dataset.col === "2") ?? cells.find((c) => c.dataset.col === "3") ?? cells[0] ?? null);
+        focusCell(cols.map((c) => cells.find((x) => x.dataset.col === c)).find(Boolean) ?? cells[0] ?? null);
       }
     }));
   };
@@ -589,7 +636,9 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const winWarn = (p: PositionInput) => { const w = r.warnings.find((x) => x.positionId === p.id && x.code === "no_size"); return w ? t("estimates.ui.wNoSize") : null; };
   const nQuestions = openCount(doc, r);
   const qRows = useMemo(() => questionsByRow(doc), [doc]);
-  const nOpenQ = useMemo(() => doc.positions.reduce((s, p) => s + (p.smart?.assumptions.length ?? 0), 0), [doc]);
+  // one list of warnings for the panel, the badge and the PDF check: «нет цены» for every printed row (pdf-check.ts)
+  const checked = useMemo(() => checkWarnings(doc, r), [doc, r]);
+  const rc = useMemo<EstimateResult>(() => ({ ...r, warnings: checked }), [r, checked]);
   const allCollapsed = doc.positions.length > 0 && doc.positions.every((p) => collapsed.has(p.id));
   const empty = isEmptyDoc(doc);
   const paid = r.paid;
@@ -618,7 +667,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       <EstimateHeader number={initial.number} status={meta.status} doc={doc} ro={ro} autoKind={autoKindAll} contactId={meta.contactId} orderId={meta.orderId} orderNumber={meta.orderNumber} requisites={requisites}
         setDoc={update} act={act}
-        onStatus={async (st) => { const res = await act<{ estimate: { rev: number } }>({ action: "status", status: st }); if (res) { revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, status: st, rev: res.estimate.rev })); } }}
+        onStatus={(st) => setStatus(st)}
         onLang={(l) => { update((d) => { d.language = l; }); setPdfLang(l); }}
         onRefresh={async () => {
           const res = await act<{ estimate: Saved; rules: EstimateRules; changed: number }>({ action: "refresh_prices", rev: revRef.current });
@@ -700,11 +749,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       <BottomBar doc={doc} r={r} rules={rules} ro={ro} setDoc={update} saveText={saveText} saveBad={save === "error"}
         canUndo={history.current.canUndo} canRedo={history.current.canRedo} onUndo={undo} onRedo={redo}
-        pdfLang={pdfLang} onPdf={(l, dl) => void openPdf(l, dl)} more={more} open={nOpenQ} onCheck={() => openQuestions()} />
+        pdfLang={pdfLang} onPdf={(l, dl) => void openPdf(l, dl)} more={more} open={nQuestions} onCheck={() => openQuestions()}
+        blockers={pdfBlockers(checked)} warnText={warnText} onShowRow={(w) => { if (w.positionId) showRow(w.positionId, w.row ?? null, ["3"]); }}
+        onShare={canShare ? (l) => void sharePdf(l) : undefined} />
 
       <Rail panel={panel} onPanel={setPanel} onBlinds={() => openBlinds()} questions={nQuestions} canCost={canCost} canWrite={canWrite} />
       {panel === "assistant" && canWrite && (
-        <AssistantPanel draft={asstDraft.current} estimateId={initial.id} empty={empty} canRules={canRules} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
+        <AssistantPanel draft={asstDraft.current} estimateId={initial.id} empty={empty} canRules={canRules} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={async () => { await flush(); }}
           onApplied={(e, pr) => {
             const before = docRef.current;
             adopt(e, true); applied.current = e.doc;
@@ -717,7 +768,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           learned={learned} onReparse={() => void reparse()} incoming={incoming} onIncomingTaken={() => setIncoming(null)} />
       )}
       {panel === "questions" && (
-        <QuestionsPanel doc={doc} r={r} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onKeepAll={keepAll}
+        <QuestionsPanel doc={doc} r={rc} ro={ro} busy={suggesting} onClose={() => setPanel(null)} onAnswer={answer} onKeep={keep} onKeepAll={keepAll}
           onShow={(q) => showQuestion(q)} onEdit={(q) => showQuestion(q, true)} warnText={warnText} focus={qFocus} />
       )}
       {panel === "margin" && canCost && (

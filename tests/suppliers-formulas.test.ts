@@ -13,7 +13,7 @@ import { sellCents, supplierFx, supplierRulesFor } from "@/lib/suppliers/formula
 import { dexteraRow, zaluziRow } from "@/lib/suppliers/import";
 import { resolveBlinds, supplierSell, type PriceFn } from "@/lib/suppliers/blinds";
 import type { CatalogRow } from "@/lib/suppliers/match";
-import { syncSupplierTransports, TRANSPORT_FEE_NAME } from "@/lib/suppliers/transport";
+import { feeName, syncSupplierTransports, transportOf, TRANSPORT_FEE_NAME } from "@/lib/suppliers/transport";
 
 vi.mock("@/lib/estimates/service", () => ({ estimatesSession: async () => ({}), canSeeCost: () => true }));
 vi.mock("@/lib/suppliers/price", () => ({ price: async () => ({ purchase: 6178, list: null, allowed: true, source: "live", at: "2026-12-15T10:00:00.000Z", choices: {} }) }));
@@ -99,23 +99,45 @@ describe("price API", () => {
 });
 
 describe("transport: one fee line per supplier per estimate", () => {
-  type D = { positions: { extras: { supplier: { supplier: string } | null }[] }[]; fees: { name: string; price: number }[] };
+  type D = { positions: { extras: { supplier: { supplier: string } | null }[] }[]; fees: { name: string; price: number; supplier?: "anwis" | "zaluzi" | "dextera" }[] };
   const line = (s: string) => ({ supplier: { supplier: s } });
   const empty = (): D => ({ positions: [{ extras: [] }, { extras: [] }], fees: [] });
   const rules = { zaluzi: 2500, dextera: 3000, anwis: 1500 };
   it("added with the first line of that supplier, once, removed with the last, a hand-edited amount stays", () => {
     const a = empty(); const b = structuredClone(a); b.positions[0].extras.push(line("zaluzi"));
     syncSupplierTransports(a, b, rules);
-    expect(b.fees).toEqual([{ name: TRANSPORT_FEE_NAME.zaluzi, price: 2500 }]);
+    // audit 16.12: the name is just «Transports», the supplier is kept inside the fee
+    expect(b.fees).toEqual([{ name: "Transports", price: 2500, supplier: "zaluzi" }]);
     const c = structuredClone(b); c.positions[1].extras.push(line("zaluzi"), line("dextera"));
     syncSupplierTransports(b, c, rules);
-    expect(c.fees).toEqual([{ name: "Transports (ZALUZI.LV)", price: 2500 }, { name: "Transports (Dextera)", price: 3000 }]);
+    expect(c.fees).toEqual([{ name: "Transports", price: 2500, supplier: "zaluzi" }, { name: "Transports", price: 3000, supplier: "dextera" }]);
     const e = structuredClone(c); e.fees[0].price = 2800; e.positions[0].extras = [];
     syncSupplierTransports(c, e, rules);
-    expect(e.fees[0]).toEqual({ name: "Transports (ZALUZI.LV)", price: 2800 }); // still one zaluzi line left
+    expect(e.fees[0]).toEqual({ name: "Transports", price: 2800, supplier: "zaluzi" }); // still one zaluzi line left
     const f = structuredClone(e); f.positions[1].extras = [line("dextera")];
     syncSupplierTransports(e, f, rules);
-    expect(f.fees).toEqual([{ name: "Transports (Dextera)", price: 3000 }]);
+    expect(f.fees).toEqual([{ name: "Transports", price: 3000, supplier: "dextera" }]);
+  });
+  it("a renamed transport row keeps its link: removed with the blinds, never doubled", () => {
+    const a = empty(); const b = structuredClone(a); b.positions[0].extras.push(line("anwis"));
+    syncSupplierTransports(a, b, rules);
+    const c = structuredClone(b); c.fees[0].name = "Piegāde no noliktavas";
+    syncSupplierTransports(b, c, rules);
+    const d = structuredClone(c); d.positions[1].extras.push(line("anwis"));
+    syncSupplierTransports(c, d, rules);
+    expect(d.fees).toHaveLength(1);
+    const e = structuredClone(d); e.positions[0].extras = []; e.positions[1].extras = [];
+    syncSupplierTransports(d, e, rules);
+    expect(e.fees).toEqual([]);
+  });
+  it("an old estimate's «Transports (ZALUZI.LV)» is still found by its old name (removed with the blinds) and prints as «Transports»", () => {
+    const a: D = { positions: [{ extras: [line("zaluzi")] }], fees: [{ name: TRANSPORT_FEE_NAME.zaluzi, price: 2500 }] };
+    expect(transportOf(a.fees[0])).toBe("zaluzi");
+    expect(feeName(a.fees[0])).toBe("Transports");
+    expect(feeName({ name: "Uzmērīšana", price: 1000 })).toBe("Uzmērīšana");
+    const b = structuredClone(a); b.positions[0].extras = [];
+    syncSupplierTransports(a, b, rules);
+    expect(b.fees).toEqual([]);
   });
   it("transport 0 (the default) → no line at all", () => {
     const a = empty(); const b = structuredClone(a); b.positions[0].extras.push(line("zaluzi"), line("dextera"));

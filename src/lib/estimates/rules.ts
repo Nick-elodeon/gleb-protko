@@ -46,7 +46,7 @@ export const DEFAULT_RULES: EstimateRules = {
   /** Owner 15.12: ZALUZI.LV and Dextera each have their own formula (initialised from the shared one above, see mergeRules); transport € per estimate, 0 = none. */
   zaluzi: { vat: 1.21, markup: 2, transport: 0 },
   dextera: { vat: 1.21, markup: 2, transport: 0 },
-  /** Owner 15.12: ANWIS sell = price list × (1 − 0.30) × 1.7; transport 15 € once per estimate (fee «Transports (Anwis)»). */
+  /** Owner 15.12: ANWIS sell = price list × (1 − 0.30) × 1.7; transport 15 € once per estimate (fee «Transports», supplier kept inside). */
   anwis: { discount: 0.3, markup: 1.7, transport: 1500 },
 };
 

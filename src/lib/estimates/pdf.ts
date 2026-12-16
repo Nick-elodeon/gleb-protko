@@ -12,6 +12,7 @@ import type { EstimateResult, LineResult } from "./calc";
 import { attachedTo } from "./attach";
 import type { EstimateDoc, EstimateLang } from "./types";
 import { wordIn, wordsIn } from "./words";
+import { feeName } from "../suppliers/transport";
 
 export type PdfCompany = { name: string; regNo: string; vatNo: string; address: string; phone: string; email: string; iban: string; bank: string };
 
@@ -97,6 +98,21 @@ function wrap(font: TtfFont, text: string, size: number, maxW: number): string[]
       cur = word;
     }
     out.push(cur);
+  }
+  return out;
+}
+
+/**
+ * The fee lines as the client sees them: a supplier's transport is just «Transports» (audit 16.12 — never «(ZALUZI.LV)»), in the PDF
+ * language; lines of the same printed name are one line (transport of two suppliers → one «Transports» with their sum).
+ */
+export function pdfFees(doc: Pick<EstimateDoc, "fees">, lang: EstimateLang): { name: string; price: number }[] {
+  const out: { name: string; price: number }[] = [];
+  for (const f of doc.fees) {
+    if (!(f.price > 0)) continue;
+    const name = word(feeName(f), lang);
+    const same = out.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase() && name.trim());
+    if (same) same.price += f.price; else out.push({ name, price: f.price });
   }
   return out;
 }
@@ -191,7 +207,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   row(lx, by, t.montage, doc.montageMode === "with" ? money(r.montage) : t.noMontage); row(rx, by, t.totalDisc, `${money(r.totalWithDiscount)} €`, true); by -= 15;
   row(lx, by, t.transport, doc.delivery.mode === "client" ? t.self : money(r.delivery)); row(rx, by, t.vatIn, money(r.vat));
   y -= boxH + 16;
-  for (const f of doc.fees.filter((x) => x.price > 0)) { pdf.text(regular, 9, lx, y, f.name || "—", { color: MUTED }); pdf.text(regular, 9.5, lx + W / 2 - 24, y, money(f.price), { align: "right" }); y -= 13; }
+  for (const f of pdfFees(doc, lang)) { pdf.text(regular, 9, lx, y, f.name || "—", { color: MUTED }); pdf.text(regular, 9.5, lx + W / 2 - 24, y, money(f.price), { align: "right" }); y -= 13; }
   if (doc.floors > 1) { pdf.text(regular, 9, lx, y, `${t.floors}: ${doc.floors}`, { color: MUTED }); y -= 13; }
   y -= 14;
 
@@ -269,8 +285,8 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
       head();
       // «Furnitūra» without a «Veids» says what it is (review 16.12: āķi / крючки / hooks)
       for (const row of tb.rows) {
-        if ("line" in row) line(t.lines[row.line.key], row.line.name || (row.line.key === "hooks" ? t.hooksKind : ""), row.qty, row.line.price, row.line.discount, row.total);
-        else line(word(row.extra.name, lang), row.extra.variant, row.qty, row.extra.price, row.extra.discount, row.total);
+        if ("line" in row) line(t.lines[row.line.key], words(row.line.name, lang) || (row.line.key === "hooks" ? t.hooksKind : ""), row.qty, row.line.price, row.line.discount, row.total);
+        else line(word(row.extra.name, lang), words(row.extra.variant, lang), row.qty, row.extra.price, row.extra.discount, row.total);
       }
       total(t.kopa, tb.total, tb.vat);
     }

@@ -395,7 +395,7 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   let paid = 0;
   const payments = doc.payments.map((r) => { paid += r.amount ?? 0; return { amount: r.amount ?? 0, balance: totalWithDiscount - paid }; });
 
-  // Pašizmaksas aprēķins: fabric per block, work, tape, hooks (0.02), rails («Stanga»), other. Quantities × windows.
+  // Pašizmaksas aprēķins: fabric per block, work, tape, hooks (0.02), rails («Sliedes»), other. Quantities × windows.
   const rows: CostRow[] = [];
   doc.positions.forEach((p, i) => {
     const pr = positions[i];
@@ -413,7 +413,7 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   });
   if (doc.costOther) rows.push({ key: "other", name: "", qty: 1, unit: doc.costOther, total: doc.costOther });
   const costTotal = rows.reduce((s, r) => s + r.total, 0);
-  const COST_NAME: Record<CostRow["key"], string> = { fabric: "Audums", work: "Darbs", tape: "Lente", hooks: "Furnitūra", rail: "Stanga", other: "Citi" };
+  const COST_NAME: Record<CostRow["key"], string> = { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra", rail: "Sliedes", other: "Citi" };
   const missing = [...new Set(rows.filter((r) => r.unit === null).map((r) => (r.name ? `${COST_NAME[r.key]} ${r.name}` : COST_NAME[r.key])))];
   // Purchase prices are ex-VAT (Tkalns «prices WITHOUT 21% VAT»): margin is counted from the net revenue without delivery.
   const revenueNet = totalWithDiscount - d.price - fees - vatInside(totalWithDiscount - d.price - fees, rules.vatRate);

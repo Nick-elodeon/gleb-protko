@@ -13,6 +13,7 @@ import { fmtMoney } from "@/lib/money";
 import type { EstimateResult, Warning } from "@/lib/estimates/calc";
 import type { EstimateDoc } from "@/lib/estimates/types";
 import { questionRow, questionsOf, questionText, windowTitle, type Question } from "@/lib/estimates/ui";
+import { checkCount } from "@/lib/estimates/pdf-check";
 import { NumCell } from "./fields";
 import { t } from "@/i18n";
 
@@ -81,8 +82,8 @@ export function Panel({ id, title, onClose, children, footer, tall }: { id: Pane
 
 // ------------------------------------------------------------------ «Вопросы»
 
-/** Count shown on the rail: the open questions and the warnings of the calculation. */
-export const openCount = (doc: EstimateDoc, r: EstimateResult) => questionsOf(doc).length + r.warnings.length;
+/** Count shown on the rail: the open questions and the warnings of the check (pdf-check.ts) — the same number everywhere. */
+export const openCount = (doc: EstimateDoc, r: EstimateResult) => checkCount(doc, r);
 
 export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, onKeepAll, onShow, onEdit, warnText, focus }: {
   doc: EstimateDoc; r: EstimateResult; ro: boolean; busy: string | null; onClose: () => void;
@@ -145,7 +146,7 @@ export function QuestionsPanel({ doc, r, ro, busy, onClose, onAnswer, onKeep, on
 
 // ------------------------------------------------------------------ «Маржа» (internal, owner)
 
-const COST_LABEL = { fabric: "Audums", work: "Darbs", tape: "Lente", hooks: "Furnitūra", rail: "Stanga", other: "Citi" } as const;
+const COST_LABEL = { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra", rail: "Sliedes", other: "Citi" } as const;
 
 export function MarginPanel({ doc, r, ro, onClose, setCostOther }: { doc: EstimateDoc; r: EstimateResult; ro: boolean; onClose: () => void; setCostOther: (v: number) => void }) {
   return (

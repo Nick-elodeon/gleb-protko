@@ -5,9 +5,10 @@
  * Atlaide / Piegāde / Montāža are real buttons (44 px, a border on hover, a chevron); each opens its card upward, above the bar
  * (discount %, delivery Rīga 20 € / Mārupe, Pierīga, Jūrmala, Ikšķile 30 € / another town by hand / the client collects, montage with /
  * without). Then undo / redo, the save state, one primary «Скачать PDF ▾» (LV / RU / EN, LV by default) and «…».
- * With open questions the download first asks: «N вопросов не проверены · Проверить · Всё равно скачать».
+ * With open questions the download first asks: «N вопросов не проверены · Проверить · Всё равно скачать». Rows without a price
+ * (pdf-check.ts) do not let the PDF out at all: «Нет цены у N строк» with «Показать» at each. On a phone «Поделиться» sends the file.
  */
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateResult } from "@/lib/estimates/calc";
@@ -15,6 +16,7 @@ import type { EstimateDoc, EstimateLang, EstimateRules } from "@/lib/estimates/t
 import { NumCell, TextCell } from "./fields";
 import { lineHint } from "@/lib/estimates/why-hint";
 import { Floating, Menu, type MenuItem } from "./popover";
+import type { CheckWarning } from "@/lib/estimates/pdf-check";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -25,20 +27,26 @@ const pct = (n: number) => String(n).replace(".", ",");
 /** The places of a delivery zone as separate choices («Mārupe, Pierīga, Jūrmala, Ikšķile» → four, each 30 €). */
 const placesOf = (label: string) => label.split(",").map((s) => s.trim()).filter(Boolean);
 
-export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUndo, canRedo, onUndo, onRedo, pdfLang, onPdf, more, open, onCheck }: {
+export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUndo, canRedo, onUndo, onRedo, pdfLang, onPdf, more, open, onCheck, blockers = [], warnText, onShowRow, onShare }: {
   doc: EstimateDoc; r: EstimateResult; rules: EstimateRules; ro: boolean;
   setDoc: (fn: (d: EstimateDoc) => void) => void;
   saveText: string; saveBad: boolean; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void;
   pdfLang: EstimateLang; onPdf: (lang: EstimateLang, download: boolean) => void; more: MenuItem[];
   /** Open questions: the download asks first. */ open: number; onCheck: () => void;
+  /** Rows without a price / the delivery without a price: no download until they have one. */ blockers?: CheckWarning[];
+  warnText?: (w: CheckWarning) => string; onShowRow?: (w: CheckWarning) => void;
+  /** «Поделиться» (Web Share with the file), only where the browser can share files. */ onShare?: (lang: EstimateLang) => void;
 }) {
   const zone = rules.delivery.find((z) => z.key === doc.delivery.zone);
   const noPrice = r.warnings.some((w) => w.code === "delivery_manual");
   const where = doc.delivery.place.trim() || (zone ? (zone.key === "riga" ? "Rīga" : placesOf(zone.label)[0] ?? zone.label) : "");
   const deliveryText = doc.delivery.mode === "client" ? t("estimates.bar.clientPicks") : `${where}${r.delivery ? ` · ${eur(r.delivery)}` : noPrice ? ` · ${t("estimates.bar.noPrice")}` : ""}`;
   const pdfBtn = useRef<HTMLDivElement>(null);
-  const [ask, setAsk] = useState<EstimateLang | null>(null);
-  const download = (lang: EstimateLang) => { if (open > 0) setAsk(lang); else onPdf(lang, true); };
+  const [ask, setAsk] = useState<{ lang: EstimateLang; share: boolean } | null>(null);
+  const [stop, setStop] = useState(false);
+  const [deliveryTick, setDeliveryTick] = useState(0);
+  const send = (lang: EstimateLang, share: boolean) => { if (share && onShare) onShare(lang); else onPdf(lang, true); };
+  const download = (lang: EstimateLang, share = false) => { if (blockers.length) setStop(true); else if (open > 0) setAsk({ lang, share }); else send(lang, share); };
   const pick = (z: string, place: string) => setDoc((d) => { d.delivery.mode = "company"; d.delivery.zone = z; d.delivery.price = null; d.delivery.place = place; delete d.delivery.fx; delete d.delivery.qf; });
   return (
     <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] print:hidden" data-bar="">
@@ -79,7 +87,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           </fieldset>
           <p className="mt-2 text-micro text-muted">{t("estimates.ui.montageRule", { perMeter: eur(rules.montage.perMeter), blinds: eur(rules.montage.blinds), min: eur(rules.montage.blindsMin) })} {t("estimates.bar.montageWhere")}</p>
         </Edit>
-        <Edit label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360}>
+        <Edit label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360} openTick={deliveryTick}>
           <fieldset className="space-y-0.5" data-zones="">
             <legend className="sr-only">Piegāde</legend>
             {rules.delivery.flatMap((z) => {
@@ -125,15 +133,31 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
               <span aria-hidden className="text-micro">▾</span>
             </Menu>
           </div>
+          {onShare && <button type="button" className="btn-ghost min-h-11" onClick={() => download(pdfLang, true)} data-pdf-share="">{t("estpdf.share")}</button>}
           {more.length > 0 && <Menu label={t("estimates.bar.more")} items={more} className="h-11 w-11 border border-line" />}
         </div>
       </div>
+      <Floating anchor={pdfBtn} open={stop && blockers.length > 0} onClose={() => setStop(false)} prefer="above" width={380} label={t("estpdf.stopTitle", { n: blockers.length })}>
+        <div data-pdf-stop="">
+          <p className="font-semibold">{t("estpdf.stopTitle", { n: blockers.length })}</p>
+          <p className="mt-1 text-small text-ink-2">{t("estpdf.stopText")}</p>
+          <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
+            {blockers.map((w, i) => (
+              <li key={i} className="flex items-center gap-2 text-small">
+                <span className="flex-1 text-warn-text">{warnText ? warnText(w) : w.text}</span>
+                <button type="button" className="btn-ghost min-h-9 shrink-0" data-pdf-show=""
+                  onClick={() => { setStop(false); if (w.code === "delivery_manual") setDeliveryTick((n) => n + 1); else onShowRow?.(w); }}>{t("estpdf.show")}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Floating>
       <Floating anchor={pdfBtn} open={ask !== null} onClose={() => setAsk(null)} prefer="above" width={340} label={t("estimates.bar.askTitle", { n: open })}>
         <p className="font-semibold">{t("estimates.bar.askTitle", { n: open })}</p>
         <p className="mt-1 text-small text-ink-2">{t("estimates.bar.askText")}</p>
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-ghost min-h-10" onClick={() => { setAsk(null); onCheck(); }}>{t("estimates.bar.check")}</button>
-          <button type="button" className="btn-primary min-h-10" onClick={() => { const l = ask!; setAsk(null); onPdf(l, true); }}>{t("estimates.bar.anyway")}</button>
+          <button type="button" className="btn-primary min-h-10" onClick={() => { const a = ask!; setAsk(null); send(a.lang, a.share); }}>{t("estimates.bar.anyway")}</button>
         </div>
       </Floating>
     </div>
@@ -141,9 +165,11 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
 }
 
 /** A total of the bar that opens a small card above the bar to change it: a real button (44 px, a border on hover, a chevron). */
-function Edit({ label, value, ro, title, children, width = 300, warn }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean }) {
+function Edit({ label, value, ro, title, children, width = 300, warn, openTick = 0 }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean;
+  /** Changes → the card opens (the PDF check's «Показать» of the delivery). */ openTick?: number }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (openTick) { setOpen(true); btn.current?.scrollIntoView?.({ block: "nearest" }); } }, [openTick]);
   return (
     <>
       <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)} data-bar-edit={label}

@@ -187,7 +187,7 @@ export function FxCard({ title, line, f, value, eur, why, note, disabled, editin
       )}
       {fx && WHOLE.test(fx.t) && <div className="text-micro text-white/75" data-fx-whole="">{t("estimates.fx.whole")}</div>}
       {f?.hand && <div className="text-micro text-white/75">{f.subst ? t("estimates.fx.liveHint") : t("estimates.fx.handHint")}</div>}
-      {why && <div className="text-white/85">{why}</div>}
+      {why && <div className="whitespace-pre-line text-white/85" data-why-card="">{why}</div>}
       {note && <div className="text-[#F6C77A]">{note}</div>}
       {!open && (canHere || canRule) && (
         <div className="flex flex-wrap gap-x-3 gap-y-1">

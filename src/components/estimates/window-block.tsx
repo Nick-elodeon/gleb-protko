@@ -20,6 +20,7 @@ import { attachedTo, autoKind, FOLDS, foldOf, foldText, isBlindExtra, isMetres, 
 import { NumCell, TextCell } from "./fields";
 import { Menu, type MenuItem } from "./popover";
 import { sourceText } from "./supplier-dialog";
+import { lineHint } from "@/lib/estimates/why-hint";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -109,6 +110,8 @@ export type WindowProps = {
   flash: Set<string>; hl: string | null;
   qRows: Map<string, Question[]>; onQuestions: (row: string) => void;
   busy: boolean;
+  /** Rows whose system value the current rules would compute differently (why-rules.ts). */
+  oldRules?: Set<string>;
 };
 
 export function WindowBlock(props: WindowProps) {
@@ -235,6 +238,9 @@ export function WindowBlock(props: WindowProps) {
                     const roman = b.kind === "roman";
                     const unit = l.key === "work" ? (roman ? t("estimates.unit.m2") : t("estimates.unit.seam")) : l.key === "hooks" ? t("estimates.unit.pcs") : t("estimates.unit.m");
                     const ratioLabel = l.key === "tape" && curtain && (isRatioName(z.name) || !z.name.trim()) && fold;
+                    // the card says what the line holds now, then the system's value («вернуть расчёт») and its explanation
+                    const why = lineHint({ why: z.why, qty: l.qty, price: l.price, discount: l.discount, total: l.total, qtyHand: z.qty !== null, priceHand: l.priceManual,
+                      sysQty: z.sv?.qty ?? l.qtyAuto, sysPrice: z.sv?.price ?? l.priceAuto, fx: z.fx, unit, metres: l.key !== "hooks" && !(l.key === "work" && roman), oldRules: props.oldRules?.has(row) });
                     return (
                       <tr key={l.key} className={clsx("group border-t border-line/70", rowSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
                         <td className="relative px-0.5 py-0.5"><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} /><RowHandle label={LINE_LABEL[l.key]} selected={rowSel} onSelect={() => select({ pi, bi, key: l.key })} /></td>
@@ -244,7 +250,7 @@ export function WindowBlock(props: WindowProps) {
                           : ratioLabel
                             ? <span className="block px-2 py-1 text-ink-2" title={t("estimates.win.ratioHere")} data-ratio-label="">{foldText(fold.value)}</span>
                             : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
-                        <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={z.why} label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
+                        <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
                           show={l.key === "hooks" ? "pcs" : "m"} unit={unit} unitText={unit} flash={fl(row, "q")} vars={withoutSelf(br.vars, l.key)} self={SELF_REF[l.key] ?? null}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
                           f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = v; y.qf = qf; })}
@@ -360,11 +366,13 @@ function FoldSelect({ value, isDefault, ro, onChange }: { value: number; isDefau
 }
 
 /** A row of «Карниз и монтаж» or of «Žalūzijas» (an extra line of the window). */
-function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, openSupplier, removeExtra, showDisc, flash, hl, qRows, onQuestions }: WindowProps & { e: ExtraInput; ei: number; blind?: boolean; isSel: boolean }) {
+function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, openSupplier, removeExtra, showDisc, flash, hl, qRows, onQuestions, oldRules }: WindowProps & { e: ExtraInput; ei: number; blind?: boolean; isSel: boolean }) {
   const er = pr.extras[ei];
   const row = rowKey.extra(p, e);
   const fl = (c: string) => flash.has(`${row}#${c}`);
   const metres = isMetres(e.unit);
+  const why = lineHint({ why: e.why, qty: er?.qty ?? e.qty ?? 0, price: e.price, discount: e.discount, total: er?.total ?? 0, qtyHand: e.qty !== null, priceHand: true,
+    sysQty: e.sv?.qty ?? er?.qtyAuto ?? null, sysPrice: e.sv?.price ?? null, fx: e.fx, unit: e.unit, metres, oldRules: oldRules?.has(row) });
   return (
     <tr className={clsx("group border-t border-line/70", blind && "align-top", isSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
       <td className="relative px-0.5 py-0.5">
@@ -378,7 +386,7 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
         )}
       </td>
       <td className="px-0.5"><TextCell grid={{ row, col: 1 }} label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
-      <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={e.why} label="Skaits" disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
+      <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={why} label="Skaits" disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
         show={metres ? "m" : "pcs"} flash={fl("q")} vars={pr.vars} unitText={e.unit}
         unit={<select aria-label={t("estimates.ui.unit")} disabled={ro} value={e.unit} onChange={(ev) => set((x) => { x.extras[ei].unit = ev.target.value; })}
           className="w-11 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent px-0.5 py-1 text-micro text-muted hover:border-line focus:border-ink focus:outline-none">
@@ -400,8 +408,10 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
 }
 
 /** «Montāža» of the window, read like the other rows: «7,56 м × 16,00 €/м = 120,96 €»; the sum can be typed over. */
-function MontageRow({ p, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQuestions }: WindowProps) {
+function MontageRow({ p, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQuestions, oldRules }: WindowProps) {
   const row = rowKey.montage(p);
+  const why = lineHint({ why: p.montage.why, qty: 1, price: pr.montage, total: pr.montage, qtyHand: false, priceHand: p.montage.price !== null, sysPrice: p.montage.sv ?? pr.montageAuto,
+    fx: p.montage.fx ?? null, unit: "", metres: false, sum: true, oldRules: oldRules?.has(row) });
   const fx = pr.montageF?.fx ?? null;
   // the metres and the rate of the first term of the formula («{M} × {r}», «{C} × {x}»)
   const m = fx ? (fx.v.M ?? fx.v.C ?? null) : null;
@@ -421,7 +431,7 @@ function MontageRow({ p, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQ
       {showDisc && <td />}
       <td className="px-0.5">
         {montageOn
-          ? <NumCell grid={{ row, col: 3 }} title={t("estimates.line.montage")} line="montage" why={p.montage.why} label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price !== null ? pr.montage : null} auto={p.montage.sv ?? pr.montageAuto}
+          ? <NumCell grid={{ row, col: 3 }} title={t("estimates.line.montage")} line="montage" why={why} label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price !== null ? pr.montage : null} auto={p.montage.sv ?? pr.montageAuto}
               className="font-medium" unit="€" flash={flash.has(`${row}#t`)} vars={pr.vars}
               onChange={(v) => set((x) => { x.montage.price = v; })} f={pr.montageF} shown={pr.montage}
               onFormula={(v, qf) => set((x) => { x.montage.price = v; if (qf) x.montage.qf = qf; else delete x.montage.qf; })}

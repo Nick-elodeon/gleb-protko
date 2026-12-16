@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7178,
-    "lvDraft": 7178,
+    "ru": 7202,
+    "lvDraft": 7202,
     "lvMissing": 0
   },
   "draft": {
@@ -4109,6 +4109,17 @@
     "estimates.pay.notInPdf": "draft",
     "estimates.pay.sum": "draft",
     "estimates.pay.title": "draft",
+    "estimates.photo.add": "draft",
+    "estimates.photo.defaultText": "draft",
+    "estimates.photo.drop": "draft",
+    "estimates.photo.dropAny": "draft",
+    "estimates.photo.dropEmpty": "draft",
+    "estimates.photo.dropEmptySub": "draft",
+    "estimates.photo.err.noPhoto": "draft",
+    "estimates.photo.max": "draft",
+    "estimates.photo.n": "draft",
+    "estimates.photo.remove": "draft",
+    "estimates.photo.working": "draft",
     "estimates.prices.add": "draft",
     "estimates.prices.addZone": "draft",
     "estimates.prices.aliases": "draft",
@@ -7183,7 +7194,20 @@
     "today.todayFeed.vEtomRazdeleNichego": "draft",
     "today.todayFeed.zapomniliPraviloVklyucheno": "draft",
     "today.todayFeed.zhdetVas": "spec §3.5",
-    "today.todayFeed.zhdetVas2": "draft"
+    "today.todayFeed.zhdetVas2": "draft",
+    "voice.err.empty": "draft",
+    "voice.err.limit": "draft",
+    "voice.err.noFile": "draft",
+    "voice.err.notConfigured": "draft",
+    "voice.err.polarOff": "draft",
+    "voice.err.tooBig": "draft",
+    "voice.mic.denied": "draft",
+    "voice.mic.noMic": "draft",
+    "voice.mic.recognizing": "draft",
+    "voice.mic.recording": "draft",
+    "voice.mic.start": "draft",
+    "voice.mic.stop": "draft",
+    "voice.mic.unsupported": "draft"
   },
   "long": [
     "altegio.catalog.services: 6 → 11",

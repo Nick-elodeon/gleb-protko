@@ -167,6 +167,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
             {contact.unsubscribedAt && <UnsubscribedBanner contactId={contact.id} />}
             <Thread
               conversationId={conv.id}
+              business={conv.business}
               messages={msgs.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.createdAt.toISOString(), delivery: m.delivery, error: m.error, author: m.authorId ? names[m.authorId] ?? "" : "", media: media[m.id], fromPhone: m.fromPhone }))}
               templates={templates.map((t) => ({ id: t.id, title: t.title, text: t.text }))}
               contactName={contact.name}

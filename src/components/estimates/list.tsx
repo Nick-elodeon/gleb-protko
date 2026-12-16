@@ -1,6 +1,6 @@
 "use client";
 /** «Расчёт смет»: list with search and status, «Новая смета», «Из описания» (text → draft estimate). */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -10,6 +10,8 @@ import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateListItem } from "@/lib/estimates/service";
 import type { EstimateStatus } from "@/lib/estimates/types";
+import { MicButton, insertAt } from "@/components/ui/mic-button";
+import { PhotoPickButton, PhotoStrip, usePickedPhotos } from "./photo-intake";
 import { t } from "@/i18n";
 
 const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"), ready: t("estimates.ui.stReady"), sent: t("estimates.ui.stSent"), accepted: t("estimates.ui.stAccepted"), archived: t("estimates.ui.stArchived") })[s];
@@ -26,6 +28,8 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"" | "new" | "text">("");
   const [first, setFirst] = useState(true);
+  const pk = usePickedPhotos();
+  const area = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (first) { setFirst(false); return; }
@@ -35,7 +39,27 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
     return () => clearTimeout(h);
   }, [q, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Dictated words go in at the cursor (or at the end); never submitted by themselves. */
+  const dictated = (said: string) => {
+    const a = area.current;
+    const r = insertAt(text, said, a?.selectionStart ?? null, a?.selectionEnd ?? null);
+    setText(r.value);
+    requestAnimationFrame(() => { a?.focus(); a?.setSelectionRange(r.caret, r.caret); });
+  };
+  /** Text and/or photos together: one request makes the estimate and the assistant reads the photos; the estimate opens with the proposal ready. */
+  const createFromPhotos = async () => {
+    setBusy("text");
+    try {
+      const fd = new FormData();
+      for (const p of pk.photos) fd.append("file", p.file);
+      if (text.trim()) fd.set("text", text.trim());
+      const r = await api<{ estimate: { id: string }; error: string | null }>("/api/estimates/from-photos", { method: "POST", body: fd });
+      if (r.error) toast.show({ text: r.error, tone: "bad", ms: 9000 });
+      router.push(`/orders/estimates/${r.estimate.id}`);
+    } catch (e) { toast.error(e); setBusy(""); }
+  };
   const create = async (withText: boolean) => {
+    if (withText && pk.photos.length) return createFromPhotos();
     setBusy(withText ? "text" : "new");
     try {
       const r = await api<{ estimate: { id: string }; parse: { mode: string; reasonText: string | null; positions: number } | null }>("/api/estimates", { method: "POST", body: withText ? { text } : {} });
@@ -47,16 +71,20 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
   return (
     <div className="space-y-4">
       {canWrite && (
-        <section className="card border-primary/30 p-4 sm:p-5">
+        <section className={clsx("card border-primary/30 p-4 sm:p-5", pk.over && "ring-2 ring-primary")} {...pk.drop} data-photo-drop="">
           <h2 className="text-title">{t("estimates.ui.makeTitle")}</h2>
           <p className="mt-1 text-small text-muted">{t("estimates.ui.fillHintList")}</p>
-          <textarea autoFocus className="input mt-3 min-h-[120px] text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
+          <textarea ref={area} autoFocus className="input mt-3 min-h-[120px] text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && text.trim().length >= 3) void create(true); }} />
+            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (text.trim().length >= 3 || pk.photos.length)) void create(true); }} />
+          <PhotoStrip photos={pk.photos} onRemove={pk.remove} />
+          {pk.over && <p className="mt-2 text-small font-semibold text-primary">{t("estimates.photo.drop")}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-primary min-h-[44px]" disabled={!!busy || text.trim().length < 3} onClick={() => void create(true)}>
-              <Icon name="spark" className="h-4 w-4" />{busy === "text" ? t("estimates.ui.filling") : t("estimates.ui.createFromText")}
+            <button type="button" className="btn-primary min-h-[44px]" disabled={!!busy || (text.trim().length < 3 && !pk.photos.length)} onClick={() => void create(true)}>
+              <Icon name="spark" className="h-4 w-4" />{busy === "text" ? (pk.photos.length ? t("estimates.photo.working") : t("estimates.ui.filling")) : t("estimates.ui.createFromText")}
             </button>
+            <PhotoPickButton onFiles={pk.add} disabled={!!busy} full={pk.full} />
+            <MicButton business="homestory" onText={dictated} disabled={!!busy} />
             <span className="text-small text-muted">{t("estimates.ui.or")}</span>
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
           </div>

@@ -1,4 +1,5 @@
 "use client";
+import { MicButton, insertAt } from "@/components/ui/mic-button";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -140,6 +141,7 @@ export function ContactEditor({ id, note, tags, consent, fields }: {
       </div>
       <DuplicateWarning dups={dups} confirmed={allow} onConfirm={setAllow} />
       <label className="block"><span className="label">{tl("common.common.zametka")}</span><textarea rows={4} maxLength={4000} className="input" value={n} onChange={(e) => setN(e.target.value)} placeholder={tl("clients.forms.chtoVazhnoPomnitO")} /></label>
+      <MicButton business={d.businesses[0]} onText={(said) => setN((v) => insertAt(v, said, v.length, v.length).value.slice(0, 4000))} />
       <label className="block"><span className="label">{tl("clients.forms.tegiCherezZapyatuyu")}</span><input className="input" value={t} onChange={(e) => setT(e.target.value)} placeholder={tl("clients.forms.vipDizayner")} /></label>
       <fieldset>
         <legend className="label">{tl("clients.forms.soglasieNaRassylki")}</legend>

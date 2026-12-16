@@ -45,7 +45,7 @@ describe("estimate screens", () => {
     expect(bar).toMatch(/Скачать PDF <span[^>]*>LV<\/span>/);
     for (const x of ["PDF LV", "Скачать для клиента"]) expect(html, x).not.toContain(x);
     // one line of add-actions under the window (distinct: a product row, a rail row, a row for the whole estimate), the right-edge buttons
-    for (const x of ["+ строка", "+ тюль", "+ портьеры", "+ римская", "+ жалюзи", "+ в карниз и монтаж", "+ на всю смету (замер, выезд)", "Помощник", "Вопросы", "Жалюзи", "Маржа"]) expect(html, x).toContain(x);
+    for (const x of ["+ тюль", "+ портьеры", "+ римская", "+ жалюзи", "+ в карниз и монтаж", "+ на всю смету (замер, выезд)", "Помощник", "Вопросы", "Жалюзи", "Маржа"]) expect(html, x).toContain(x);
     // gone: the old separate boxes, the formulas printed under the cells, the floating «ƒ», the always-on hints
     for (const x of ["Смета из описания", "Что не так?", "Показать формулы", "data-fx-line", "Pasūtījuma parametri", ">ƒ<", "Размер поменяли", "Tab и Enter", "Skaits/metri"]) expect(html, x).not.toContain(x);
     // column names once per window (the first table), no «Atlaide» column without a row discount

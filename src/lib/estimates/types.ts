@@ -52,7 +52,9 @@ export const LineInput = z.object({
   /** The smart fill had no price for it: highlighted until a price is typed. */
   needs: z.enum(["price", "choice"]).nullable().default(null),
   /** What the smart fill suggested (name, qty, price, discount): a cell that differs is a hand override, kept on refill; ↺ returns to it. `k` = the smart line's kind: a row whose meaning changed (sewing → material) carries no hand values over. */
-  sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct, k: str(40).optional() }).nullable().default(null),
+  sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct, k: str(40).optional(),
+    /** The smart item the block came from (index into `smart.input.items`) and the block kind it was suggested as (on the fabric line). */
+    i: z.number().int().min(0).max(200).optional(), bk: z.enum(BLOCK_KINDS).optional() }).nullable().default(null),
   /** The automatic formula of the quantity (shown like a spreadsheet; never printed). */
   fx: FxSchema.nullable().default(null),
   /** A formula typed by hand for the quantity («2.4 × 2 + 0.3»): a hand override that survives refill. */

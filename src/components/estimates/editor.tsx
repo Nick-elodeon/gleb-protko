@@ -217,15 +217,20 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
   // ---------------------------------------------------------------- «Подобрать строки» and the answers to the questions (smart fill on the server)
   const [suggesting, setSuggesting] = useState<string | null>(null);
+  /** Hand edits a recount could not carry (their row is gone or means something else now): said, with «Вернуть» = one undo step (audit №5). */
+  const handLost = (n: number) => toast.show({ text: t("estimates.ui.handLost", { n }), tone: "neutral", ms: 15000, action: { label: t("estimates.ui.handLostBack"), onClick: undo } });
+  const lostRef = useRef(handLost);
+  lostRef.current = handLost;
   const suggest = async (positionId: string, choice?: { key: string; item?: number; value: string }) => {
     setSuggesting(positionId);
     await flush();
     try {
       const before = docRef.current;
-      const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId, rev: revRef.current, ...(choice ? { choice } : {}) } });
+      const res = await api<{ estimate: Saved; lost?: number }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId, rev: revRef.current, ...(choice ? { choice } : {}) } });
       adopt(res.estimate, true);
       flashFrom(before, (n) => t("estimates.ui.recounted", { n }));
-      if (!choice) toast.ok(t("estimates.ui.suggested"));
+      if (res.lost) handLost(res.lost);
+      else if (!choice) toast.ok(t("estimates.ui.suggested"));
     } catch (e) { toast.error(e); } finally { setSuggesting(null); }
   };
 
@@ -248,13 +253,13 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       for (const id of ids) {
         await flush();
         const mine = JSON.stringify(docRef.current.positions.find((p) => p.id === id));
-        const res = await api<{ estimate: Saved }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId: id, rev: revRef.current, resize: true } });
+        const res = await api<{ estimate: Saved; lost?: number }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId: id, rev: revRef.current, resize: true } });
         revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
         const before = docRef.current;
-        if (!dirty.current) { put(res.estimate.doc); setSave("saved"); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); continue; }
+        if (!dirty.current) { put(res.estimate.doc); setSave("saved"); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); if (res.lost) lostRef.current(res.lost); continue; }
         // typed meanwhile: only the window that was recomputed from exactly what was sent is replaced; otherwise it is asked again
         const server = res.estimate.doc.positions.find((p) => p.id === id);
-        if (server && JSON.stringify(docRef.current.positions.find((p) => p.id === id)) === mine) { put({ ...docRef.current, positions: docRef.current.positions.map((p) => (p.id === id ? server : p)) }); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); }
+        if (server && JSON.stringify(docRef.current.positions.find((p) => p.id === id)) === mine) { put({ ...docRef.current, positions: docRef.current.positions.map((p) => (p.id === id ? server : p)) }); flashFrom(before, (n) => t("estimates.ui.recounted", { n })); if (res.lost) lostRef.current(res.lost); }
         else resizeIds.current.add(id);
       }
     } catch (e) { toast.error(e); } finally {

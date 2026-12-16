@@ -121,7 +121,7 @@ export function smartPositionOf(p: PositionInput): SmartPosition { return smartP
 /** `smartPositionOf` and the openings as they were stored before the editor's size was applied (for re-pricing supplier blinds). */
 export function smartPositionWithSize(p: PositionInput): { input: SmartPosition; before: Opening[] } {
   const { input: base, before } = resizeInput(p.smart?.input ? (p.smart.input as unknown as SmartPosition) : { openings: [], items: [] }, p);
-  if (p.smart?.input) { syncSupplierBlinds(base, p); return { input: base, before }; }
+  if (p.smart?.input) { syncSupplierBlinds(base, p); syncBlocks(base, p); return { input: base, before }; }
   const items: SmartItem[] = [];
   for (const b of p.blocks) {
     const fabric = b.lines.fabric.name.trim();
@@ -158,6 +158,44 @@ function syncSupplierBlinds(input: SmartPosition, p: PositionInput): void {
     it.price = e.price;
     if (e.variant) it.veids = e.variant;
     if (changed) { delete it.match; it.system = `${e.supplier.supplier}:${e.supplier.product}`; }
+  });
+}
+
+const fabricKey = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+const sameFabric = (a: string, b: string) => { const x = fabricKey(a), y = fabricKey(b); return x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `); };
+const CURTAIN_KINDS = new Set<string>(["tulle", "curtain", "blackout"]);
+
+/**
+ * The fabric and the kind changed by hand in the table (Serim → Peri, Тюль → Шторы) are what a refill computes (audit №4): the
+ * k-th suggested block's item takes the typed fabric (its said price / roll width / pattern were of the old fabric and go) and the
+ * block's kind (role, or roman ↔ curtain). Without it a new size counted metres of the old fabric and a kind change lost the
+ * hand edits (the fresh block came back with the old kind).
+ */
+export function syncBlocks(input: SmartPosition, p: PositionInput): void {
+  const order = input.items.map((it, i) => (it.type === "curtain" || it.type === "roman" ? i : -1)).filter((i) => i >= 0);
+  p.blocks.filter((b) => b.lines.fabric.sv).forEach((b, k) => {
+    const sv = b.lines.fabric.sv!;
+    const idx = sv.i ?? order[k];
+    let it = idx !== undefined ? input.items[idx] : undefined;
+    if (!it || (it.type !== "curtain" && it.type !== "roman")) return;
+    const name = b.lines.fabric.name.trim();
+    // another fabric, not the same one with its colour added («Blek 24» → «Blek 24 col 12» keeps the said price)
+    if (name && !sameFabric(name, sv.name) && !sameFabric(name, it.fabric)) {
+      it.fabric = name;
+      delete it.price; delete it.rollWidth;
+      // the block stays what the table shows (a tulle block with a blackout-family fabric is still the tulle)
+      if (it.type === "curtain") { delete it.patterned; if (!it.role && (b.kind === "tulle" || b.kind === "blackout")) it.role = b.kind; }
+    }
+    if (b.kind === "other") return;
+    // the kind the block was suggested as; older saves: what the item says
+    const was = sv.bk ?? (it.type === "roman" ? "roman" : it.role === "tulle" || it.role === "blackout" ? it.role : it.role === "curtain" ? "curtain" : null);
+    if (was === b.kind || (was === null && b.kind === "curtain")) return;
+    const keep = { fabric: it.fabric, ...(it.openings ? { openings: it.openings } : {}), ...(it.lining !== undefined ? { lining: it.lining } : {}) };
+    if (b.kind === "roman") { if (it.type !== "roman") input.items[idx!] = it = { type: "roman", ...keep }; }
+    else if (CURTAIN_KINDS.has(b.kind)) {
+      if (it.type === "roman") input.items[idx!] = it = { type: "curtain", ...keep, ...(b.fold ? { ratio: b.fold } : {}) };
+      it.role = b.kind as "tulle" | "curtain" | "blackout";
+    }
   });
 }
 
@@ -225,7 +263,12 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
       // as toDoc: the first line of a kind fills the block slot, a second one (2nd roman blind's sewing) is a «Papildus» row
       if (key && !slots.has(`${l.item}:${key}`)) {
         slots.add(`${l.item}:${key}`);
-        if (!blockOf.has(l.item)) blockOf.set(l.item, blockOf.size);
+        if (!blockOf.has(l.item)) {
+          blockOf.set(l.item, blockOf.size);
+          // the block remembers its item and the kind it was suggested as: the table's fabric / kind change reaches the input (№4)
+          const fb = p.blocks[blockOf.get(l.item)!];
+          if (fb?.lines.fabric.sv) { fb.lines.fabric.sv.i = l.item; fb.lines.fabric.sv.bk = fb.kind; }
+        }
         const b = p.blocks[blockOf.get(l.item)!];
         if (b?.lines[key].sv) b.lines[key].sv!.k = l.kind;
         if (l.needs === "price" && b) b.lines[key].needs = "price";
@@ -315,21 +358,92 @@ export function removedRowsOf(p: PositionInput): string[] {
   return [...out];
 }
 
+/** Hand-edited cells of a suggested line / row (what a refill must carry): name, quantity (number or formula), price, discount. */
+function editsOf(o: { name: string; qty: number | null; qf: string | null; price: number | null; discount: number | null; variant?: string; sv?: { name: string; qty: number; price: number; discount: number; variant?: string } | null }): number {
+  if (!o.sv) return 0;
+  return Number(o.name !== o.sv.name) + Number(o.variant !== undefined && o.variant !== o.sv.variant) + Number(differs(o.qty, o.sv.qty) || !!o.qf) + Number(differs(o.price, o.sv.price)) + Number(differs(o.discount, o.sv.discount));
+}
+
+type Block = PositionInput["blocks"][number];
 /**
- * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of the
- * k-th suggested block and of suggested extras (matched by their suggested name + variant), the montage price if typed, and every
- * block / extra line added by hand. Only automatic values are recalculated.
+ * Which fresh block stands for an old one — by meaning, not by place (audit №5): the same item with the same fabric, the same fabric
+ * and kind, the same item (its fabric or kind changed), the k-th one of the kind (older saves without the item index), the same
+ * fabric. A hand window's blocks (no suggestion) by fabric and kind, then the k-th of the kind.
  */
-export function mergeHandEdits(fresh: PositionInput, old: PositionInput): PositionInput {
+function matchBlocks(olds: Block[], fresh: Block[]): Map<Block, Block> {
+  const used = new Set<Block>(), out = new Map<Block, Block>();
+  const keys = (b: Block) => new Set([b.lines.fabric.sv?.name, b.lines.fabric.name].filter((x): x is string => !!x?.trim()).map(fabricKey));
+  const fk = (b: Block) => fabricKey(b.lines.fabric.sv?.name ?? b.lines.fabric.name);
+  const ofKind = (list: Block[], b: Block) => list.filter((x) => x.kind === b.kind);
+  const steps: ((o: Block, f: Block) => boolean)[] = [
+    (o, f) => o.lines.fabric.sv?.i !== undefined && o.lines.fabric.sv.i === f.lines.fabric.sv?.i && keys(o).has(fk(f)),
+    (o, f) => o.kind === f.kind && keys(o).has(fk(f)),
+    (o, f) => o.lines.fabric.sv?.i !== undefined && o.lines.fabric.sv.i === f.lines.fabric.sv?.i,
+    (o, f) => o.lines.fabric.sv?.i === undefined && o.kind === f.kind && ofKind(olds, o).indexOf(o) === ofKind(fresh, f).indexOf(f),
+    (o, f) => keys(o).has(fk(f)),
+  ];
+  for (const step of steps) for (const o of olds) {
+    if (out.has(o)) continue;
+    const f = fresh.find((x) => !used.has(x) && step(o, x));
+    if (f) { out.set(o, f); used.add(f); }
+  }
+  return out;
+}
+
+type Extra = PositionInput["extras"][number];
+/** Which fresh row stands for an old suggested one: the same name + variant, the same kind and name (the variant changed: KS balts → melns), the same kind. */
+function matchExtras(olds: Extra[], fresh: Extra[]): Map<Extra, Extra> {
+  const used = new Set<Extra>(), out = new Map<Extra, Extra>();
+  const kind = (e: Extra) => (e.sv?.k && e.sv.k !== "extra" ? e.sv.k : null);
+  const steps: ((o: Extra, f: Extra) => boolean)[] = [
+    (o, f) => o.sv!.name === f.sv!.name && o.sv!.variant === f.sv!.variant,
+    (o, f) => rowName(o.sv!.name) === rowName(f.sv!.name) && kind(o) === kind(f),
+    (o, f) => kind(o) !== null && kind(o) === kind(f),
+  ];
+  for (const step of steps) for (const o of olds) {
+    if (out.has(o)) continue;
+    const f = fresh.find((x) => x.sv && !used.has(x) && step(o, x));
+    if (f) { out.set(o, f); used.add(f); }
+  }
+  return out;
+}
+
+/**
+ * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of suggested
+ * blocks and rows — matched by what the line means (`matchBlocks`, `matchExtras`), the montage price if typed, and every block /
+ * extra line added by hand. Only automatic values are recalculated.
+ */
+export function mergeHandEdits(fresh: PositionInput, old: PositionInput): PositionInput { return mergeHand(fresh, old).position; }
+
+/**
+ * `mergeHandEdits` and how many hand-edited cells found no line to go to (`lost`: the row is gone or means something else now —
+ * the editor says «N ручных правок не перенесены» with «Вернуть»). `hand` — the old window was typed by hand («Подобрать строки» in
+ * it): every typed number of a block line (not null = typed) and every typed row is the person's and stays.
+ */
+export function mergeHand(fresh: PositionInput, old: PositionInput, hand = false): { position: PositionInput; lost: number } {
   const np = structuredClone(fresh);
-  const oldSmart = old.blocks.filter((b) => b.lines.fabric.sv);
+  let lost = 0;
+  const oldSmart = hand ? old.blocks : old.blocks.filter((b) => b.lines.fabric.sv);
+  const bm = matchBlocks(oldSmart, np.blocks);
   // the gathering ratio lives in the input (the «Сборка» select answers it): the fresh block's ratio is the truth
-  np.blocks.forEach((b, i) => {
-    const ob = oldSmart[i];
-    if (!ob || ob.kind !== b.kind) return;
+  for (const ob of oldSmart) {
+    const b = bm.get(ob);
+    if (hand) {
+      if (!b) continue; // pushed below as it was
+      for (const k of ["fabric", "work", "tape", "hooks"] as const) {
+        const o = ob.lines[k], n = b.lines[k];
+        if (k === "fabric" && o.name.trim()) n.name = o.name;
+        if (o.qty !== null) { n.qty = o.qty; n.qf = o.qf; n.fx = o.fx; }
+        if (o.price !== null) { n.price = o.price; n.needs = null; }
+        if (o.discount !== null) n.discount = o.discount;
+        if (o.cost !== null) n.cost = o.cost;
+      }
+      continue;
+    }
     for (const k of ["fabric", "work", "tape", "hooks"] as const) {
-      const o = ob.lines[k], n = b.lines[k];
-      if (!o.sv || (n.sv && meaningChanged(o.sv, n.sv))) continue;
+      const o = ob.lines[k], n = b?.lines[k];
+      if (!o.sv) continue;
+      if (!n || (n.sv && meaningChanged(o.sv, n.sv))) { lost += editsOf(o); continue; }
       if (o.name !== o.sv.name) n.name = o.name;
       if (differs(o.qty, o.sv.qty)) { const re = reapplyFx(o.qty, o.fx, n.fx); if (re) { n.qty = re.qty; n.fx = re.fx; } else { n.qty = o.qty; n.fx = o.fx; } } // a typed number stays; an edited coefficient stays, the size is the fresh one
       if (o.qf) { n.qf = o.qf; n.qty = o.qty; } // a formula typed by hand stays (with its value)
@@ -337,21 +451,24 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
       if (differs(o.discount, o.sv.discount)) n.discount = o.discount;
       if (o.cost !== null) n.cost = o.cost;
     }
-  });
-  np.blocks.push(...old.blocks.filter((b) => !b.lines.fabric.sv).map((b) => structuredClone(b)));
+  }
+  np.blocks.push(...(hand ? old.blocks.filter((b) => !bm.has(b)) : old.blocks.filter((b) => !b.lines.fabric.sv)).map((b) => structuredClone(b)));
   // suggested rows the person deleted stay deleted; a row typed by hand under the same name stands for the suggested one (no twins)
   const removed = new Set(removedRowsOf(old));
   const handNames = new Set(old.extras.filter((e) => !e.sv).map((e) => rowName(e.name)).filter(Boolean));
-  np.extras = np.extras.filter((e) => !(e.sv && (removed.has(extraKey(e.sv)) || (e.sv.k && removed.has(`k:${e.sv.k}`)) || handNames.has(rowName(e.sv.name)))));
+  const handRail = hand && old.extras.some((e) => !e.sv && e.rail);
+  np.extras = np.extras.filter((e) => !(e.sv && (removed.has(extraKey(e.sv)) || (e.sv.k && removed.has(`k:${e.sv.k}`)) || handNames.has(rowName(e.sv.name)) || (handRail && e.sv.k === "rail"))));
   if (np.smart) {
     if (removed.size) np.smart.removed = [...removed].slice(0, 40);
     // the question about a deleted row goes with it («Кронштейнов 8 шт… Верно?» for brackets nobody wants)
     if (removed.has("k:bracket") || [...handNames].some((n) => /kronst|кроншт/u.test(n))) np.smart.assumptions = np.smart.assumptions.filter((a) => a.key !== "brackets");
   }
-  const oldBySv = new Map(old.extras.filter((e) => e.sv).map((e) => [`${e.sv!.name}|${e.sv!.variant}`, e]));
-  for (const e of np.extras) {
-    const o = oldBySv.get(`${e.sv?.name ?? e.name}|${e.sv?.variant ?? e.variant}`);
-    if (!o?.sv) continue;
+  const oldSv = old.extras.filter((e) => e.sv);
+  const em = matchExtras(oldSv, np.extras);
+  for (const o of oldSv) {
+    const e = em.get(o);
+    if (!e) { lost += editsOf(o); continue; }
+    if (!o.sv) continue;
     if (o.name !== o.sv.name) e.name = o.name;
     if (o.variant !== o.sv.variant) e.variant = o.variant;
     if (differs(o.qty, o.sv.qty)) { const re = reapplyFx(o.qty, o.fx, e.fx); if (re) { e.qty = re.qty; e.fx = re.fx; } else { e.qty = o.qty; e.fx = o.fx; } }
@@ -362,27 +479,28 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     // a blind priced from a supplier keeps its link and price over a refill — unless the refill priced another choice (a chip)
     if (o.supplier && (!e.supplier || sameLink(o.supplier, e.supplier))) { e.supplier = o.supplier; e.price = o.price; e.needs = null; }
   }
-  // a hand-added lining / trim line follows its block into the fresh blocks (k-th suggested block → k-th fresh one)
+  // a hand-added lining / trim line follows its block into the fresh blocks
   const blockId = new Map<string, string>();
-  oldSmart.forEach((b, i) => { if (np.blocks[i]) blockId.set(b.id, np.blocks[i].id); });
+  for (const [o, n] of bm) blockId.set(o.id, n.id);
   np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => {
     const c = structuredClone(e);
     if (c.attach) { const to = blockId.get(c.attach.block); if (to) c.attach.block = to; }
     return c;
   }));
   if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv || old.montage.qf)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; if (old.montage.qf) np.montage.qf = old.montage.qf; if (old.montage.fx) np.montage.fx = old.montage.fx; else delete np.montage.fx; }
-  return np;
+  return { position: np, lost };
 }
 
 /**
  * «Подобрать строки» for one position, a chip choice or «Обновить цены»: recalculated from its input; id, room, windows, note and
  * every hand edit of a position that came from the smart fill are kept (`mergeHandEdits`). A hand-typed position is re-suggested.
  */
-export function refillPosition(p: PositionInput, input: SmartPosition, rules: EstimateRules, catalog: readonly CatalogItem[], montage: boolean): { position: PositionInput; result: SmartResult } {
+export function refillPosition(p: PositionInput, input: SmartPosition, rules: EstimateRules, catalog: readonly CatalogItem[], montage: boolean): { position: PositionInput; result: SmartResult; lost: number } {
   const si: SmartInput = { positions: [input], montage };
   const result = suggestLines(si, catalog, rules);
   const [fresh] = positionsFromSmart(result, si);
-  const np = p.smart ? mergeHandEdits(fresh, p) : fresh;
+  // a hand-typed window keeps every number typed in it too (audit №5: «Подобрать строки» replaced everything)
+  const { position: np, lost } = mergeHand(fresh, p, !p.smart);
   np.id = p.id;
   np.room = p.room || np.room;
   if (p.productType && !np.productType) np.productType = p.productType;
@@ -390,5 +508,5 @@ export function refillPosition(p: PositionInput, input: SmartPosition, rules: Es
   if (!np.cornice && p.cornice) np.cornice = p.cornice;
   // hand formulas with words («высота × 12 + лента × 3») follow the new sizes
   settleLive(np, { montageMode: montage ? "with" : "without" }, rules, catalog);
-  return { position: np, result };
+  return { position: np, result, lost };
 }

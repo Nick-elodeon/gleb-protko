@@ -9,7 +9,8 @@
  * Like a sheet: Tab / Shift+Tab / Enter / arrows move between cells; a click on a row's name (or Shift+Space) selects the row,
  * on «Logs N» the window: Ctrl/⌘+C copies it, Ctrl/⌘+V pastes it next to the selection (a window — after the window), Delete
  * removes it; Ctrl/⌘+Z / Ctrl/⌘+Shift+Z (Ctrl+Y) undo / redo any change (a stack of whole documents). Formulas are not printed
- * under the cells: pointing at a number opens its formula and why (fields.tsx). Live recalculation with the same pure
+ * under the cells: pointing at a number opens its formula and why (fields.tsx); the formula bar under the head (formula-bar.tsx)
+ * shows the selected cell's formula whole and edits it like Excel. Live recalculation with the same pure
  * calculator as the server (src/lib/estimates/calc.ts), autosave with a revision lock.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import { anwisRulesOf } from "@/lib/suppliers/anwis/formula";
 import { syncSupplierTransports } from "@/lib/suppliers/transport";
 import { NumCell } from "./fields";
 import { FxContext, type FxCtx } from "./fx";
+import { BarContext, BarStore, FormulaBar } from "./formula-bar";
 import { SupplierDialog, type SupplierApply } from "./supplier-dialog";
 import { WindowBlock, KIND_LV } from "./window-block";
 import { ExtrasSection } from "./extras";
@@ -59,6 +61,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     try { await api("/api/estimates/catalog", { method: "POST", body: { op: "default", key, value } }); toast.ok(t("estimates.fx.savedDefault")); return true; } catch (e) { toast.error(e); return false; }
   }, [toast]);
   const fxCtx = useMemo<FxCtx>(() => ({ canDefault: canRules, saveDefault }), [canRules, saveDefault]);
+  /** The formula bar's selected cell (formula-bar.tsx). */
+  const [barStore] = useState(() => new BarStore());
   const [doc, setDocState] = useState<EstimateDoc>(initial.doc);
   /** The estimate's frozen rules (rates, montage, delivery); replaced by «Обновить цены из прайса». */
   const [rules, setRules] = useState<EstimateRules>(rules0);
@@ -585,6 +589,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
   return (
     <FxContext.Provider value={fxCtx}>
+    <BarContext.Provider value={barStore}>
     <div ref={root} className="relative space-y-4 pr-[76px]" data-est-root=""
       {...(canWrite ? {
         onDragOver: (e: React.DragEvent) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDragOver(true); } },
@@ -616,6 +621,9 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         }}
         onOrder={(o, e) => { setMeta((m) => ({ ...m, ...o })); if (e) adopt(e); }}
         onClient={(id, e) => { setMeta((m) => ({ ...m, contactId: id })); if (e) adopt(e); }} />
+
+      {/* ---------------- the formula bar: pinned under the top bar, the selected cell's formula whole */}
+      {doc.positions.length > 0 && <FormulaBar store={barStore} />}
 
       {empty && canWrite && <EmptyPhotoZone onFiles={(f) => toAssistant(f, true)} />}
       {/* ---------------- the windows */}
@@ -719,6 +727,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
       {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
       <span className="sr-only" aria-live="polite">{sel ? t("estimates.kb.selected", { what: sel.ei !== undefined ? t("estimates.kb.kRow") : sel.key ? t("estimates.kb.kRow") : sel.bi !== undefined ? KIND_LV[doc.positions[sel.pi]?.blocks[sel.bi]?.kind ?? "other"] : windowTitle(sel.pi) }) : ""}</span>
     </div>
+    </BarContext.Provider>
     </FxContext.Provider>
   );
 }

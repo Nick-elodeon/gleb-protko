@@ -102,7 +102,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           {doc.delivery.mode === "company" && (zone?.price === null || doc.delivery.price !== null) && (
             <div className="mt-2 grid grid-cols-[1fr_110px] gap-2 border-t border-line pt-2">
               <TextCell look="box" label={t("estimates.ui.place")} placeholder={t("estimates.ui.place")} disabled={ro} value={doc.delivery.place} onChange={(v) => setDoc((d) => { d.delivery.place = v; })} />
-              <NumCell look="box" label={t("estimates.ui.deliveryPrice")} title={t("estimates.line.delivery")} line="delivery" why={lineHint({ why: doc.delivery.why, qty: 1, price: r.delivery, total: r.delivery, qtyHand: false, priceHand: doc.delivery.price !== null, sysPrice: zone?.price ?? null, fx: doc.delivery.fx ?? null, unit: "", metres: false, sum: true })} money suffix="€" disabled={ro} value={doc.delivery.price} auto={zone?.price ?? null}
+              <NumCell look="box" label={t("estimates.ui.deliveryPrice")} title={t("estimates.line.delivery")} bar="Piegāde" line="delivery" why={lineHint({ why: doc.delivery.why, qty: 1, price: r.delivery, total: r.delivery, qtyHand: false, priceHand: doc.delivery.price !== null, sysPrice: zone?.price ?? null, fx: doc.delivery.fx ?? null, unit: "", metres: false, sum: true })} money suffix="€" disabled={ro} value={doc.delivery.price} auto={zone?.price ?? null}
                 onChange={(v) => setDoc((d) => { d.delivery.price = v; })} f={r.deliveryF} shown={r.delivery}
                 onFormula={(v, qf) => setDoc((d) => { d.delivery.price = v; if (qf) d.delivery.qf = qf; else delete d.delivery.qf; })}
                 onFx={(fx, v) => setDoc((d) => { d.delivery.price = v; d.delivery.fx = fx; delete d.delivery.qf; })} />

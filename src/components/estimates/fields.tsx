@@ -15,7 +15,9 @@ import { t } from "@/i18n";
 import { editText, evalFormula, fxToWords, isFormula, prettyFormula, type Fx, type FxVars, type RefName } from "@/lib/estimates/formula";
 import type { CellFormula } from "@/lib/estimates/calc";
 import { qtyText } from "@/lib/estimates/ui";
-import { FormulaHelp, FxCard, formulaErrorText, formulaText } from "./fx";
+import { FormulaHelp, FxCard, formulaErrorText, formulaText, plainFormula } from "./fx";
+import { useBar, useBarSelected, type BarApi, type BarSnap } from "./formula-bar";
+import { barFormulaText } from "@/lib/estimates/formula-bar";
 import { Floating } from "./popover";
 
 const numText = (n: number | null | undefined, digits = 3) => (n === null || n === undefined ? "" : String(Math.round(n * 10 ** digits) / 10 ** digits).replace(".", ","));
@@ -88,9 +90,14 @@ type CellProps = {
   self?: RefName | null;
   /** The unit after the live result («м строчки», «шт.», «€»). */
   unitText?: string;
+  /** The cell's full name in the formula bar («Logs 1 · Aizkari IKS 968A · Darbs · Skaits»): the cell takes part in the bar. */
+  bar?: string;
 };
 
-export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong, show, unit, line, plain, flash, vars, self, unitText }: CellProps) {
+/** Typed text read the one way (the cell's own commit and the formula bar): a value with its formula, «empty» (back to auto) or why not. */
+type Typed = { ok: true; empty: true } | { ok: true; empty?: false; v: number; qf: string | null } | { ok: false; error: string };
+
+export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset, f, onFormula, onFx, shown, why, note, title, grid, look = "sheet", strong, show, unit, line, plain, flash, vars, self, unitText, bar }: CellProps) {
   const fmt = (v: number | null | undefined) => (money ? moneyText(v) : shownText(v, show));
   const [text, setText] = useState(fmt(value));
   const [bad, setBad] = useState<string | false>(false);
@@ -103,33 +110,66 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
   const descId = useId();
   useEffect(() => { if (!focused.current || !edited.current) setText(fmt(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (v: number | null, qf: string | null) => (onFormula ? onFormula(v, qf) : onChange(v));
+  /** Typed text → value: a formula (kept in a quantity / montage cell, live with words; a price / discount takes its value) or a number. */
+  const typed = (raw0: string): Typed => {
+    const raw = raw0.trim();
+    if (!raw) return { ok: true, empty: true };
+    if (isFormula(raw)) {
+      let x: number;
+      try { x = evalFormula(raw, vars); } catch (e) { return { ok: false, error: formulaErrorText(e, self) }; }
+      if (x < min || x > max) return { ok: false, error: t("estimates.ui.badNumber") };
+      return { ok: true, v: money ? Math.round(x * 100) : x, qf: onFormula ? prettyFormula(raw) : null };
+    }
+    const v = money ? parseMoney(raw) : parseNum(raw);
+    if (v === null || Number.isNaN(v) || (money ? v / 100 : v) < min || (money ? v / 100 : v) > max) return { ok: false, error: t("estimates.ui.badNumber") };
+    return { ok: true, v, qf: null };
+  };
+  /** Take a value that reads (the cell and the bar). */
+  const take = (r: Typed) => {
+    if (!r.ok) return;
+    setBad(false);
+    if (r.empty) { set(required ?? null, null); setText(required !== undefined ? fmt(required) : ""); return; }
+    setText(fmt(r.v));
+    if (r.qf !== null && onFormula) onFormula(r.v, r.qf); else set(r.v, null);
+  };
   const commit = () => {
     if (!edited.current) return;
     edited.current = false;
-    const raw = text.trim();
-    if (!raw) { setBad(false); set(required ?? null, null); if (required !== undefined) setText(fmt(required)); return; }
-    if (isFormula(raw)) {
-      let x: number;
-      try { x = evalFormula(raw, vars); } catch (e) { setBad(formulaErrorText(e, self)); return; }
-      const v = money ? Math.round(x * 100) : x;
-      if (x < min || x > max) { setBad(t("estimates.ui.badNumber")); return; }
-      setBad(false);
-      setText(fmt(v));
-      // a quantity / montage keeps its formula (live with words); a price / discount takes the value
-      if (onFormula) onFormula(v, prettyFormula(raw)); else onChange(v);
-      return;
-    }
-    const v = money ? parseMoney(raw) : parseNum(raw);
-    if (v === null || Number.isNaN(v) || (money ? v / 100 : v) < min || (money ? v / 100 : v) > max) { setBad(t("estimates.ui.badNumber")); return; }
-    setBad(false);
-    setText(fmt(v));
-    set(v, null);
+    const r = typed(text);
+    if (!r.ok) { setBad(r.error); return; }
+    take(r);
   };
   const cur = shown ?? value ?? auto ?? 0;
   // «вручную» only when the typed value really differs from the automatic / suggested one
   const manual = !plain && value !== null && auto !== undefined && auto !== null && Math.abs(value - auto) > 1e-9;
   // a computed number (it has a formula or an explanation): dotted underline, the card tells how
   const computed = !manual && !!(f || why);
+
+  // ---- the formula bar (formula-bar.tsx): this cell's formula whole, edited with the same `typed` / `take` as the cell
+  const store = useBar();
+  const barId = useId();
+  const inBar = !!store && !!bar;
+  const barSel = useBarSelected(inBar ? store : null, barId);
+  const [preview, setPreview] = useState<number | null>(null);
+  const valueText = (v: number) => (money ? `${moneyText(v)} €` : `${shownText(v, show)}${unitText ? ` ${unitText}` : ""}`);
+  const snap = (): BarSnap => ({
+    id: barId, name: bar ?? label, formula: barFormulaText(f, fmt(shown ?? value ?? auto ?? null)), result: valueText(cur),
+    plain: f?.fx ? `${title ? `${title}: ` : ""}${plainFormula(f.fx, line)}` : null, why: why ?? note ?? null,
+    hand: !!f?.hand || manual, canReset: !plain && (manual || !!f?.hand), disabled: !!disabled,
+    typing: focus && edited.current && /^\s*=/.test(text) ? text : null,
+  });
+  const barApi = useRef<BarApi>(null as unknown as BarApi);
+  barApi.current = {
+    preview: (raw) => { const r = typed(raw); return !r.ok ? { ok: false, error: r.error } : r.empty ? { ok: true, text: auto === undefined || auto === null ? "—" : valueText(auto) } : { ok: true, text: valueText(r.v) }; },
+    setPreview: (raw) => { if (raw === null) { setPreview(null); return; } const r = typed(raw); setPreview(r.ok && !r.empty ? r.v : null); },
+    apply: (raw) => { const r = typed(raw); if (!r.ok) return r.error; edited.current = false; take(r); setPreview(null); return null; },
+    reset: () => { setPreview(null); if (onReset) onReset(); else set(null, null); },
+    focus: () => input.current?.focus(),
+  };
+  const toBar = () => { if (inBar) store!.select(snap(), barApi); };
+  useEffect(() => { if (inBar && barSel) store!.sync(snap()); });
+  useEffect(() => { if (!barSel) setPreview(null); }, [barSel]);
+  useEffect(() => () => { store?.drop(barId); }, [store, barId]);
 
   // ---- the dark card: on pointing (after a short pause), on keyboard focus; stays while its coefficients are edited
   // «=…» while typing: the cell is a formula editor, its card shows the result and the word chips
@@ -162,6 +202,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
   return (
     <span className={clsx("relative flex w-full flex-col items-stretch", className)}>
     <span ref={wrap} className="relative inline-flex w-full items-center gap-1" data-fx={f ? (f.hand ? "hand" : "auto") : undefined} data-flash={flash ? "" : undefined}
+      onPointerDown={disabled ? toBar : undefined}
       onPointerEnter={(e) => { if (e.pointerType === "mouse" && hasCard) later(() => setCard(true), 350); }}
       onPointerLeave={(e) => { if (e.pointerType === "mouse") { if (timer.current) clearTimeout(timer.current); hide(); } }}>
       <input
@@ -171,10 +212,12 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
         className={clsx("w-full scroll-mb-28 scroll-mt-24 rounded-md border px-2 py-1 text-right tabular-nums outline-none transition-colors focus:ring-2 focus:ring-ink/15 disabled:text-muted",
           strong ? "text-body font-semibold" : "text-small", LOOK[look],
           computed && "underline decoration-muted decoration-dotted decoration-1 underline-offset-4", hasCard && "cursor-help focus:cursor-text",
-          bad ? "!border-bad" : manual && "!bg-warn/5", note && !bad && "!bg-warn/10", flash && "!bg-warn/20", suffix && "pr-7", f?.hand && "font-medium")}
-        value={text} placeholder={auto === undefined || auto === null ? "" : fmt(auto)}
+          bad ? "!border-bad" : manual && "!bg-warn/5", note && !bad && "!bg-warn/10", flash && "!bg-warn/20", suffix && "pr-7", f?.hand && "font-medium",
+          barSel && !focus && "!border-ink/40 ring-2 ring-ink/15", preview !== null && "!bg-stone italic")}
+        value={preview !== null && !focus ? fmt(preview) : text} placeholder={auto === undefined || auto === null ? "" : fmt(auto)}
+        data-bar-sel={barSel ? "" : undefined} data-preview={preview !== null ? "" : undefined}
         ref={input}
-        onFocus={(e) => { focused.current = true; setFocus(true); edited.current = false; e.currentTarget.select(); if (hasCard) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
+        onFocus={(e) => { focused.current = true; setFocus(true); edited.current = false; e.currentTarget.select(); toBar(); if (hasCard && !inBar) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
         onChange={(e) => { edited.current = true; e.currentTarget.dataset.dirty = "1"; setText(e.target.value); if (/^\s*=/.test(e.target.value)) { if (timer.current) clearTimeout(timer.current); setCard(true); } }}
         onBlur={(e) => {
           focused.current = false; setFocus(false); delete e.currentTarget.dataset.dirty;

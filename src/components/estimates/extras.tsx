@@ -28,7 +28,7 @@ export function ExtrasSection({ doc, ro, setDoc }: { doc: EstimateDoc; ro: boole
           {doc.fees.map((f, i) => (
             <tr key={i} className="group border-t border-line/70">
               <td className="px-0.5 py-0.5"><TextCell grid={{ row: `fee:${i}`, col: 0 }} label={t("estimates.ui.feeName")} disabled={ro} value={f.name} placeholder={t("estimates.ui.feeExample")} onChange={(v) => setDoc((d) => { d.fees[i].name = v; })} /></td>
-              <td className="px-0.5"><NumCell grid={{ row: `fee:${i}`, col: 3 }} label={t("estimates.ui.feePrice")} money disabled={ro} value={f.price} onChange={(v) => setDoc((d) => { d.fees[i].price = v ?? 0; })} /></td>
+              <td className="px-0.5"><NumCell grid={{ row: `fee:${i}`, col: 3 }} label={t("estimates.ui.feePrice")} bar={`Papildus pakalpojumi · ${f.name.trim() || "—"} · Cena`} money disabled={ro} value={f.price} onChange={(v) => setDoc((d) => { d.fees[i].price = v ?? 0; })} /></td>
               <td className="px-2 text-right font-medium tabular-nums">{eur(f.price)}</td>
               {!ro && <td className="text-center"><RowDel onRemove={() => setDoc((d) => { d.fees.splice(i, 1); })} /></td>}
             </tr>

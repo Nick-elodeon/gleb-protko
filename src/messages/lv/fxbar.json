@@ -1,0 +1,9 @@
+{
+  "fxbar.label": "Formulas josla",
+  "fxbar.empty": "Izvēlieties šūnu — šeit būs tās formula",
+  "fxbar.input": "Šūnas formula: {name}",
+  "fxbar.keys": "Enter — piemērot · Esc — atcelt",
+  "fxbar.apply": "Piemērot",
+  "fxbar.cancel": "Atcelt",
+  "fxbar.why": "Skaidrojums"
+}

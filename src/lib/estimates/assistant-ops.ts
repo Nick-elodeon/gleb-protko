@@ -19,6 +19,7 @@ import type { EstimateResult } from "./calc";
 import { EstimateDoc, PositionInput, type BlockKind, type CatalogItem, type EstimateRules, type LineKey } from "./types";
 import type { BlindType, CurtainRole, Opening, SmartItem, SmartPosition } from "./smart/types";
 import type { AssistantChange } from "./assistant-types";
+import { denseTarget, DENSE_KINDS, namedDense, rowKind, type AttachKind } from "./attach";
 
 // ------------------------------------------------------------------ the language
 
@@ -87,7 +88,7 @@ const opSetLine = z.object({
 const opRemoveLine = z.object({ op: z.literal("removeLine"), pos, line: lineRef });
 const opAddLine = z.object({
   op: z.literal("addLine"), pos, name: z.string().min(1).max(160), variant: z.string().max(160).default(""), qty: z.number().min(0).max(100_000).default(1), unit: z.string().max(16).default("gab."), priceEur: eurN.default(0),
-  as: z.enum(["lining", "trim"]).optional().meta({ description: "lining — подкладка (Odere, лайнинг); trim — пришивная декоративная лента, бахрома, кисти для шторы: такая строка встаёт ВНУТРИ блока шторы, не в «Карниз и монтаж». Карниз, шины, кронштейны, монтаж — без as" }),
+  as: z.enum(["lining", "trim", "bottom"]).optional().meta({ description: "lining — подкладка (Odere, лайнинг, блэкаут); trim — пришивная декоративная лента, бахрома, кисти, тесьма, шторная лента; bottom — низ из другой ткани (Audums apakša): такая строка встаёт ВНУТРИ блока шторы, не в «Карниз и монтаж». Карниз, шины, кронштейны, монтаж — без as" }),
   block: z.number().int().min(1).max(12).optional().meta({ description: "Номер блока шторы в позиции (b1 → 1), в который встаёт подкладка / лента; не указан — определю сам по названию ткани или единственной плотной шторе" }),
 });
 const opSetMontage = z.object({
@@ -201,21 +202,10 @@ export type ApplyEnv = {
 
 // ------------------------------------------------------------------ lining / trim go INSIDE the curtain's block
 
-const RAIL_WORDS = /карниз|шин[аыу]|кроншт|монтаж|подхват|tieback|держател|kronšt|sliede|stang|cornice|montāž/iu;
-const LINING_WORDS = /подклад|лайнинг|лайнер|одер[еи]|odere|oderi|lining|odere/iu;
-const TRIM_WORDS = /декоратив\p{L}*\s+лент|лент\p{L}*\s+декоратив|бахром|кисточ|кисти|помпон|тесьм|кант\b|fringe|tassel|dekorat\p{L}*\s+lent|bārkst|\btrim\b/iu;
-const squash = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-
-/** What a hand-added row is: the curtain's lining, a sewn-on trim, or neither (cornice, rails, brackets, montage…). */
-export function attachKind(name: string, variant = ""): "lining" | "trim" | null {
-  const text = `${name} ${variant}`;
-  if (RAIL_WORDS.test(name)) return null;
-  if (LINING_WORDS.test(text)) return "lining";
-  if (TRIM_WORDS.test(text)) return "trim";
-  return null;
+/** What a hand-added row is: the curtain's lining, a sewn-on trim, the bottom fabric, or neither (cornice, rails, brackets, montage…). */
+export function attachKind(name: string, variant = ""): AttachKind | null {
+  return rowKind(name, variant);
 }
-
-const DENSE: readonly string[] = ["curtain", "blackout"];
 
 /**
  * The block a lining / trim row belongs to: the one asked (`block`), else the dense curtain whose fabric the text names, else the only
@@ -223,13 +213,11 @@ const DENSE: readonly string[] = ["curtain", "blackout"];
  */
 export function blockForAttach(p: PositionInput, text: string, block?: number): { id: string; ask?: string } | null {
   if (block) { const b = p.blocks[block - 1]; if (!b) throw new OpError("line"); return { id: b.id }; }
-  const dense = p.blocks.filter((b) => DENSE.includes(b.kind));
+  const dense = p.blocks.filter((b) => DENSE_KINDS.includes(b.kind));
   if (!dense.length) return null;
-  const sq = squash(text);
-  const named = dense.filter((b) => { const f = squash(b.lines.fabric.name); return f.length >= 3 && sq.includes(f); });
-  if (named.length === 1) return { id: named[0].id };
-  if (dense.length === 1) return { id: dense[0].id };
-  const first = (named[0] ?? dense[0]);
+  const at = denseTarget(p.blocks, text);
+  if (at !== null) return { id: p.blocks[at].id };
+  const first = namedDense(p.blocks, text)[0] ?? dense[0];
   return { id: first.id, ask: t("estimates.assistant.ask.attach", { fabric: first.lines.fabric.name.trim() || "—" }) };
 }
 

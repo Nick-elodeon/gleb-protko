@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PAGE_H, PAGE_W, PdfDoc, PdfImage, TtfFont, type Rgb } from "../billing/pdf-writer";
 import { pdfMoney } from "../billing/invoice-pdf";
-import type { EstimateResult } from "./calc";
+import type { EstimateResult, LineResult } from "./calc";
+import { attachedTo } from "./attach";
 import type { EstimateDoc, EstimateLang } from "./types";
 import { wordIn, wordsIn } from "./words";
 
@@ -97,6 +98,36 @@ function wrap(font: TtfFont, text: string, size: number, maxW: number): string[]
     }
     out.push(cur);
   }
+  return out;
+}
+
+type PdfLine = ({ line: LineResult } | { extra: { name: string; variant: string; price: number; discount: number } }) & { qty: number; total: number };
+/** One printed table of a window: a product block (its own lines, then the rows attached to it) or «Papildus pakalpojumi». */
+export type PdfTable = { block: number | null; rows: PdfLine[]; total: number; vat: number };
+
+/**
+ * The tables of a window as the client PDF prints them (owner 16.12, №439): lining, sewn-on trims and the bottom fabric are rows of
+ * their curtain's block (right after its fabric / work / tape / hooks, the block's KOPĀ includes them); only the rest is printed
+ * under «Papildus pakalpojumi». The money is calc's: rows only move between tables, their VAT is the extras' VAT split by amount,
+ * so the window total and the sum of the tables stay exactly calc's.
+ */
+export function pdfTables(p: EstimateDoc["positions"][number], pr: EstimateResult["positions"][number]): PdfTable[] {
+  const live = p.extras.map((e, j) => ({ e, x: pr.extras[j], to: attachedTo(p, e) })).filter(({ x }) => x && (x.qty > 0 || x.total > 0));
+  const vatOf = (sum: number) => (pr.extrasTotal ? Math.round((pr.extrasVat * sum) / pr.extrasTotal) : 0);
+  const asRow = ({ e, x }: (typeof live)[number]): PdfLine => ({ extra: { name: e.name, variant: e.variant, price: e.price, discount: e.discount }, qty: x.qty, total: x.total });
+  const out: PdfTable[] = [];
+  let movedVat = 0;
+  pr.blocks.forEach((b, bi) => {
+    const ls: PdfLine[] = b.lines.filter((l) => l.qty > 0 || l.total > 0).map((l) => ({ line: l, qty: l.qty, total: l.total }));
+    const own = live.filter((r) => r.to === bi);
+    if (!ls.length && !own.length) return;
+    const ownSum = own.reduce((s, r) => s + r.x.total, 0);
+    const ownVat = own.length ? vatOf(ownSum) : 0;
+    movedVat += ownVat;
+    out.push({ block: bi, rows: [...ls, ...own.map(asRow)], total: b.total + ownSum, vat: b.vat + ownVat });
+  });
+  const rest = live.filter((r) => r.to === null);
+  if (rest.length) out.push({ block: null, rows: rest.map(asRow), total: rest.reduce((s, r) => s + r.x.total, 0), vat: pr.extrasVat - movedVat });
   return out;
 }
 
@@ -233,20 +264,15 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
       p.cornice ? `${t.cornice}: ${fmtQty(p.cornice)} ${t.m}` : "",
     ].filter(Boolean).join("   ");
     heading(dims, regular, 8.5, 0, 6, MUTED);
-    pr.blocks.forEach((b) => {
-      const ls = b.lines.filter((l) => l.qty > 0 || l.total > 0);
-      if (!ls.length) return;
+    for (const tb of pdfTables(p, pr)) {
+      if (tb.block === null) heading(`${t.extras}:`, bold, 9, 6, 5);
       head();
       // «Furnitūra» without a «Veids» says what it is (review 16.12: āķi / крючки / hooks)
-      for (const l of ls) line(t.lines[l.key], l.name || (l.key === "hooks" ? t.hooksKind : ""), l.qty, l.price, l.discount, l.total);
-      total(t.kopa, b.total, b.vat);
-    });
-    const ex = p.extras.map((e, j) => ({ e, x: pr.extras[j] })).filter(({ x }) => x.qty > 0 || x.total > 0);
-    if (ex.length) {
-      heading(`${t.extras}:`, bold, 9, 6, 5);
-      head();
-      for (const { e, x } of ex) line(word(e.name, lang), e.variant, x.qty, e.price, e.discount, x.total);
-      total(t.kopa, pr.extrasTotal, pr.extrasVat);
+      for (const row of tb.rows) {
+        if ("line" in row) line(t.lines[row.line.key], row.line.name || (row.line.key === "hooks" ? t.hooksKind : ""), row.qty, row.line.price, row.line.discount, row.total);
+        else line(word(row.extra.name, lang), row.extra.variant, row.qty, row.extra.price, row.extra.discount, row.total);
+      }
+      total(t.kopa, tb.total, tb.vat);
     }
     // montage fee and the position total stay together on one page
     needC((pr.montage > 0 ? 20 : 0) + 44);

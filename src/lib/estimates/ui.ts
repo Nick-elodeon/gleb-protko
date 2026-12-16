@@ -7,8 +7,8 @@ import { clonePosition, extraKey, rid } from "./blank";
 import type { EstimateResult, PositionResult } from "./calc";
 import type { BlockInput, EstimateDoc, EstimateRules, ExtraInput, LineInput, LineKey, PositionInput } from "./types";
 
-/** A line that is a blind (the same words as the smart fill): shown in the window's «Žalūzijas» block, priced from a supplier. */
-export const looksLikeBlind = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет|rolet|tīkl|москит/iu.test(s);
+import { looksLikeBlind } from "./attach";
+export { attachedTo, looksLikeBlind } from "./attach";
 /** An extra line of a window that belongs to its «Žalūzijas» product (priced from a supplier or named as a blind). */
 export const isBlindExtra = (e: Pick<ExtraInput, "name" | "variant" | "supplier">) => !!e.supplier || looksLikeBlind(`${e.name} ${e.variant}`);
 
@@ -418,9 +418,3 @@ export function priceInDoc(doc: EstimateDoc, re: RegExp): { price: number; varia
   return null;
 }
 
-/** The index of the block an extra row belongs to (a lining / trim line inside the product block); null — a row of «Карниз и монтаж». */
-export function attachedTo(p: Pick<PositionInput, "blocks">, e: Pick<ExtraInput, "attach">): number | null {
-  if (!e.attach) return null;
-  const i = p.blocks.findIndex((b) => b.id === e.attach!.block);
-  return i < 0 ? null : i;
-}

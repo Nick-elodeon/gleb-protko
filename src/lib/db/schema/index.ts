@@ -38,6 +38,7 @@ export * from "./team";
 export * from "./migration";
 export * from "./altegio";
 export * from "./ads-office";
+export * from "./channels";
 export * from "./search";
 export * from "./suppliers";
 

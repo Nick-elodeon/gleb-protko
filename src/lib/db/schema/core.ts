@@ -18,7 +18,7 @@ export const pillarEnum = pgEnum("pillar", [
 export const langEnum = pgEnum("lang", ["lv", "ru", "en"]);
 /** Business direction. Every operational record belongs to one of them. */
 export const businessEnum = pgEnum("business", ["polar", "homestory"]);
-export const channelEnum = pgEnum("channel", ["instagram", "whatsapp", "telegram", "email", "sms", "phone", "web", "altegio", "meta_lead"]);
+export const channelEnum = pgEnum("channel", ["instagram", "whatsapp", "telegram", "email", "sms", "phone", "web", "altegio", "meta_lead", "messenger"]);
 export const convStatusEnum = pgEnum("conv_status", ["open", "pending", "closed"]);
 export const msgDirEnum = pgEnum("msg_dir", ["in", "out", "note"]);
 export const dealStatusEnum = pgEnum("deal_status", ["open", "won", "lost"]);

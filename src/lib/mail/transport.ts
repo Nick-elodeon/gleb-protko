@@ -25,6 +25,8 @@ export type ImapLike = {
 export type SmtpMessage = {
   from: { name: string; address: string }; to: string; subject: string; text: string;
   inReplyTo?: string; references?: string[]; messageId?: string;
+  /** 0056: files of the reply (photos, PDF) from «Входящие». */
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 };
 export type SmtpLike = {
   verify(): Promise<unknown>;

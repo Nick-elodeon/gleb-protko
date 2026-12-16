@@ -386,6 +386,13 @@
       "when": 1797543134040,
       "tag": "0054_estimate_assistant",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797543135040,
+      "tag": "0057_client_identity_merge",
+      "breakpoints": true
     }
   ]
 }

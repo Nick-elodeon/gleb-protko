@@ -19,6 +19,7 @@ import { ContactLink } from "@/components/ui/contact-link";
 import { ContextActions } from "@/components/inbox/thread";
 import { contactNextStep } from "./contact-next-step";
 import { Understanding } from "./understanding";
+import { DuplicateLink } from "./dedupe";
 import { t as tl } from "@/i18n";
 
 const PROFILE_LABEL = (): [keyof ContactProfile, string][] => [["tone", tl("clients.clientBrief.ton")], ["best_time", tl("clients.clientBrief.luchsheeVremya")], ["decision_maker", tl("clients.clientBrief.ktoReshaet")], ["occasion", tl("clients.clientBrief.povod")], ["team_note", tl("clients.clientBrief.dlyaKomandy")]];
@@ -66,6 +67,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           {contact.email && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">{tl("common.common.pochta")}</dt><dd className="truncate">{contact.email}</dd></div>}
           {contact.igUsername && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Instagram</dt><dd>@{contact.igUsername}</dd></div>}
         </dl>
+        <DuplicateLink contactId={contact.id} />
         <div className="mt-2 flex flex-wrap gap-1.5">{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}{contact.tags.map((t) => <Pill key={t}>{t}</Pill>)}</div>
       </div>
 

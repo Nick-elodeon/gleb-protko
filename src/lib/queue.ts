@@ -99,6 +99,8 @@ export const Q = {
   seriesExtend: "series-extend",
   // HomeStory blinds: daily 03:20 Riga — supplier catalogs (ZALUZI.LV, Dextera) + the price watch; one summary to the owner (src/lib/suppliers/watch.ts)
   suppliersNightly: "suppliers-nightly",
+  // 0057: nightly «возможные дубли» of clients (identities sync, pair scoring, merge log cleanup). Idempotent.
+  contactDuplicates: "contact-duplicates",
   // Estimates learn from the owner's corrections: { estimateId? } learns every estimate whose edits are due (2 min after the last edit;
   // also every 5 min as a sweep). Claimed once, never retried (a model call; the next session learns what was missed).
   estimateLearn: "estimate-learn",

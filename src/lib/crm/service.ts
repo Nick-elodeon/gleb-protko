@@ -18,6 +18,7 @@ import { getSetting } from "../settings";
 import { revokeAllMarketing } from "../consent/service";
 import { isStopMessage } from "../consent/purposes";
 import { applyUnsubscribeIntent } from "../consent/unsubscribe";
+import { findByIdentities, pickMostRecent, recordIdentities, suggestDuplicatesFor, suggestPair, channelKey, type IdentityInput } from "./identity";
 
 type Channel = Conversation["channel"];
 const now = () => new Date();
@@ -67,21 +68,29 @@ export async function findDuplicates(hint: ContactHint & { excludeId?: string },
   return rows.filter((r) => r.id !== hint.excludeId).slice(0, limit);
 }
 
-/** Match by strongest identifier (IG id, Telegram id, phone, email), else create. */
+/**
+ * Match through every known way to reach a person (0057 `contact_identities`: main and secondary phones/e-mails incl. Bitrix-imported,
+ * Instagram, Telegram), else create. Several people found → the one with the latest activity wins and the pair is flagged
+ * «возможный дубль» (`contact_duplicates`). Every identifier of the message is written down for next time.
+ */
 export async function findOrCreateContact(business: Business, source: Channel, hint: ContactHint): Promise<Contact> {
   const c = schema.contacts;
   const phone = normalizePhone(hint.phone);
   const email = hint.email?.trim().toLowerCase() || null;
-  const conds = [
-    hint.igUserId ? eq(c.igUserId, hint.igUserId) : undefined,
-    hint.telegramId ? eq(c.telegramId, hint.telegramId) : undefined,
-    phone ? eq(c.phone, phone) : undefined,
-    email ? eq(c.email, email) : undefined,
-  ].filter(Boolean);
-  if (conds.length) {
-    // demo-tagged contacts are never reused for real data, otherwise `wipe-demo` would delete a real client's new records
-    const [found] = await db().select().from(c).where(and(or(...conds), sql`not (${c.tags} ? 'demo')`)).limit(1);
-    if (found) {
+  const ids: IdentityInput[] = [
+    ...(hint.igUserId ? [{ kind: "ig_id" as const, value: hint.igUserId }] : []),
+    ...(hint.telegramId ? [{ kind: "tg_id" as const, value: hint.telegramId }] : []),
+    ...(phone ? [{ kind: "phone" as const, value: phone }] : []),
+    ...(email ? [{ kind: "email" as const, value: email }] : []),
+  ];
+  // an Instagram login is not a key (people rename), but it is remembered and helps the duplicate check
+  const remember: IdentityInput[] = [...ids, ...(hint.igUsername ? [{ kind: "ig_username" as const, value: hint.igUsername }] : [])]
+    .map((i) => ({ ...i, channel: channelKey(source, i.kind), business, source: "inbound" as const }));
+  if (ids.length) {
+    // demo-tagged contacts are never reused for real data (findByIdentities skips them), otherwise `wipe-demo` would delete a real client's new records
+    const hits = await findByIdentities(ids);
+    if (hits.length) {
+      const found = pickMostRecent(hits).contact;
       const patch: Partial<Contact> = {};
       if (!found.businesses.includes(business)) patch.businesses = [...found.businesses, business];
       if (!found.name && hint.name) patch.name = hint.name;
@@ -90,11 +99,16 @@ export async function findOrCreateContact(business: Business, source: Channel, h
       if (!found.igUserId && hint.igUserId) patch.igUserId = hint.igUserId;
       if (!found.igUsername && hint.igUsername) patch.igUsername = hint.igUsername;
       if (!found.telegramId && hint.telegramId) patch.telegramId = hint.telegramId;
-      if (Object.keys(patch).length) {
-        const [u] = await db().update(c).set(patch).where(eq(c.id, found.id)).returning();
-        return u;
-      }
-      return found;
+      // a number or address the client writes from now that the card does not list yet joins its lists (Bitrix-style «все телефоны»)
+      if (phone && found.phone !== phone && !found.phones.some((p) => normalizePhone(p.value) === phone)) patch.phones = [...found.phones, { value: phone, type: "other" }];
+      if (email && found.email !== email && !found.emails.some((e) => e.value.toLowerCase() === email)) patch.emails = [...found.emails, { value: email, type: "other" }];
+      let result = found;
+      if (Object.keys(patch).length) [result] = await db().update(c).set(patch).where(eq(c.id, found.id)).returning();
+      try {
+        await recordIdentities(db(), found.id, remember);
+        for (const h of hits) if (h.contact.id !== found.id) await suggestPair(found.id, h.contact.id, { forceReason: { kind: "ambiguous", weight: 0 } });
+      } catch (e) { console.error("[crm] identities", e); }
+      return result;
     }
   }
   const [created] = await db().insert(c).values({
@@ -104,6 +118,10 @@ export async function findOrCreateContact(business: Business, source: Channel, h
     language: hint.language ?? "lv", businesses: [business], source,
   }).returning();
   await logActivity(created.id, "contact", "Новый контакт", { business, actor: "system" });
+  try {
+    await recordIdentities(db(), created.id, remember);
+    await suggestDuplicatesFor(created.id);
+  } catch (e) { console.error("[crm] identities", e); }
   return created;
 }
 

@@ -10,6 +10,7 @@ import { withTx, userActor } from "@/lib/mutate";
 import { grantConsent, revokeConsent } from "@/lib/consent/service";
 import { MARKETING_PURPOSE } from "@/lib/consent/purposes";
 import { assertBiz } from "@/lib/auth/biz-guard";
+import { syncContactIdentities, suggestDuplicatesFor } from "@/lib/crm/identity";
 
 const Body = z.object({
   name: z.string().trim().min(1).max(120).optional(), phone: z.string().max(30).nullable().optional(), email: z.string().email().max(120).nullable().optional().or(z.literal("")),
@@ -50,6 +51,8 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   };
   // A request with consents only has nothing to set on the contact row itself.
   const [c] = Object.keys(patch).length ? await db().update(schema.contacts).set(patch).where(eq(schema.contacts.id, id)).returning() : [cur];
+  // a changed phone, e-mail or login joins the client's ways to reach (the old one stays: they may still write from it)
+  if (phone !== undefined || email !== undefined || b.igUsername !== undefined) { await syncContactIdentities(id, { source: "staff" }).catch(() => undefined); await suggestDuplicatesFor(id); }
   // Consents go through the journal (D-47): `consent_records` + the `contacts.consent` cache in one transaction, with audit.
   // Only real changes are written: a checkbox that was off and stays off leaves no «withdrawn» row.
   const changes = Object.entries(b.consent ?? {}).filter(([k, v]) => v !== undefined && Boolean(cur.consent[k as keyof typeof cur.consent]) !== v);

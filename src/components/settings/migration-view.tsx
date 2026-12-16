@@ -16,14 +16,14 @@ import { BITRIX_KINDS } from "@/lib/import/bitrix/protocol";
 type RunReply = { run: RunView | null; sinceDefault: string | null };
 
 const day = (iso: string | null, weekday = false) => {
-  if (!iso) return "";
+  if (!iso) return t("migration.plan.unset");
   const d = new Date(`${iso}T12:00:00Z`);
   return new Intl.DateTimeFormat(intlLocale(), { timeZone: "UTC", ...(weekday ? { weekday: "short" } : {}), day: "numeric", month: "short" }).format(d);
 };
 const num = (n: number) => n.toLocaleString(intlLocale());
 const gb = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(intlLocale(), { maximumFractionDigits: 1 });
 
-const STEP_TONE: Record<StepStatus, StatusTone> = { done: "done", now: "progress", wait: "waiting", next: "muted" };
+const STEP_TONE: Record<StepStatus, StatusTone> = { done: "done", now: "progress", wait: "waiting", next: "muted", failed: "problem" };
 const ROUTE_TONE: Record<RouteStatus, StatusTone> = { done: "done", day: "neutral", meta: "waiting", later: "muted" };
 
 const ERR_CODES = new Set(["no_contact", "no_owner", "bad_item", "failed", "needs_session", "too_big", "scope", "no_url", "bad_file"]);
@@ -95,15 +95,15 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
   const steps = state.steps;
   const m = state.moved;
   const stepStatus = (s: PlanStep) => (s.id === "meta" && s.status === "wait" ? t("migration.status.waitMeta") : t(`migration.status.${s.status}`));
-  const whoLabel = (who: string) => (who === "owner" ? t("migration.who.owner") : who === "manager" ? t("migration.who.manager") : t("migration.who.system"));
+  const lr = state.lastRun;
   const chat = state.moved.chats;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2" data-migration-head>
-        <p className="text-sm text-ink-2">{d ? t("migration.head.day", { day: d.day, total: d.total }) : t("migration.head.idle")} · {t("migration.head.readonly")}</p>
+        <p className="text-sm text-ink-2">{d ? (d.total ? t("migration.head.day", { day: d.day, total: d.total }) : t("migration.head.dayOpen", { day: d.day })) : t("migration.head.idle")} · {t("migration.head.readonly")}</p>
         <StatusPill tone={state.live.mail ? "done" : "waiting"}>{state.live.mail ? t("migration.chip.mailHere") : t("migration.chip.mailWait")}</StatusPill>
-        <StatusPill tone="neutral">{t("migration.chip.whatsapp", { date: waDay })}</StatusPill>
+        <StatusPill tone={state.plan.whatsappDay ? "neutral" : "muted"}>{t("migration.chip.whatsapp", { date: waDay })}</StatusPill>
         <StatusPill tone={state.live.instagram && state.live.facebook ? "done" : "waiting"}>{state.live.instagram && state.live.facebook ? t("migration.chip.metaDone") : t("migration.chip.metaWait")}</StatusPill>
       </div>
 
@@ -122,7 +122,7 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
               </label>
             ))}
             <div className="flex items-center gap-2 sm:col-span-2">
-              <button type="button" className="btn-primary min-h-[44px]" disabled={busy === "plan" || Object.values(plan).some((v) => !v)} onClick={savePlan}>{t("migration.plan.save")}</button>
+              <button type="button" className="btn-primary min-h-[44px]" disabled={busy === "plan"} onClick={savePlan}>{t("migration.plan.save")}</button>
               <button type="button" className="btn-quiet min-h-[44px]" onClick={() => { setPlan(state.plan); setEditPlan(false); }}>{t("migration.plan.cancel")}</button>
             </div>
           </div>
@@ -130,7 +130,7 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
         <ol className="divide-y divide-line">
           {steps.map((s) => (
             <li key={s.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 py-3" data-step={s.id} data-status={s.status}>
-              <span className="w-28 shrink-0 text-sm font-semibold num">{s.date ? (s.dateEnd ? `${day(s.date)} – ${day(s.dateEnd)}` : day(s.date, true)) : "—"}</span>
+              <span className="w-28 shrink-0 text-sm font-semibold num">{s.date ? (s.dateEnd ? `${day(s.date)} – ${day(s.dateEnd)}` : day(s.date, true)) : s.id === "mail" || s.id === "meta" ? "—" : t("migration.plan.unset")}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">{t(`migration.step.${s.id}.title`)}</p>
                 <p className="text-small text-muted">{t(`migration.step.${s.id}.text`)}</p>
@@ -139,7 +139,7 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
             </li>
           ))}
         </ol>
-        <p className="text-small text-muted">{t("migration.plan.metaLate", { date: day(state.plan.offDay) })}</p>
+        {state.plan.offDay && <p className="text-small text-muted">{t("migration.plan.metaLate", { date: day(state.plan.offDay) })}</p>}
       </section>
 
       <section className="card space-y-3 p-4" aria-labelledby="mg-exp-h" data-migration-export>
@@ -230,7 +230,7 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
           {state.routes.map((r) => (
             <li key={r.id} className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center" data-route={r.id} data-status={r.status}>
               <div className="min-w-0"><p className="text-sm font-semibold">{t(`migration.route.${r.id}.from`)}</p><p className="text-small text-muted">{t(`migration.route.${r.id}.fromNote`)}</p></div>
-              <div className="min-w-0"><p className="text-sm">{t(`migration.route.${r.id}.to`)}</p><p className="text-small text-muted">{r.id === "whatsapp" ? t("migration.route.whatsapp.when", { date: waDay }) : t(`migration.route.${r.id}.toNote`)}</p></div>
+              <div className="min-w-0"><p className="text-sm">{t(`migration.route.${r.id}.to`)}</p><p className="text-small text-muted">{r.id === "whatsapp" ? t("migration.route.whatsapp.when", { date: waDay }) : (r.id === "form" || r.id === "widget") && r.status !== "done" ? "" : t(`migration.route.${r.id}.toNote`)}</p></div>
               <StatusPill tone={ROUTE_TONE[r.status]}>{t(`migration.route.status.${r.status}`)}</StatusPill>
             </li>
           ))}
@@ -246,13 +246,13 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
           ))}
         </dl>
         {peek && <p className="text-small text-ink-2">{t("migration.moved.new", { contacts: peek.contacts, deals: peek.deals })}</p>}
-        <p className="text-xs text-muted">{state.lastExportAt ? t("migration.moved.last", { date: fmtDateTime(state.lastExportAt, { year: true }) }) : t("migration.moved.none")}</p>
+        <p className="text-xs text-muted">{state.lastExportAt ? t("migration.moved.last", { date: fmtDateTime(state.lastExportAt, { year: true }) }) : lr ? t("migration.moved.lastRun", { status: t(`migration.run.${lr.status}`), date: fmtDateTime(lr.at, { year: true }) }) : t("migration.moved.none")}</p>
         <Link href="/settings/import/bitrix" className="btn-quiet inline-flex min-h-[44px]">{t("migration.moved.report")}</Link>
       </section>
 
       <section className="card space-y-3 p-4" aria-labelledby="mg-wa-h" data-migration-checklist>
         <div>
-          <h2 id="mg-wa-h" className="h2">{t("migration.check.title", { date: day(state.plan.whatsappDay, true) })}</h2>
+          <h2 id="mg-wa-h" className="h2">{state.plan.whatsappDay ? t("migration.check.title", { date: day(state.plan.whatsappDay, true) }) : t("migration.check.titleNoDate")}</h2>
           <p className="text-small text-muted">{t("migration.check.sub")}</p>
         </div>
         <ul className="divide-y divide-line">
@@ -261,10 +261,9 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
               <label className="flex min-h-[44px] flex-1 cursor-pointer items-start gap-3 text-sm">
                 <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={done} disabled={busy === `tick-${c.id}`} onChange={(e) => tick(c.id, e.target.checked)} aria-label={t(`migration.check.${c.id}`)} />
                 <span className="min-w-0"><span className={clsx(done && "text-muted line-through")}>{t(`migration.check.${c.id}`)}</span>
-                  {done && <span className="block text-xs text-muted">{k.byName ? t("migration.check.doneBy", { who: k.byName, at: fmtDateTime(k.at, { year: false }) }) : t("migration.check.doneAt", { at: fmtDateTime(k.at, { year: false }) })}</span>}
+                  {done && <span className="block text-xs text-muted">{k.byName ? t("migration.check.doneBy", { who: k.byName, at: fmtDateTime(k.at, { year: false }) }) : k.auto ? t("migration.check.doneAuto", { at: fmtDateTime(k.at, { year: false }) }) : t("migration.check.doneAt", { at: fmtDateTime(k.at, { year: false }) })}</span>}
                 </span>
               </label>
-              <span className="shrink-0 pt-2 text-small text-muted">{whoLabel(c.who)}</span>
             </li>
           ); })}
         </ul>
@@ -284,8 +283,8 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
         <ul className="divide-y divide-line">
           {([["meta", "/settings/integrations"], ["gmail", "/settings/integrations"], ["polarMail", "/settings/integrations"], ["phones", ""]] as const).map(([k, href]) => (
             <li key={k} className="flex flex-wrap items-center gap-3 py-2.5">
-              <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{t(`migration.needs.${k}`)}</p><p className="text-small text-muted">{k === "phones" ? t("migration.needs.phonesHint", { date: waDay }) : t(`migration.needs.${k}Hint`)}</p></div>
-              {href ? <Link href={href} className="btn-quiet inline-flex min-h-[44px]">{t(`migration.needs.${k}Btn`)}</Link> : <span className="text-small text-muted">{waDay}</span>}
+              <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{t(`migration.needs.${k}`)}</p><p className="text-small text-muted">{k === "phones" ? t("migration.needs.phonesHint") : t(`migration.needs.${k}Hint`)}</p></div>
+              {href ? <Link href={href} className="btn-quiet inline-flex min-h-[44px]">{t(`migration.needs.${k}Btn`)}</Link> : <span className="text-small text-muted">{state.plan.whatsappDay ? waDay : ""}</span>}
             </li>
           ))}
         </ul>

@@ -457,14 +457,14 @@ describe("план, день N/14, чек-лист, страница", () => {
     expect(MIG.migrationDay(plan, "2026-12-25")).toBeNull();
   });
   it("состояние шагов по датам и фактам", () => {
-    const f = { fullRunDone: true, finalRunDone: false, mailReady: true, metaReady: false, checklistDone: false };
+    const f = { firstRun: "done" as const, finalRunDone: false, mailReady: true, metaReady: false, checklistDone: false };
     const st = (today: string, o = {}) => Object.fromEntries(MIG.planSteps(MIG_PLAN(), today, { ...f, ...o }).map((s) => [s.id, s.status]));
     expect(st("2026-12-16")).toEqual({ firstExport: "done", mail: "done", meta: "wait", parallel: "now", whatsapp: "next", finalExport: "next", off: "next" });
     expect(st("2026-12-22").whatsapp).toBe("now");
     expect(st("2026-12-22", { checklistDone: true }).whatsapp).toBe("done");
     expect(st("2026-12-23", { finalRunDone: true }).finalExport).toBe("done");
     expect(st("2026-12-25").off).toBe("done");
-    expect(st("2026-12-01", { fullRunDone: false }).firstExport).toBe("next");
+    expect(st("2026-12-01", { firstRun: "none" }).firstExport).toBe("next");
   });
   it("правка дат: порядок обязателен, даты хранятся в настройках; чек-лист хранит кто и когда", async () => {
     const post = async (path: string, body: unknown, method: string) => ROUTES[path][method](new Request("http://x", { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } }));
@@ -477,7 +477,7 @@ describe("план, день N/14, чек-лист, страница", () => {
     expect((await post("checklist", { id: "unlink", done: true }, "PUT")).status).toBe(200);
     const st = await MIG.migrationState(new Date("2026-12-21T10:00:00Z"));
     const item = st.checklist.find((c) => c.id === "unlink")!;
-    expect(item).toMatchObject({ by: ownerId, byName: "Глеб", who: "owner" });
+    expect(item).toMatchObject({ by: ownerId, byName: "Глеб" });
     expect(item.at).toBeTruthy();
     expect(st.checklist.find((c) => c.id === "backup")!.at).toBeNull();
     await post("checklist", { id: "unlink", done: false }, "PUT");
@@ -491,6 +491,7 @@ describe("план, день N/14, чек-лист, страница", () => {
     expect(m.stages).toBeGreaterThan(5);
   });
   it("«Последняя выгрузка чатов» ставит система, когда прогон с чатами закончен в день WhatsApp или позже", async () => {
+    await MIG.savePlan(MIG_PLAN());
     await runAll((await newRun()).id, { rest: fastRest(createPortal({ chats: true })) });
     const before = await MIG.migrationState(new Date("2026-12-22T09:00:00Z"));
     const item = before.checklist.find((c) => c.id === "lastExport")!;

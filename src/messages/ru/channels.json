@@ -28,7 +28,7 @@
   "channels.card.inBitrixToggle": "Пока в Битриксе (ещё не переехал)",
   "channels.card.humanAgent": "Отвечать до 7 дней (метка HUMAN_AGENT, если Meta разрешила)",
   "channels.card.last": "Последнее: {at}",
-  "channels.card.mailOwner": "Адрес назовёт владелец",
+  "channels.card.mailOwner": "Ящик не подключён — подключить в Почте",
   "channels.card.mailHint": "Нужен пароль приложения Gmail — его вводит владелец сам.",
   "channels.card.more": "Настроить",
   "channels.card.saved": "Сохранено",

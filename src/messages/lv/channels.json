@@ -28,7 +28,7 @@
   "channels.card.inBitrixToggle": "Pagaidām Bitrix (vēl nav pārcelts)",
   "channels.card.humanAgent": "Atbildēt līdz 7 dienām (HUMAN_AGENT atzīme, ja Meta atļāva)",
   "channels.card.last": "Pēdējais: {at}",
-  "channels.card.mailOwner": "Adresi norādīs īpašnieks",
+  "channels.card.mailOwner": "Pastkastīte nav pieslēgta — pieslēdz sadaļā Pasts",
   "channels.card.mailHint": "Vajag Gmail lietotnes paroli — to ievada pats īpašnieks.",
   "channels.card.more": "Iestatīt",
   "channels.card.saved": "Saglabāts",

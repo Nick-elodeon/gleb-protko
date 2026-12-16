@@ -26,8 +26,11 @@ const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 export const isMissingAction = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 405 || e.status === 501 || (e.status === 400 && !!e.issues?.some((i) => i.path?.includes("action"))));
 
 type Pending = { key: string; preview: string; id: string | null };
+/** What is typed / attached but not sent: lives in the editor, so closing the panel (to look at «Вопросы») loses nothing. */
+export type AssistantDraft = { text: string; photos: Pending[] };
+export const newAssistantDraft = (): AssistantDraft => ({ text: "", photos: [] });
 
-export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse, incoming, onIncomingTaken, canRules = false }: {
+export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onApplied, onUndoApply, onStale, learned, onReparse, incoming, onIncomingTaken, canRules = false, draft: draftProp }: {
   estimateId: string; empty: boolean; onClose: () => void;
   /** Owner / estimator: «Применить для всех новых смет» of a method or a number. */
   canRules?: boolean;
@@ -41,12 +44,19 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   learned: { rules: string[]; hasText: boolean }; onReparse: () => void;
   /** Photos dropped on the estimate («Перетащите фото»): attached here; `send` — also asked right away with a default request (the empty estimate's drop zone). */
   incoming?: { files: File[]; send: boolean } | null; onIncomingTaken?: () => void;
+  /** The unsent text and photos, kept by the editor across panel switches. */
+  draft?: AssistantDraft;
 }) {
+  const own = useRef<AssistantDraft>(newAssistantDraft());
+  const draft = draftProp ?? own.current;
   const toast = useToast();
   const [history, setHistory] = useState<AssistantHistoryItem[] | null>(null);
   const [asked, setAsked] = useState<{ text: string; images: string[] } | null>(null);
-  const [text, setText] = useState("");
-  const [photos, setPhotos] = useState<Pending[]>([]);
+  const [text, setText] = useState(draft.text);
+  const [photos, setPhotosState] = useState<Pending[]>(draft.photos);
+  /** The draft ref is the truth (an upload that ends after the panel was closed still lands in it). */
+  const setPhotos = (fn: Pending[] | ((x: Pending[]) => Pending[])) => { draft.photos = typeof fn === "function" ? fn(draft.photos) : fn; setPhotosState(draft.photos); };
+  useEffect(() => { draft.text = text; }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const [remember, setRemember] = useState<Record<string, boolean>>({});
   const [defaults, setDefaults] = useState<Record<string, boolean>>({});
@@ -85,11 +95,10 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
       await flush();
       const r = await post<AssistantProposeResponse>({ action: "assistant", text: q, ...(ids.length ? { images: ids } : {}), rev: getRev() });
       setHistory(r.history);
-      if (r.proposal.rule) setRemember((m) => ({ ...m, [r.proposal.id]: true }));
       for (const p of kept) URL.revokeObjectURL(p.preview);
     } catch (e) {
       // the request stays in the field: nothing typed or attached is lost
-      if (!over) { setText(q); setPhotos(kept); }
+      if (!over) { draft.text = q; setText(q); setPhotos(kept); }
       await fail(e);
     } finally { setAsked(null); setBusy(false); requestAnimationFrame(() => area.current?.focus()); }
   };
@@ -98,7 +107,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
     setActing(p.id);
     try {
       await flush();
-      const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? true } : {}), ...(p.number && canRules && defaults[p.id] ? { defaults: true } : {}) });
+      const r = await post<AssistantApplyResponse<{ doc: EstimateDoc; rev: number }>>({ action: "assistant_apply", proposalId: p.id, rev: getRev(), ...(p.rule ? { remember: remember[p.id] ?? false } : {}), ...(p.number && canRules && defaults[p.id] ? { defaults: true } : {}) });
       onApplied(r.estimate, p);
       setHistory(r.history);
       setLast(p.id);
@@ -181,7 +190,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
           onChange={(e) => { setText(e.target.value); e.currentTarget.style.height = "auto"; e.currentTarget.style.height = `${Math.min(140, e.currentTarget.scrollHeight)}px`; }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
           className="max-h-36 min-h-[84px] w-full resize-none rounded-xl border border-line px-3 pb-12 pt-2.5 text-small outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" />
-        <MicButton browser corner business="homestory" disabled={busy} onText={dict.onText} onInterim={dict.onInterim} />
+        <MicButton browser corner showOff business="homestory" disabled={busy} onText={dict.onText} onInterim={dict.onInterim} />
         </div>
         <button type="button" disabled={busy || uploading || !text.trim()} onClick={() => void send()} aria-label={t("estimates.asst.send")} title={t("estimates.asst.send")}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-white disabled:opacity-30">
@@ -223,7 +232,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
         {history?.map((h) => (
           <div key={h.id} className="flex flex-col gap-2">
             {mine("q", h.text, h.images)}
-            <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? !!h.proposal.rule}
+            <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? false}
               onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)}
               canRules={canRules} defaults={defaults[h.proposal.id] ?? false} onDefaults={(v) => setDefaults((x) => ({ ...x, [h.proposal.id]: v }))} onMethod={(scope) => void method(h.proposal, scope)}
               onUndo={h.status === "applied" && last === h.proposal.id ? () => { if (onUndoApply()) setLast(null); else toast.show({ text: t("estimates.asst.undoLate"), tone: "neutral" }); } : undefined} />
@@ -263,6 +272,8 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
   const done = status !== "proposed";
   const isMethod = !!p.method;
   const canApply = !isMethod && (p.changes.length > 0 || !!p.rule || (!!p.number && canRules));
+  /** An answer with nothing to apply (a question, an explanation) is not «ждёт подтверждения»: it only has «Понятно». */
+  const actionable = isMethod || canApply;
   const sum = t("estimates.assistant.f.sum");
   const asked = p.changes.filter((c) => !c.extra), extra = p.changes.filter((c) => c.extra);
   const diff = p.totalAfter - p.totalBefore;
@@ -321,7 +332,7 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
       <div className={clsx("mt-2 flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line px-3 py-2", !done && "sticky bottom-0 bg-white")} data-actions="">
         <span className="mr-auto text-micro text-muted" data-status={status}>
           {status === "applied" ? <>{t("estimates.asst.applied")}{onUndo && <> · <button type="button" className="text-ink-2 underline underline-offset-2 hover:text-ink" onClick={onUndo}>{t("estimates.kb.undoShort")}</button></>}</>
-            : status === "dismissed" ? t("estimates.asst.dismissed") : t("estimates.asst.waiting")}
+            : status === "dismissed" ? (actionable ? t("estimates.asst.dismissed") : null) : actionable ? t("estimates.asst.waiting") : null}
         </span>
         {!done && isMethod && (
           <>
@@ -329,6 +340,9 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
             <button type="button" disabled={busy} onClick={() => onMethod?.("this")} className="min-h-10 rounded-xl border border-ink px-3.5 text-small font-semibold hover:bg-stone disabled:opacity-50" data-method="this">{t("formulas.asst.this")}</button>
             {canRules && <button type="button" disabled={busy} onClick={() => onMethod?.("all")} className="min-h-10 rounded-xl bg-ink px-4 text-small font-semibold text-white hover:bg-ink-2 disabled:opacity-50" data-method="all">{busy ? t("estimates.asst.applying") : t("formulas.asst.all")}</button>}
           </>
+        )}
+        {!done && !actionable && (
+          <button type="button" disabled={busy} onClick={onDismiss} data-gotit="" className="min-h-10 rounded-xl border border-line px-3.5 text-small hover:border-ink disabled:opacity-50">{t("estimates.asst.gotIt")}</button>
         )}
         {!done && canApply && (
           <>

@@ -63,6 +63,14 @@ export function useMicMode(business?: VoiceBiz, wantBrowser = true): MicMode {
   return st.server ? "server" : null;
 }
 
+/** True once the status is known and there is no way to dictate here (speech recognition not connected / off): the screen says so instead of silently having no mic. */
+export function useMicOff(business?: VoiceBiz, wantBrowser = true): boolean {
+  const mode = useMicMode(business, wantBrowser);
+  const [known, setKnown] = useState(false);
+  useEffect(() => { let live = true; void voiceStatus(business).then(() => { if (live) setKnown(true); }); return () => { live = false; }; }, [business]);
+  return known && !mode;
+}
+
 type Base = { value: string; start: number | null; end: number | null; applied: string };
 /**
  * Live dictation into a controlled field: interim words are shown at the cursor as they come, the final text stays, the cursor moves after it.
@@ -102,7 +110,7 @@ export function insertAt(value: string, text: string, start?: number | null, end
   return { value: v, caret: (before + lead + add).length };
 }
 
-export function MicButton({ onText, onInterim, business, className, disabled, browser = false, corner = false }: {
+export function MicButton({ onText, onInterim, business, className, disabled, browser = false, corner = false, showOff = false }: {
   onText: (text: string) => void;
   /** Live preview of unfinished words (browser dictation); `""` clears it. Use with `useDictation`. */
   onInterim?: (text: string) => void;
@@ -111,9 +119,12 @@ export function MicButton({ onText, onInterim, business, className, disabled, br
   browser?: boolean;
   /** Sit inside the bottom-right corner of the `relative` parent (a text area). */
   corner?: boolean;
+  /** Where dictation is not available draw a muted mic that says so when pressed (default: nothing is drawn). */
+  showOff?: boolean;
 }) {
   const toast = useToast();
   const mode = useMicMode(business, browser);
+  const off = useMicOff(business, browser);
   const ui = useLocale();
   const [lang, setLangState] = useState<DictLang>(ui);
   useEffect(() => { setLangState(readLang(ui)); }, [ui]);
@@ -135,7 +146,17 @@ export function MicButton({ onText, onInterim, business, className, disabled, br
     rec.current?.stream.getTracks().forEach((x) => x.stop());
     want.current = false; try { sr.current?.abort(); } catch { /* already ended */ }
   }, []);
-  if (!mode) return null;
+  if (!mode) {
+    if (!showOff || !off) return null;
+    return (
+      <span className={clsx("inline-flex items-center", corner && "absolute bottom-2 right-2 z-10")} data-mic-wrap="">
+        <button type="button" data-mic="off" aria-label={t("voice.mic.off")} title={t("voice.mic.off")} onClick={() => toast.show({ text: t("voice.mic.off"), tone: "neutral" })}
+          className={clsx("inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 text-muted opacity-60", className)}>
+          <Icon name="mic" className="h-4 w-4" />
+        </button>
+      </span>
+    );
+  }
 
   const setLang = (l: DictLang) => {
     setLangState(l); langRef.current = l;

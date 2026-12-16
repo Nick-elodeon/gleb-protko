@@ -29,12 +29,12 @@ export function usePickedPhotos() {
   return { photos, add, remove, over, drop, full: photos.length >= ASSISTANT_MAX_IMAGES };
 }
 
-/** The button: a file picker; on a phone `capture` opens the camera right away. */
+/** The button: a file picker; a phone offers camera, gallery and files (no `capture`: a photo from WhatsApp or the gallery must be pickable). */
 export function PhotoPickButton({ onFiles, disabled, full, label }: { onFiles: (f: FileList | null) => void; disabled?: boolean; full?: boolean; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={input} type="file" accept="image/*,.heic,.heif" capture="environment" multiple className="sr-only" tabIndex={-1} data-photo-input=""
+      <input ref={input} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" tabIndex={-1} data-photo-input=""
         onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
       <button type="button" className="btn-ghost min-h-[44px]" disabled={disabled || full} onClick={() => input.current?.click()}>
         <Icon name="camera" className="h-4 w-4" />{label ?? t("estimates.photo.add")}

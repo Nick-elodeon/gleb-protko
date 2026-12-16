@@ -10,7 +10,7 @@ import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateListItem } from "@/lib/estimates/service";
 import type { EstimateStatus } from "@/lib/estimates/types";
-import { MicButton, useDictation } from "@/components/ui/mic-button";
+import { MicButton, useDictation, useMicOff } from "@/components/ui/mic-button";
 import { PhotoPickButton, PhotoStrip, usePickedPhotos } from "./photo-intake";
 import { t } from "@/i18n";
 
@@ -41,6 +41,7 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
 
   /** Dictated words appear live at the cursor (interim) and stay as final text; never submitted by themselves. */
   const dict = useDictation(text, setText, area);
+  const micOff = useMicOff("homestory", true);
   /** Text and/or photos together: one request makes the estimate and the assistant reads the photos; the estimate opens with the proposal ready. */
   const createFromPhotos = async () => {
     setBusy("text");
@@ -73,7 +74,7 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
             <textarea ref={area} autoFocus className="input min-h-[120px] pb-14 text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (text.trim().length >= 3 || pk.photos.length)) void create(true); }} />
-            <MicButton browser corner business="homestory" onText={dict.onText} onInterim={dict.onInterim} disabled={!!busy} />
+            <MicButton browser corner showOff business="homestory" onText={dict.onText} onInterim={dict.onInterim} disabled={!!busy} />
           </div>
           <PhotoStrip photos={pk.photos} onRemove={pk.remove} />
           {pk.over && <p className="mt-2 text-small font-semibold text-primary">{t("estimates.photo.drop")}</p>}
@@ -85,7 +86,7 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
             <span className="text-small text-muted">{t("estimates.ui.or")}</span>
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
           </div>
-          <p className="mt-3 text-small text-muted">{t("estimates.ui.voiceHint")}</p>
+          <p className="mt-3 text-small text-muted">{micOff ? t("estimates.ui.voiceHintOff") : t("estimates.ui.voiceHint")}</p>
         </section>
       )}
 

@@ -70,7 +70,7 @@ export type LessonConstraint =
   | { type: "banned_words"; words: string[] }
   | { type: "quiet_hours"; from?: number; to?: number; weekdays?: number[] }
   | { type: "require_review"; fn: string };
-export const LESSON_AREAS = ["design", "caption", "ads", "reply", "video", "plan", "leads", "finance", "brief", "estimates"] as const;
+export const LESSON_AREAS = ["design", "caption", "ads", "reply", "video", "plan", "leads", "finance", "brief", "estimates", "inbox_replies"] as const;
 export type LessonArea = (typeof LESSON_AREAS)[number];
 
 /**

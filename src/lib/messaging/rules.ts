@@ -39,6 +39,24 @@ defineRule({
 });
 
 defineRule({
+  key: "crm.first_reply", title: "ИИ-ответ на первое сообщение", business: null,
+  on: ["conversation.message_received"], defaultLevel: 3, maxLevel: 4, requires: ["ИИ"], staleAfterMin: 12 * 60,
+  idempotencyKey: (ev) => `crm.first_reply:${ev.dedupeKey ?? ev.id}`,
+  run: async ({ cfg, event }) => {
+    // Режим задаёт «Настройки → Распределение» (Выключено / Черновик на одобрение / Отправлять сам); уровень 0 — выключить процесс целиком.
+    if (cfg.level <= 0) return skipped("Режим «Вручную»");
+    const { firstReplyFor } = await import("./first-reply");
+    // «когда ответим» и «ночь» — на момент черновика (обычно сразу после сообщения)
+    const r = await firstReplyFor(cid(event));
+    if (r.status === "skipped") return skipped(r.reason);
+    return {
+      status: "succeeded", entity: { type: "conversation", id: cid(event) }, effectiveLevel: r.status === "auto_sent" ? 4 : 3,
+      steps: [{ action: r.status === "auto_sent" ? "message.send" : "message.draft", status: "ok", output: { source: r.source } }],
+    };
+  },
+});
+
+defineRule({
   key: "crm.night_autoreply", title: "Ночной автоответ", business: null,
   on: ["conversation.message_received"], defaultLevel: 0, maxLevel: 4, requires: ["канал"], staleAfterMin: 8 * 60,
   defaultParams: { quietFrom: 22, quietTo: 8, text: "" },

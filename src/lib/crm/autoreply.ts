@@ -29,6 +29,8 @@ export async function routingAutoReply(conversationId: string, at: Date): Promis
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
   if (!contact) return { status: "skipped", reason: "клиент не найден" };
   if (contact.unsubscribedAt) return { status: "skipped", reason: "клиент попросил не писать" };
+  // 16.12: первый ответ новой заявке пишет ИИ («Распределение» → ИИ-ответ): шаблон «закрыты, ответим утром» не уходит вторым
+  if (await (await import("../messaging/first-reply")).firstReplyCase(conv.id)) return { status: "skipped", reason: "первый ответ пишет ИИ" };
   const text = (contact.language === "lv" ? cfg.autoReply.lv || cfg.autoReply.ru : cfg.autoReply.ru || cfg.autoReply.lv).trim();
   if (!text) return { status: "skipped", reason: "текст автоответа не задан" };
   const [answered] = await db().select({ id: schema.messages.id }).from(schema.messages)

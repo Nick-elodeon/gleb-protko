@@ -14,6 +14,7 @@
   "push.sound.off": "Звук выключен",
   "push.sound.on": "Звук включён",
   "push.tab.inbox": "Входящие",
+  "push.title.aiReply": "ИИ предлагает ответ · {brand}",
   "push.title.assigned": "Вам назначена переписка · {brand}",
   "push.title.lead": "Новая заявка · {brand}",
   "push.title.newMessage": "Новое сообщение · {brand}",

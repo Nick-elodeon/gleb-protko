@@ -22,18 +22,21 @@ import { AutopilotBoard, type ContactOpt, type JournalDTO } from "@/components/a
 import { t as tl, intlLocale } from "@/i18n";
 import { initLocale } from "@/i18n/server";
 import { fmtMoney } from "@/lib/money";
+import Link from "next/link";
+import { ReplyLessonsTab, type ReplyBizDTO } from "@/components/autopilot/reply-lessons";
 
 export const dynamic = "force-dynamic";
 
 const dto = <T,>(x: T): unknown => JSON.parse(JSON.stringify(x));
 
 /** «Автопилот» (SPEC §3.16): сводка дня, процессы с режимом словами, журнал, пауза всех исходящих. */
-export default async function Autopilot({ searchParams }: { searchParams: Promise<{ tab?: string; rule?: string; legacy?: string }> }) {
+export default async function Autopilot({ searchParams }: { searchParams: Promise<{ tab?: string; rule?: string; legacy?: string; sub?: string }> }) {
   await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const [session, sp] = await Promise.all([getSession(), searchParams]);
   const now = new Date();
   // ?legacy=1 — «Исключения по процессам» (режим каждого процесса) из вкладки «Без моего Да»
-  if ((await loadFeatureFlags())["ui.owner_v2"] === true && sp.legacy !== "1") return <AutopilotV2 tab={sp.tab} now={now} isOwner={session?.role === "owner"} businesses={session?.businesses ?? []} />;
+  // «Чему научился ИИ» есть всегда (и «Ответы клиентам» из «Распределения»), остальные вкладки — по флагу
+  if (((await loadFeatureFlags())["ui.owner_v2"] === true && sp.legacy !== "1") || sp.tab === "lessons") return <AutopilotV2 tab={sp.tab} sub={sp.sub} now={now} isOwner={session?.role === "owner"} businesses={session?.businesses ?? []} />;
   const tab = sp.tab === "journal" ? "journal" : "processes";
   const [processes, sum, pause, rows, cs] = await Promise.all([
     listProcesses(now), summary(now), getPause(now),
@@ -56,7 +59,7 @@ const AI_STATE_TEXT: Record<string, string> = {
 };
 
 /** `ui.owner_v2`: «Журнал» (по умолчанию) · «Чему научился ИИ» · «Без моего Да» · «Лимиты» (`?tab=journal|lessons|auto|limits`). */
-async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; now: Date; isOwner: boolean; businesses: Business[] }) {
+async function AutopilotV2({ tab, sub, now, isOwner, businesses }: { tab?: string; sub?: string; now: Date; isOwner: boolean; businesses: Business[] }) {
   const t = tab === "auto" || tab === "limits" || tab === "lessons" ? tab : "journal";
   const dto = <T,>(x: T): unknown => JSON.parse(JSON.stringify(x));
   let body: React.ReactNode;
@@ -75,8 +78,27 @@ async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; no
     };
     body = <AutoTab d={d} processes={procs.map((p) => ({ key: p.key, title: p.title, group: p.group, levelWord: p.enabled ? levelWord(p.level) : tl("autopilot.common.vyklyuchen") }))} />;
   } else if (t === "lessons") {
-    const rows = await listLessons(businesses);
-    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits, proposedBy: l.proposedBy, area: l.area }))} />;
+    const replies = sub === "replies";
+    const subTabs = (
+      <nav className="flex gap-1.5" aria-label={tl("aireply.lessons.tabs")}>
+        {[["rules", tl("aireply.lessons.tabRules")], ["replies", tl("aireply.lessons.tabReplies")]].map(([k, label]) => (
+          <Link key={k} href={k === "replies" ? "/autopilot?tab=lessons&sub=replies" : "/autopilot?tab=lessons"} aria-current={(k === "replies") === replies ? "page" : undefined}
+            className={(k === "replies") === replies ? "chip min-h-[36px] bg-ink px-3 text-white" : "chip min-h-[36px] bg-white px-3 text-ink-2 hover:bg-stone-2"}>{label}</Link>
+        ))}
+      </nav>
+    );
+    if (replies) {
+      const { replyLessons, replyReadiness } = await import("@/lib/messaging/reply-learn");
+      const { routingSettings } = await import("@/lib/crm/routing");
+      const items: ReplyBizDTO[] = await Promise.all(businesses.map(async (b) => ({
+        business: b, mode: (await routingSettings(b)).aiReplyMode, readiness: await replyReadiness(b),
+        lessons: (await replyLessons(b, 100)).map((l) => ({ id: l.id, rule: l.rule, ownerDirect: l.ownerDirect, signals: l.signals, hits: l.hits })),
+      })));
+      body = <div className="space-y-4">{subTabs}<ReplyLessonsTab items={items} isOwner={isOwner} /></div>;
+    } else {
+    const rows = (await listLessons(businesses)).filter((l) => l.area !== "inbox_replies");
+    body = <div className="space-y-4">{subTabs}<LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits, proposedBy: l.proposedBy, area: l.area }))} /></div>;
+    }
   } else if (t === "limits") {
     const [stop, ai, agents] = await Promise.all([getStopState(), getAiStatus(now), agentBudgets(now).catch(() => [])]);
     const { getAgent } = await import("@/lib/ai");

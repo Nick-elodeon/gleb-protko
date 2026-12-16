@@ -51,6 +51,11 @@ async function runQuote(a: Approval, ctx: { actorId: string | null; actorName: s
 
 export const MESSAGING_KINDS: Record<string, KindSpec> = {
   "message.send": { label: "Ответ клиенту", primary: "Утвердить ответ", group: "Сообщения клиентам", version: fingerprintOf, run: (a) => runSend(a) },
+  // 16.12: первый ответ новой заявке, который написал ИИ; «Отправить» отправляет клиенту (правка текста — урок), «Отклонить» = «Не отправлять».
+  "inbox.first_reply": {
+    label: "Первый ответ клиенту", primary: "Отправить", group: "Сообщения клиентам", editable: ["text"],
+    run: async (a, ctx) => (await import("./first-reply")).runFirstReplyApproval(a, ctx),
+  },
   "quote.draft": { label: "Черновик коммерческого предложения", primary: "Сделать черновик предложения", group: "Предложения и скидки", version: measureFingerprint, run: (a, ctx) => runQuote(a, ctx) },
 };
 

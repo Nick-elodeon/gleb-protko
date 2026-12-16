@@ -16,7 +16,7 @@ import { notificationHref, inQuietHours } from "../notify/telegram";
 import { sendPush, type PushTarget } from "./webpush";
 
 /** Kinds that go to the phone. `new_message`, `conversation_assigned`, `lead` are written by the inbox; `lead_unrouted` already exists. */
-export const PUSH_KINDS = ["new_message", "conversation_assigned", "lead", "lead_unrouted"] as const;
+export const PUSH_KINDS = ["new_message", "conversation_assigned", "lead", "lead_unrouted", "ai_reply"] as const;
 const ASSIGN_KINDS = new Set<string>(["conversation_assigned", "assigned", "lead_unrouted"]);
 export const isPushKind = (k: string) => (PUSH_KINDS as readonly string[]).includes(k);
 
@@ -29,6 +29,7 @@ export function buildPayload(p: { kind: string; locale: Locale; business: Busine
   const brand = p.business ? BRAND[p.business] : "Gleb Protko";
   const title = withLocale(p.locale, () => (p.kind === "new_message" ? t("push.title.newMessage", { brand })
     : p.kind === "conversation_assigned" ? t("push.title.assigned", { brand })
+    : p.kind === "ai_reply" ? t("push.title.aiReply", { brand })
     : t("push.title.lead", { brand })));
   return { title, body: p.clientName.trim().slice(0, 60), url: p.url, tag: `n:${p.id}`, kind: p.kind };
 }

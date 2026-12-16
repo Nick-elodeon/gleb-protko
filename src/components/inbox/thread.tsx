@@ -12,6 +12,8 @@ import { useClientKey, useSubmit } from "@/components/crm/use-submit";
 import { hm, dm } from "@/lib/time";
 import { parseMoney } from "@/lib/money";
 import { AiPanel } from "./ai-panel";
+import { AiReplyCard } from "./ai-reply-card";
+import type { AiReplyView } from "@/lib/messaging/first-reply";
 import type { TriageView } from "@/lib/messaging/triage";
 import type { SummaryView } from "@/lib/messaging/summary";
 import { t as tl } from "@/i18n";
@@ -37,7 +39,7 @@ export function fillVars(text: string, vars: Record<string, string | undefined>)
   return text.replace(/\{(имя|дата|сумма|адрес|номер|ссылка)\}/g, (m, k: string) => (vars[k] ? vars[k]! : m));
 }
 
-export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog, triage, summary, business }: {
+export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog, triage, summary, business, aiReply }: {
   conversationId: string; messages: Msg[]; templates: { id: string; title: string; text: string }[];
   contactName: string; contactPhone: string | null; vars: Record<string, string | undefined>;
   canSend: boolean; channel: string; channelLabel: string; windowClosed: boolean; manualDialog: boolean;
@@ -45,6 +47,8 @@ export function Thread({ conversationId, messages, templates, contactName, conta
   triage?: TriageView; summary?: SummaryView;
   /** The dialog's business: the mic recognises under its rules (Polar audio switch). */
   business?: "polar" | "homestory";
+  /** 16.12: первый ответ новой заявке, который написал ИИ и который ждёт человека. */
+  aiReply?: AiReplyView;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -147,6 +151,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
           : <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn-text">{tl("clients.thread.proshloBolsheChasovS")}</div>)}
         {att.problem && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad-text">{att.problem}</div>}
         {err && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad-text">{err}</div>}
+        {aiReply && !note && <AiReplyCard key={aiReply.draftId} conversationId={conversationId} draft={aiReply} canSend={canSend} windowClosed={windowClosed} />}
         {triage !== undefined && !note && (
           <AiPanel conversationId={conversationId} triage={triage} summary={summary ?? null} onUse={(t, id) => { setText(t); setDraftRunId(id); }} />
         )}

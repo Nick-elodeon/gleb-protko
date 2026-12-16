@@ -70,6 +70,7 @@ const CASES: Record<string, Case> = {
   "ads/stop POST": none(SAFE_STOP),
   // ---------------------------------------------------------------- ИИ, автопилот, решения
   "ai/lessons/[id] POST": ownerOnly(),
+  "ai/lessons/replies POST": ownerOnly(() => ({ business: "polar", rule: "Всегда проси фото окна" })),
   "ai/level POST": ownerOnly(),
   "ai/limits PATCH": ownerOnly(),
   "approvals/[id]/[action] POST": hs({ p: (f) => ({ id: f.pApproval.id, action: "decide" }), b: () => ({ decision: "approve" }) }),
@@ -132,6 +133,7 @@ const CASES: Record<string, Case> = {
   "deals/[id]/lead POST": hs({ p: id("pDeal"), b: () => ({ action: "accept" }) }),
   "deals POST": hs({ b: (f) => ({ business: "polar", contactId: f.pc.id, title: "x", stage: f.pDeal.stage as string }) }),
   "inbox/[id]/ai POST": hs({ p: id("pConv"), b: () => ({ action: "summary" }) }),
+  "inbox/[id]/ai-reply POST": hs({ p: id("pConv"), b: () => ({ action: "reject", draftId: "00000000-0000-4000-8000-000000000000" }) }),
   "inbox/[id]/files POST": hs({ p: id("pConv"), form: () => ({ file: file("a.txt") }) }),
   "inbox/[id]/templates POST": hs({ p: id("pConv"), b: () => ({ templateId: "00000000-0000-4000-8000-000000000000", params: [] }) }),
   // «Каналы» (0056): ключи номеров, страницы Meta, «Тест», шаблоны — только владелец

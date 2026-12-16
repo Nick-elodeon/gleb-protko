@@ -16,6 +16,7 @@ import { ClientSheet } from "./client-sheet";
 import { UnsubscribedBanner } from "@/components/consent/unsubscribed-banner";
 import { ContactLink, telHref } from "@/components/ui/contact-link";
 import { latestTriage } from "@/lib/messaging/triage";
+import { aiReplyView } from "@/lib/messaging/first-reply";
 import { latestSummary } from "@/lib/messaging/summary";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { FilterChips } from "@/components/ui/filter-chips";
@@ -50,6 +51,9 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
   // заявки строк списка: «Новая заявка» / «ИИ: не заявка?» / услуга
   const svcs = await listServices(biz);
   const leadRows = list.length ? await db().select().from(schema.inboxLeads).where(inArray(schema.inboxLeads.conversationId, list.map((r) => r.c.id))) : [];
+  // «ИИ предлагает ответ» в строке списка: утром первый на смене видит, где черновик уже ждёт
+  const draftConv = new Set(list.length ? (await db().select({ c: schema.aiReplyDrafts.conversationId }).from(schema.aiReplyDrafts)
+    .where(and(inArray(schema.aiReplyDrafts.conversationId, list.map((r) => r.c.id)), eq(schema.aiReplyDrafts.status, "pending")))).map((r) => r.c) : []);
   const leadOf = (id: string) => leadRows.filter((l) => l.conversationId === id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   const svcName = (b: string, key: string | null) => { const x = svcs.find((s) => s.business === b && s.key === key); return x ? serviceName(x) : null; };
 
@@ -72,8 +76,8 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         db().select().from(schema.replyTemplates).where(eq(schema.replyTemplates.business, conv.business)),
         db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users),
       ]);
-      const [triage, summary, lead, people, convSvcs] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null),
-        leadCardView(conv.id).catch(() => null), peopleOf(conv.business).catch(() => []), listServices([conv.business])]);
+      const [triage, summary, lead, people, convSvcs, aiReply] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null),
+        leadCardView(conv.id).catch(() => null), peopleOf(conv.business).catch(() => []), listServices([conv.business]), aiReplyView(conv.id).catch(() => null)]);
       const msgs = msgsDesc.reverse();
       // 0056: photos, voice notes (with the transcript) and files of the messages
       const media = await mediaViews(msgs).catch(() => ({} as Awaited<ReturnType<typeof mediaViews>>));
@@ -180,6 +184,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               windowClosed={windowed && windowLeft !== null && windowLeft <= 0}
               triage={triage}
               summary={summary}
+              aiReply={aiReply}
             />
           </section>
           <aside className="hidden w-[300px] shrink-0 overflow-y-auto bg-white xl:block">{brief ?? panel}</aside>
@@ -238,6 +243,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                       {lead?.status === "pending" && (lead.notLeadReason
                         ? <span className="rounded bg-warn/10 px-1.5 font-semibold text-warn-text">{tl("inbox.row.maybeNotLead")}</span>
                         : <span className="rounded bg-primary/10 px-1.5 font-semibold text-primary">{tl("inbox.row.newLead")}</span>)}
+                      {draftConv.has(c.id) && <span className="rounded bg-ai-soft px-1.5 font-semibold text-ai" data-ai-reply-pending><span aria-hidden>✦ </span>{tl("aireply.row.draft")}</span>}
                       {lead && lead.status !== "not_lead" && svcName(c.business, lead.serviceKey) && <span className="rounded bg-stone-2 px-1.5 font-semibold text-ink">{svcName(c.business, lead.serviceKey)}</span>}
                       {left !== null && <span className={clsx("num rounded px-1.5 font-semibold", late ? "bg-bad/10 text-bad-text" : "bg-warn/10 text-warn-text")} data-sla>{late ? tl("inbox.row.waiting", { ago: ago(c.lastMessageAt) }) : tl("inbox.row.left", { min: left })}</span>}
                     </span>

@@ -9,6 +9,7 @@ import { assertBiz } from "@/lib/auth/biz-guard";
 import { can } from "@/lib/auth/can";
 import { sendMessage } from "@/lib/crm/service";
 import { settleDraftAfterSend } from "@/lib/messaging/draft";
+import { settleOnHumanReply } from "@/lib/messaging/first-reply";
 
 const Body = z.object({ text: z.string().min(1, "Напишите текст сообщения").max(4000), note: z.boolean().default(false), manual: z.boolean().default(false), draftRunId: z.string().uuid().optional() });
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,5 +25,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   assertBiz(s, conv.business);
   const r = await sendMessage(id, b.text, { authorId: s.userId, note: b.note, manual: b.manual, actor: s.name });
   if (b.draftRunId && !b.note && r.message.delivery !== "failed") await settleDraftAfterSend(id, b.draftRunId, b.text);
+  // ответ человека из поля ввода, пока ждал черновик ИИ «ИИ предлагает ответ», — тоже вердикт по черновику (свой ответ вместо него)
+  if (!b.note && r.message.delivery !== "failed") await settleOnHumanReply(id, b.text, { userId: s.userId, name: s.name }).catch((e) => console.error("[first-reply] settle", (e as Error).message));
   return json({ message: r.message });
 });

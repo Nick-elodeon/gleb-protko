@@ -18,7 +18,7 @@ import { db, schema } from "../db";
 import { loadFeatureFlags } from "../auth/flags";
 
 /** Агенты, которым текст клиентов Polar разрешён решением владельца (16.12). */
-export const POLAR_TEXT_AGENTS: ReadonlySet<string> = new Set(["inbound_triage"]);
+export const POLAR_TEXT_AGENTS: ReadonlySet<string> = new Set(["inbound_triage", "inbox_first_reply", "inbox_reply_learner"]);
 
 /** Флаг владельца: текст клиентов Polar разрешено отправлять в ИИ. По умолчанию нет. */
 export async function polarTextAllowed(): Promise<boolean> {

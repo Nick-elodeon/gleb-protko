@@ -14,6 +14,7 @@
   "push.sound.off": "Skaņa izslēgta",
   "push.sound.on": "Skaņa ieslēgta",
   "push.tab.inbox": "Ienākošie",
+  "push.title.aiReply": "MI piedāvā atbildi · {brand}",
   "push.title.assigned": "Jums piešķirta sarakste · {brand}",
   "push.title.lead": "Jauns pieteikums · {brand}",
   "push.title.newMessage": "Jauna ziņa · {brand}",

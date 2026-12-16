@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7439,
-    "lvDraft": 7439,
+    "ru": 7442,
+    "lvDraft": 7442,
     "lvMissing": 0
   },
   "draft": {
@@ -3976,6 +3976,7 @@
     "estimates.asst.emptyTitle": "draft",
     "estimates.asst.example": "draft",
     "estimates.asst.extra": "draft",
+    "estimates.asst.gotIt": "draft",
     "estimates.asst.less": "draft",
     "estimates.asst.loading": "draft",
     "estimates.asst.maxPhotos": "draft",
@@ -4390,6 +4391,7 @@
     "estimates.ui.unsaved": "draft",
     "estimates.ui.up": "draft",
     "estimates.ui.voiceHint": "draft",
+    "estimates.ui.voiceHintOff": "draft",
     "estimates.ui.wBlindsMin": "draft",
     "estimates.ui.wDelivery": "draft",
     "estimates.ui.wNoPositions": "draft",
@@ -7439,6 +7441,7 @@
     "voice.mic.listening": "draft",
     "voice.mic.network": "draft",
     "voice.mic.noMic": "draft",
+    "voice.mic.off": "draft",
     "voice.mic.paused": "draft",
     "voice.mic.recognizing": "draft",
     "voice.mic.recording": "draft",

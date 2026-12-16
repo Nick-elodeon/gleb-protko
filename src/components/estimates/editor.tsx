@@ -35,7 +35,7 @@ import { ExtrasSection } from "./extras";
 import { EstimateHeader } from "./header";
 import { BottomBar } from "./bar";
 import { Rail, QuestionsPanel, MarginPanel, openCount, type PanelId } from "./rail";
-import { AssistantPanel } from "./assistant";
+import { AssistantPanel, newAssistantDraft, type AssistantDraft } from "./assistant";
 import { isImageFile } from "./photo-intake";
 import { Icon } from "@/components/ui";
 import { ASSISTANT_MAX_IMAGES } from "@/lib/estimates/assistant-types";
@@ -294,6 +294,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
   // ---------------------------------------------------------------- panels, active window, supplier dialog
   const [panel, setPanel] = useState<PanelId | null>(null);
+  /** What is typed / attached in the Assistant but not sent: kept when the panel is closed for «Вопросы». */
+  const asstDraft = useRef<AssistantDraft>(newAssistantDraft());
   /** Photos dropped on the estimate (or picked in the empty zone) on their way to the assistant. */
   const [incoming, setIncoming] = useState<{ files: File[]; send: boolean } | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -697,7 +699,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       <Rail panel={panel} onPanel={setPanel} onBlinds={() => openBlinds()} questions={nQuestions} canCost={canCost} canWrite={canWrite} />
       {panel === "assistant" && canWrite && (
-        <AssistantPanel estimateId={initial.id} empty={empty} canRules={canRules} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
+        <AssistantPanel draft={asstDraft.current} estimateId={initial.id} empty={empty} canRules={canRules} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
           onApplied={(e, pr) => {
             const before = docRef.current;
             adopt(e, true); applied.current = e.doc;
@@ -739,14 +741,14 @@ function typeInto(el: HTMLInputElement, v: string) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** The empty estimate: a big zone «Перетащите фото эскиза или нажмите, чтобы сфотографировать» (a phone opens the camera); the photos go to the assistant at once. */
+/** The empty estimate: a big zone «Перетащите фото эскиза или нажмите, чтобы сфотографировать» (a phone offers camera or gallery); the photos go to the assistant at once. */
 export function EmptyPhotoZone({ onFiles }: { onFiles: (f: FileList | File[]) => void }) {
   const [over, setOver] = useState(false);
   return (
     <label data-empty-drop="" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); onFiles(e.dataTransfer.files); }}
       className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-10 text-center ${over ? "border-primary bg-primary/5" : "border-line bg-white hover:border-ink"}`}>
-      <input type="file" accept="image/*,.heic,.heif" capture="environment" multiple className="sr-only" onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+      <input type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
       <Icon name="camera" className="h-8 w-8 text-ink-2" />
       <span className="mt-2 text-body font-semibold">{t("estimates.photo.dropEmpty")}</span>
       <span className="mt-1 text-small text-muted">{t("estimates.photo.dropEmptySub")}</span>

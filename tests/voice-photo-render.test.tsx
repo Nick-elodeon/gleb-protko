@@ -18,17 +18,17 @@ describe("voice + photo UI", () => {
     expect(insertAt("", "раз").value).toBe("раз");
   });
   it("pickMime is empty without MediaRecorder (server)", () => { expect(pickMime()).toBe(""); });
-  it("empty estimate: a big drop zone with the camera input", () => {
+  it("empty estimate: a big drop zone with a picker (camera or gallery)", () => {
     const html = renderToStaticMarkup(<EmptyPhotoZone onFiles={() => {}} />);
-    expect(html).toContain("Перетащите фото эскиза или нажмите, чтобы сфотографировать");
-    expect(html).toContain('capture="environment"');
+    expect(html).toContain("Перетащите фото эскиза или нажмите, чтобы выбрать или снять фото");
+    expect(html).not.toContain("capture=");
     expect(html).toContain('accept="image/*');
   });
   it("estimates list: «Сделать смету» card has the photo button and drop target, no vendor name", () => {
     const html = renderToStaticMarkup(<EstimatesList initial={[]} canWrite />);
     expect(html).toContain("Добавить фото эскиза");
     expect(html).toContain("data-photo-drop");
-    expect(html).toContain('capture="environment"');
+    expect(html).not.toContain("capture=");
     expect(html).not.toMatch(/claude|anthropic|openai/i);
   });
 });

@@ -38,6 +38,11 @@ export type CurtainItem = {
   passes?: number;
   /** Bottom double hem depth as said («двойной подгиб 10 см»), m: 3 more horizontal seams and 2 × hem more fabric per drop. */
   hem?: number;
+  /**
+   * A patterned fabric («с рисунком», «раппорт», «ar rakstu»; owner 16.12): it has a repeat → +0.50 m ONCE to the metres of this
+   * fabric line (registry slot «fabric.repeat»). Omitted → the fabric family's `patterned`; false — said plain, wins over the family.
+   */
+  patterned?: boolean;
   /** Hand overrides. */
   price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
   /**

@@ -68,10 +68,10 @@ const parserInputs = () => ai.calls.filter((c) => c.key === "estimate_parser").m
 
 describe("estimate learning", () => {
   it("seed: the rules of 15.12 once, a second run adds nothing, a removed rule stays removed", async () => {
-    expect(await seedM.seedEstimateLessons()).toBe(9);
+    expect(await seedM.seedEstimateLessons()).toBe(10);
     expect(await seedM.seedEstimateLessons()).toBe(0);
     const rows = await lessonsRows();
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     expect(rows.every((r) => r.status === "active" && r.business === "homestory" && r.agentKeys.includes("estimate_parser"))).toBe(true);
     expect(rows.map((r) => r.rule).join("\n")).toMatch(/Длина карниза всегда равна ширине окна/);
     const { archiveLesson } = await import("@/lib/ai/loop/lessons");
@@ -87,7 +87,7 @@ describe("estimate learning", () => {
     const e = (await res.json()).estimate;
     firstId = e.id;
     const [inp] = parserInputs();
-    expect(inp.hints!.rules).toHaveLength(8); // 9 seeded, one archived above
+    expect(inp.hints!.rules).toHaveLength(9); // 10 seeded, one archived above
     expect(inp.hints!.rules.join("\n")).toMatch(/Длина карниза/);
     expect(inp.hints!.rules.join("\n")).not.toMatch(/В примечания сметы/);
     expect(inp.hints!.examples).toEqual([]);
@@ -97,11 +97,11 @@ describe("estimate learning", () => {
     expect((c.facts as { learned_rules: string[] }).learned_rules[0]).toMatch(/\S/);
     const row = await learningRow(firstId);
     expect(row.sourceText).toBe(TEXT);
-    expect(row.lessonIds).toHaveLength(8);
+    expect(row.lessonIds).toHaveLength(9);
     expect((row.draft as { positions: { flat: Record<string, string> }[] }).positions[0].flat["Карниз"]).toBe("2.6");
     const info = await learn.learnedInfo(firstId);
     expect(info).toMatchObject({ hasText: true });
-    expect(info.rules).toHaveLength(8);
+    expect(info.rules).toHaveLength(9);
   });
 
   it("an edit session → one learning event 2 minutes after the last edit: diff to the model, rules stored and deduped, the example kept", async () => {

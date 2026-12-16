@@ -36,7 +36,9 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
         // the combined curtain (owner 16.12, №439): the bottom of another fabric, the decorative tape, lining
         ...(b.bottom ? { bottom: { fabric: b.bottom.fabric.trim(), ...(b.bottom.joinM ? { join: b.bottom.joinM } : {}), ...(b.bottom.bandM ? { band: b.bottom.bandM } : {}), ...(b.bottom.priceEur != null ? { price: Math.round(b.bottom.priceEur * 100) } : {}) } } : {}),
         ...(b.trim ? { trim: { ...(b.trim.name.trim() ? { name: b.trim.name.trim() } : {}), ...(b.trim.priceEur != null ? { price: Math.round(b.trim.priceEur * 100) } : {}) } } : {}),
-        ...(b.lining ? { lining: b.lining } : {}) });
+        ...(b.lining ? { lining: b.lining } : {}),
+        // a patterned fabric (owner 16.12): + 0.50 repeat once to its metres; «без рисунка» → false (wins over the fabric family)
+        ...(typeof b.patterned === "boolean" ? { patterned: b.patterned } : {}) });
     }
     // owner 10.12: any «римск* / romieš*» (жалюзи, шторы, aizkari, žalūzijas) is ONE roman item computed by the roman system
     if (p.productType === "roman" && !items.some((i) => i.type === "roman")) items.push({ type: "roman", fabric: "" });

@@ -21,6 +21,7 @@ import { placeInText, type SmartInput } from "./smart";
 import { applyBlindRequests } from "./blinds";
 import { enforceSaid, heightsOf, panelsOf, ratioOf, windowsOf } from "./said";
 import { applyComboFacts } from "./combo";
+import { applyPatternFacts } from "./pattern";
 import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateRules } from "./types";
 
 const meters = z.number().positive().max(30).nullable().default(null);
@@ -66,6 +67,7 @@ export const EstimateParseOutput = z.object({
       trim: z.object({ name: z.string().max(120).default(""), priceEur: z.number().min(0).max(10000).nullable().default(null) }).nullish()
         .meta({ title: "Декоративная лента шторы", description: "«с бахромой», «с декоративной лентой», «кисточки», «bārkstis» → лента этой шторы (не в extras); name — название/код, если назван" }),
       lining: z.union([z.string().max(120), z.boolean()]).nullish().meta({ title: "Подкладка", description: "«на подкладке Odere BO» → «Odere BO»; «с подкладкой» → true; подкладку не клади в extras" }),
+      patterned: z.boolean().nullish().meta({ title: "Ткань с рисунком", description: "true — ткань с рисунком / с раппортом («с рисунком», «раппорт», «ar rakstu», «zīmējums»): к метрам этой ткани добавится раппорт; false — «без рисунка», «однотонная»; null — не сказано" }),
     })).max(6).default([]),
     romanTape: z.object({
       placement: z.enum(["sides3", "perimeter", "vertical", "bottom"]).nullable().default(null).meta({ title: "Как идёт лента", description: "sides3 — по трём сторонам / по бокам и низу / П-образно; perimeter — по периметру / по всему периметру / вокруг; vertical — по вертикали / по бокам / по краям; bottom — снизу / по низу; null — не сказано" }),
@@ -172,6 +174,7 @@ export const estimateParserAgent = defineAgent({
     "Всё, где есть «римск…» / «romieš…» (римские жалюзи, римские шторы, римская штора, romiešu žalūzijas / aizkari), — ОДНО изделие: римская штора (productType roman, блок roman), считается по одной системе: подъёмная система, ткань и, если сказано, пришив декоративной ленты. В позиции с римской НЕ бывает жалюзи: не добавляй жалюзи в extras и не ставь productType blinds. Подъёмную систему/механизм в extras не добавляй — она считается сама (цену, если названа, можно дать extra «Paceļamā sistēma» с priceEur).",
     "Декоративная лента на римской — в romanTape: placement «по трём сторонам», «по бокам и низу», «П-образно» → sides3; «по периметру», «по всему периметру», «вокруг» → perimeter; «по вертикали», «по бокам», «по краям» → vertical; «снизу», «по низу» → bottom; не сказано → null. priceEur — цена САМОЙ ленты за метр («лента 3 евро за метр», «цена ленты 2.5»), только если названа. workPriceEur — цена пришива/шитья за метр шва («шитьё 3.5», «пришив 4 €»), seams — швов на полосу («шов 2»). name — название/код ленты и где она находится («из каталога …», «находится в …»), как в тексте. Ленту не добавляй в extras. Если лента не упомянута — romanTape null.",
     "Комбинированная штора: основная ткань сверху, низ из другой ткани («низ из бархата / из MV», «подгиб из Magic Velvet», «до 2,10 основная, остальное бархат») — ОДИН блок основной ткани с bottom (fabric — ткань низа, joinM — до какой высоты основная, bandM — высота низа, если сказана); ткань низа отдельным блоком не делай. Бахрома / декоративная лента / кисточки шторы — trim этого блока; подкладка («на подкладке Odere») — lining этого блока; в extras их не клади.",
+    "Ткань с рисунком («с рисунком», «рисунок», «раппорт», «ar rakstu», «zīmējums») — patterned true у блока этой ткани (у комбинированной — у основной ткани): к её метрам один раз добавится раппорт 0.50 м; «без рисунка» — false; не сказано — null.",
     "Параметры пошива из текста кладутся в поля блока, а не в note: «тюль шириной 330 см», «ширина ткани 3.3», «рулон 280» — rollWidthM ткани (НЕ ширина окна; одна ткань в тексте — у всех позиций, не спрашивай «к какому окну»); «ткань не переворачиваем» → cut height, «переворачиваем» → cut width; «горизонтальных швов — 5» → passes 5; «низ: двойной подгиб 10 см» → hemM 0.1. Что не легло ни в одно поле — в unread позиции.",
     "Цена ткани за метр, если названа («цена за метр ткани 18 евро»), — priceEur блока этой ткани. Ширина рулона ткани, если названа («ширина ткани 1.4», «рулон 140 см»), — rollWidthM. Для римской «2 полотна» про ткань (две ширины ткани) — это не две шторы: windows не меняй.",
     "Одна позиция = одно окно (или несколько одинаковых окон: windows). Тюль и плотные на одном окне — два блока одной позиции.",
@@ -490,13 +493,13 @@ export function roughParse(text: string): EstimateParseOutput {
   const place = found && found.zone !== "none" ? placeLv(said ? said[0].toUpperCase() + said.slice(1) : found.stem) : said && !/^(без|нет|не)$/iu.test(said) ? said[0].toUpperCase() + said.slice(1) : "";
   const phone = /(?:\+?371\s?)?\b[26]\d{7}\b/.exec(text)?.[0] ?? "";
   const discount = /скидк\p{L}*\s*(\d+(?:[.,]\d+)?)\s*%|(\d+(?:[.,]\d+)?)\s*%\s*скидк/iu.exec(text);
-  return applyComboFacts(text, enforceSaid(text, applyTextFacts(text, applyBlindRequests(text, {
+  return applyPatternFacts(text, applyComboFacts(text, enforceSaid(text, applyTextFacts(text, applyBlindRequests(text, {
     clientName: "", clientPhone: phone, clientAddress: "", place,
     delivery: found?.zone === "none" || /без доставк|сам\p{L}* забер|самовывоз/iu.test(text) ? false : /доставк|piegād/iu.test(text) ? true : null,
     montage: /без монтаж/iu.test(text) ? false : /монтаж|montāž|установк/iu.test(text) ? true : null,
     discountPercent: discount ? Number((discount[1] ?? discount[2]).replace(",", ".")) : null,
     positions, notes: "",
-  }))));
+  })))));
 }
 
 /** Fabric / product words: a part with them describes its own fabric (not only a window of the fabric said before). */
@@ -507,7 +510,7 @@ const FABRIC_WORDS = /тюл|вуал|плотн|блэкаут|затемн|п�
  * model): numbers it must not invent, detail positions, blinds, sewing facts, and every fact said in the text (`enforceSaid`).
  */
 export function checkModelOutput(out: EstimateParseOutput, text: string): EstimateParseOutput {
-  return applyComboFacts(text, enforceSaid(text, applyTextFacts(text, applyBlindRequests(text, foldDetailPositions(dropUnsupported(out, text), text)))));
+  return applyPatternFacts(text, applyComboFacts(text, enforceSaid(text, applyTextFacts(text, applyBlindRequests(text, foldDetailPositions(dropUnsupported(out, text), text))))));
 }
 
 // ------------------------------------------------------------------ parse result → document

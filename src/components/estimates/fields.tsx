@@ -7,6 +7,8 @@
  * sizes change); in a price / discount cell its value is taken. The cell shows only the number; pointing at it or
  * moving to it opens the dark card with the formula and why (fx.tsx). `grid` puts the cell into the keyboard grid of the editor
  * (Tab / Enter / arrows, editor.tsx); `look="sheet"` is the borderless table cell, «box» the bordered field.
+ * A phone opens the number keyboard in a number cell (inputMode «decimal»); a formula with words is typed in the formula bar, which keeps
+ * the full keyboard.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
@@ -207,7 +209,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
       onPointerLeave={(e) => { if (e.pointerType === "mouse") { if (timer.current) clearTimeout(timer.current); hide(); } }}>
       <input
         {...gridAttrs(grid)}
-        aria-label={label} aria-invalid={bad ? true : undefined} aria-describedby={hasCard ? descId : undefined} disabled={disabled} inputMode="text" autoComplete="off"
+        aria-label={label} aria-invalid={bad ? true : undefined} aria-describedby={hasCard ? descId : undefined} disabled={disabled} inputMode="decimal" autoComplete="off"
         data-formula={f ? formulaText(f, cur, money) : undefined} data-hand-formula={f?.hand ? "" : undefined}
         className={clsx("w-full scroll-mb-28 scroll-mt-24 rounded-md border px-2 py-1 text-right tabular-nums outline-none transition-colors focus:ring-2 focus:ring-ink/15 disabled:text-muted",
           strong ? "text-body font-semibold" : "text-small", LOOK[look],

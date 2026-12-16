@@ -7,6 +7,8 @@
  * without). Then undo / redo, the save state, one primary «Скачать PDF ▾» (LV / RU / EN, LV by default) and «…».
  * With open questions the download first asks: «N вопросов не проверены · Проверить · Всё равно скачать». Rows without a price
  * (pdf-check.ts) do not let the PDF out at all: «Нет цены у N строк» with «Показать» at each. On a phone «Поделиться» sends the file.
+ * A phone (< 640 px): one compact row «Итого · ▴ · PDF · Поделиться»; ▴ opens the rest (PVN, Atlaide, Montāža, Piegāde, undo / redo,
+ * «Ещё») as rows of the same bar above it. The bar stands on the rail's row (rail.tsx `PHONE_RAIL`).
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
@@ -45,21 +47,29 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
   const [ask, setAsk] = useState<{ lang: EstimateLang; share: boolean } | null>(null);
   const [stop, setStop] = useState(false);
   const [deliveryTick, setDeliveryTick] = useState(0);
+  /** Phone: the details of the bar open (on a wide screen they are always there). */
+  const [details, setDetails] = useState(false);
+  /** Phone: hidden in the compact row, shown under it when ▴ is open. */
+  const rest = clsx("max-sm:order-1", !details && "max-sm:hidden");
   const send = (lang: EstimateLang, share: boolean) => { if (share && onShare) onShare(lang); else onPdf(lang, true); };
   const download = (lang: EstimateLang, share = false) => { if (blockers.length) setStop(true); else if (open > 0) setAsk({ lang, share }); else send(lang, share); };
   const pick = (z: string, place: string) => setDoc((d) => { d.delivery.mode = "company"; d.delivery.zone = z; d.delivery.price = null; d.delivery.place = place; delete d.delivery.fx; delete d.delivery.qf; });
   return (
-    <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] print:hidden" data-bar="">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="pr-2">
-          <div className="text-micro text-muted">Kopējā summa <span className="text-muted">({t("estimates.bar.withVat")})</span></div>
+    <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] max-sm:bottom-[calc(7.5rem_+_env(safe-area-inset-bottom))] max-sm:pb-2 print:hidden" data-bar="" data-bar-details={details ? "" : undefined}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:gap-x-2">
+        <div className="pr-2 max-sm:min-w-0 max-sm:pr-0">
+          <div className="text-micro text-muted">Kopējā summa <span className="text-muted max-sm:hidden">({t("estimates.bar.withVat")})</span></div>
           <div className="text-title font-bold tabular-nums" aria-live="polite" data-total="">{eur(r.totalWithDiscount)}</div>
         </div>
-        <div className="pr-1">
+        <button type="button" className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg border border-line text-ink-2 sm:hidden" aria-expanded={details}
+          aria-label={details ? t("estmob.bar.less") : t("estmob.bar.more")} title={details ? t("estmob.bar.less") : t("estmob.bar.more")} onClick={() => setDetails((v) => !v)} data-bar-toggle="">
+          <span aria-hidden className="text-micro">{details ? "▾" : "▴"}</span>
+        </button>
+        <div className={clsx("pr-1", rest)} data-bar-rest="">
           <div className="text-micro text-muted">t.sk. PVN</div>
           <div className="text-body tabular-nums">{eur(r.vat)}</div>
         </div>
-        <Edit label="Atlaide" value={doc.discount ? `−${pct(doc.discount)} % = −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
+        <Edit cls={rest} label="Atlaide" value={doc.discount ? `−${pct(doc.discount)} % = −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
           <label className="flex items-center justify-between gap-3">
             <span>{t("estimates.ui.discount")}</span>
             <span className="w-24"><NumCell look="box" label={t("estimates.ui.discount")} suffix="%" plain disabled={ro} value={doc.discount || null} auto={0} max={100} onChange={(v) => setDoc((d) => { d.discount = v ?? 0; })} /></span>
@@ -72,8 +82,8 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           </div>
           {doc.discount > 0 && <p className="mt-2 text-micro text-muted tabular-nums">{eur(r.total)} − {pct(doc.discount)} % ({eur(r.discount)}) = {eur(r.totalWithDiscount)}</p>}
         </Edit>
-        <span className="text-micro text-muted">{t("estimates.bar.incl")}</span>
-        <Edit label="Montāža" value={doc.montageMode === "with" ? eur(r.montage) : "Bez montāžas"} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
+        <span className={clsx("text-micro text-muted", rest)}>{t("estimates.bar.incl")}</span>
+        <Edit cls={rest} label="Montāža" value={doc.montageMode === "with" ? eur(r.montage) : "Bez montāžas"} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
           <fieldset className="space-y-1">
             <legend className="sr-only">Montāža</legend>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
@@ -87,7 +97,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           </fieldset>
           <p className="mt-2 text-micro text-muted">{t("estimates.ui.montageRule", { perMeter: eur(rules.montage.perMeter), blinds: eur(rules.montage.blinds), min: eur(rules.montage.blindsMin) })} {t("estimates.bar.montageWhere")}</p>
         </Edit>
-        <Edit label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360} openTick={deliveryTick}>
+        <Edit cls={rest} label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360} openTick={deliveryTick}>
           <fieldset className="space-y-0.5" data-zones="">
             <legend className="sr-only">Piegāde</legend>
             {rules.delivery.flatMap((z) => {
@@ -117,24 +127,30 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
             </div>
           )}
         </Edit>
-        <div className="flex-1" />
-        <div className="flex items-center gap-1">
+        <div className="flex-1 max-sm:hidden" />
+        <div className={clsx("flex items-center gap-1", rest)} data-bar-rest="">
           <IconBtn label={t("estimates.kb.undo")} disabled={!canUndo || ro} onClick={onUndo}><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></IconBtn>
           <IconBtn label={t("estimates.kb.redo")} disabled={!canRedo || ro} onClick={onRedo}><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" /></IconBtn>
           <span className={clsx("ml-1 min-w-[88px] text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
         </div>
-        <div className="flex items-center gap-2">
+        {/* phone: an unsaved estimate says so in the compact row too */}
+        {saveBad && !details && <span className="text-micro text-bad-text sm:hidden" data-bar-unsaved="">{saveText}</span>}
+        <div className="flex items-center gap-2 max-sm:ml-auto">
           <div ref={pdfBtn} className="flex">
             <button type="button" className="btn-primary min-h-11 rounded-r-none" title={t("estimates.ui.sendHint")} onClick={() => download(pdfLang)} data-pdf="">
-              {t("estimates.bar.pdf")} <span className="ml-1 rounded bg-white/20 px-1 text-micro">{pdfLang.toUpperCase()}</span>
+              <span className="max-sm:hidden">{t("estimates.bar.pdf")} <span className="ml-1 rounded bg-white/20 px-1 text-micro">{pdfLang.toUpperCase()}</span></span>
+              <span className="sm:hidden">{t("estmob.bar.pdf")}</span>
             </button>
             <Menu label={t("estimates.ui.pdfLang")} className="min-h-11 rounded-l-none rounded-r-[10px] border-l border-white/30 bg-ink px-2 text-white hover:bg-ink-2 hover:text-white"
               items={[...LANGS.map((l) => ({ label: LANG_NAME[l](), hint: l.toUpperCase(), onClick: () => download(l) })), { label: t("estimates.bar.view"), onClick: () => onPdf(pdfLang, false) }]}>
               <span aria-hidden className="text-micro">▾</span>
             </Menu>
           </div>
-          {onShare && <button type="button" className="btn-ghost min-h-11" onClick={() => download(pdfLang, true)} data-pdf-share="">{t("estpdf.share")}</button>}
-          {more.length > 0 && <Menu label={t("estimates.bar.more")} items={more} className="h-11 w-11 border border-line" />}
+          {onShare && <button type="button" className="btn-ghost min-h-11 max-sm:w-11 max-sm:px-0" aria-label={t("estpdf.share")} onClick={() => download(pdfLang, true)} data-pdf-share="">
+            <span className="max-sm:sr-only">{t("estpdf.share")}</span>
+            <svg className="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8" /></svg>
+          </button>}
+          {more.length > 0 && <span className={clsx("contents", !details && "max-sm:hidden")}><Menu label={t("estimates.bar.more")} items={more} className="h-11 w-11 border border-line" /></span>}
         </div>
       </div>
       <Floating anchor={pdfBtn} open={stop && blockers.length > 0} onClose={() => setStop(false)} prefer="above" width={380} label={t("estpdf.stopTitle", { n: blockers.length })}>
@@ -146,7 +162,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
               <li key={i} className="flex items-center gap-2 text-small">
                 <span className="flex-1 text-warn-text">{warnText ? warnText(w) : w.text}</span>
                 <button type="button" className="btn-ghost min-h-9 shrink-0" data-pdf-show=""
-                  onClick={() => { setStop(false); if (w.code === "delivery_manual") setDeliveryTick((n) => n + 1); else onShowRow?.(w); }}>{t("estpdf.show")}</button>
+                  onClick={() => { setStop(false); if (w.code === "delivery_manual") { setDetails(true); setDeliveryTick((n) => n + 1); } else onShowRow?.(w); }}>{t("estpdf.show")}</button>
               </li>
             ))}
           </ul>
@@ -165,7 +181,8 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
 }
 
 /** A total of the bar that opens a small card above the bar to change it: a real button (44 px, a border on hover, a chevron). */
-function Edit({ label, value, ro, title, children, width = 300, warn, openTick = 0 }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean;
+function Edit({ label, value, ro, title, children, width = 300, warn, openTick = 0, cls }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean;
+  /** Phone: the class that hides it in the compact row. */ cls?: string;
   /** Changes → the card opens (the PDF check's «Показать» of the delivery). */ openTick?: number }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -173,7 +190,7 @@ function Edit({ label, value, ro, title, children, width = 300, warn, openTick =
   return (
     <>
       <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)} data-bar-edit={label}
-        className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left transition-colors hover:border-ink/40 hover:bg-stone/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink", open ? "border-ink/40 bg-stone/60" : "border-line/70")}>
+        className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left transition-colors hover:border-ink/40 hover:bg-stone/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink", open ? "border-ink/40 bg-stone/60" : "border-line/70", cls)}>
         <span>
           <span className="block text-micro text-muted">{label}</span>
           <span className={clsx("block text-body tabular-nums", warn && "text-warn-text")}>{value}</span>

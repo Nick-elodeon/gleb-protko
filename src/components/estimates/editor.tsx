@@ -680,7 +680,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
   return (
     <FxContext.Provider value={fxCtx}>
     <BarContext.Provider value={barStore}>
-    <div ref={root} className="relative space-y-4 pr-[76px]" data-est-root=""
+    <div ref={root} className="relative space-y-4 pr-[76px] max-sm:pr-0 max-sm:pb-14" data-est-root=""
       {...(canWrite ? {
         onDragOver: (e: React.DragEvent) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDragOver(true); } },
         onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); },

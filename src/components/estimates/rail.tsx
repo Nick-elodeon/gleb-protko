@@ -6,6 +6,8 @@
  * Also the two simple panels: «Вопросы» (every default the fill took, asked as a question: option chips, or «Верно» / «Изменить…»
  * which points at the row; «Подтвердить все»; «Всё проверено ✓» when none) and «Маржа» (the internal cost section «Pašizmaksas
  * aprēķins»: the owner and the estimators, never the client's PDF).
+ * A phone (< 640 px): the rail is a compact row fixed above the app's bottom navigation (the totals bar sits on it), and a panel
+ * is a full-screen sheet between the app's top bar and that navigation (`PHONE_RAIL`, `PHONE_PANEL`).
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import clsx from "clsx";
@@ -20,6 +22,11 @@ import { t } from "@/i18n";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 export type PanelId = "assistant" | "questions" | "margin";
 
+/** Phone: the rail as one row of 56 px over the app's bottom navigation (64 px + the safe area); bar.tsx stands on it. */
+export const PHONE_RAIL = "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-[calc(4rem_+_env(safe-area-inset-bottom))] max-sm:h-14 max-sm:flex-row max-sm:items-center max-sm:justify-around max-sm:gap-0 max-sm:border-t max-sm:border-line max-sm:bg-white/95 max-sm:px-2 max-sm:backdrop-blur";
+/** Phone: a panel is a full-screen sheet between the app's top bar (56 px, above it) and its bottom navigation, over the rail and the bar. */
+export const PHONE_PANEL = "max-sm:inset-x-0 max-sm:top-14 max-sm:bottom-[calc(4rem_+_env(safe-area-inset-bottom))] max-sm:w-auto max-sm:max-h-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0";
+
 const ICON: Record<"assistant" | "questions" | "blinds" | "margin", ReactNode> = {
   assistant: <path d="M4 5h16v11H9l-5 4z" />,
   questions: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h.01" /></>,
@@ -33,9 +40,9 @@ export function Rail({ panel, onPanel, onBlinds, questions, canCost, canWrite }:
   const btn = (id: PanelId | "blinds", label: string, aria: string, onClick: () => void, badge?: number) => {
     const on = id === panel;
     return (
-      <div key={id} className="flex flex-col items-center gap-1">
+      <div key={id} className="flex flex-col items-center gap-1 max-sm:flex-1 max-sm:gap-0.5">
         <button type="button" data-rail={id} aria-label={aria} aria-pressed={id === "blinds" ? undefined : on} title={aria} onClick={onClick}
-          className={clsx("relative flex h-[52px] w-[52px] items-center justify-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+          className={clsx("relative flex h-[52px] w-[52px] items-center max-sm:h-8 max-sm:w-12 justify-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
             id === "assistant" || on ? "border-ink bg-ink text-white hover:bg-ink-2" : "border-line bg-white text-ink hover:border-ink")}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICON[id]}</svg>
           {!!badge && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-warn px-1 text-micro font-semibold text-ink tabular-nums" data-badge="">{badge}</span>}
@@ -46,7 +53,7 @@ export function Rail({ panel, onPanel, onBlinds, questions, canCost, canWrite }:
   };
   const toggle = (p: PanelId) => () => onPanel(panel === p ? null : p);
   return (
-    <nav aria-label={t("estimates.rail.label")} className="fixed right-3 top-28 z-fab flex flex-col items-center gap-3 print:hidden">
+    <nav aria-label={t("estimates.rail.label")} className={clsx("fixed right-3 top-28 z-fab flex flex-col items-center gap-3 print:hidden", PHONE_RAIL)} data-rail-nav="">
       {canWrite && btn("assistant", t("estimates.rail.assistant"), t("estimates.rail.assistantHint"), toggle("assistant"))}
       {btn("questions", t("estimates.rail.questions"), t("estimates.rail.questionsHint", { n: questions }), toggle("questions"), questions)}
       {canWrite && btn("blinds", t("estimates.rail.blinds"), t("estimates.rail.blindsHint"), onBlinds)}
@@ -68,7 +75,7 @@ export function Panel({ id, title, onClose, children, footer, tall }: { id: Pane
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}
       className={clsx("fixed right-[84px] top-20 z-sheet flex w-[min(420px,calc(100vw-108px))] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop print:hidden",
         // never over the bottom bar (its totals and «Скачать PDF» stay visible)
-        tall ? "bottom-[104px]" : "max-h-[calc(100vh-200px)]")}>
+        tall ? "bottom-[104px]" : "max-h-[calc(100vh-200px)]", PHONE_PANEL)}>
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1 text-body font-semibold">{title}</div>
         <button type="button" aria-label={t("estimates.rail.close")} title={t("estimates.rail.close")} onClick={onClose}

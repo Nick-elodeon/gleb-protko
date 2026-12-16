@@ -8,6 +8,8 @@
  *    tiebacks and the montage of this window; collapsible, its sum on its line).
  *  - Collapsed: one line «Logs 1 · Viesistaba · 3,78×2,49 · Tills 280,51 · Aizkari 632,85 · 1 213,52 € ▸».
  * The names that go to the client's PDF stay LV (Nosaukums, Veids, Audums, Darbs…); buttons, hints and questions are RU.
+ * A phone (< 640 px): every row of a table is a compact card (`NARROW`): the name and the variant on top, «Skaits · Cena · Kopā · ✕»
+ * in one row under it, each number with its small column name; the window's fields stand above the tables below 1024 px.
  */
 import { useRef, useState } from "react";
 import clsx from "clsx";
@@ -34,10 +36,25 @@ const UNITS = ["gab.", "m", "m²", "kompl."];
 /** RU title of a line in the formula card («Работа: …»). */
 const lineTitle = (k: LineKey) => ({ fabric: t("estimates.line.fabric"), work: t("estimates.line.work"), tape: t("estimates.line.tape"), hooks: t("estimates.line.hooks") })[k];
 
+/**
+ * Phone (< 640 px): the tables become cards — CSS only, a wide screen keeps the table as is. A row wraps: the name and the variant on
+ * the first line, the numbers on the second, each with its column name from `data-label`; ✕ always visible on touch.
+ */
+export const NARROW = {
+  table: "max-sm:block",
+  hide: "max-sm:hidden",
+  body: "max-sm:block",
+  row: "max-sm:flex max-sm:flex-wrap max-sm:items-end max-sm:py-1",
+  name: "max-sm:w-[38%] max-sm:min-w-0",
+  kind: "max-sm:w-[62%] max-sm:min-w-0",
+  num: "max-sm:min-w-0 max-sm:flex-1 max-sm:before:block max-sm:before:px-2 max-sm:before:text-micro max-sm:before:text-muted max-sm:before:content-[attr(data-label)]",
+  del: "max-sm:w-8 max-sm:shrink-0",
+} as const;
+
 /** Column widths: the same grid for every table of a window, the «Atlaide» column only when shown. */
 export function Cols({ disc, del }: { disc: boolean; del: boolean }) {
   return (
-    <colgroup>
+    <colgroup className={NARROW.hide}>
       <col style={{ width: "16%" }} /><col style={{ width: disc ? "24%" : "32%" }} /><col style={{ width: "19%" }} /><col style={{ width: "12%" }} />
       {disc && <col style={{ width: "8%" }} />}
       <col style={{ width: "14%" }} />
@@ -47,7 +64,7 @@ export function Cols({ disc, del }: { disc: boolean; del: boolean }) {
 }
 export function Head({ disc, del }: { disc: boolean; del: boolean }) {
   return (
-    <thead>
+    <thead className={NARROW.hide}>
       <tr className="text-left text-micro text-muted">
         <th className="px-2 py-1.5 font-medium">Nosaukums</th><th className="px-2 font-medium">Veids</th><th className="px-2 text-right font-medium">Skaits</th>
         <th className="px-2 text-right font-medium">Cena, €</th>{disc && <th className="px-2 text-right font-medium">Atlaide</th>}<th className="px-2 text-right font-medium">Kopā, €</th>{del && <th />}
@@ -74,11 +91,11 @@ function QDot({ qs, onOpen }: { qs: Question[] | undefined; onOpen: () => void }
   );
 }
 
-/** ✕ of a row, seen on hover / focus (Delete on the selected row does the same; Ctrl/⌘+Z brings it back). */
+/** ✕ of a row, seen on hover / focus, always on a phone or a touch screen (Delete on the selected row does the same; Ctrl/⌘+Z brings it back). */
 export function RowDel({ onRemove, onSelect, label }: { onRemove: () => void; onSelect?: () => void; label?: string }) {
   return (
     <button type="button" tabIndex={-1} aria-label={label ?? t("estimates.ui.remove")} title={label ?? t("estimates.ui.remove")} onFocus={onSelect} data-del=""
-      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted opacity-0 hover:bg-stone hover:text-bad-text focus:opacity-100 group-hover:opacity-100" onClick={onRemove}>✕</button>
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted opacity-0 hover:bg-stone hover:text-bad-text focus:opacity-100 group-hover:opacity-100 max-sm:h-9 max-sm:w-8 max-sm:opacity-100 [@media(hover:none)]:opacity-100" onClick={onRemove}>✕</button>
   );
 }
 
@@ -171,9 +188,9 @@ export function WindowBlock(props: WindowProps) {
 
   return (
     <section id={`win-${p.id}`} aria-label={windowTitle(pi)} onFocusCapture={onActivate} onPointerDownCapture={onActivate}
-      className={clsx("grid scroll-mt-24 overflow-hidden rounded-2xl border bg-white transition-shadow md:grid-cols-[220px_minmax(0,1fr)]", winSel ? "border-ink ring-2 ring-ink/15" : active ? "border-ink/30" : "border-line")}>
+      className={clsx("grid scroll-mt-24 overflow-hidden rounded-2xl border bg-white transition-shadow lg:grid-cols-[220px_minmax(0,1fr)]", winSel ? "border-ink ring-2 ring-ink/15" : active ? "border-ink/30" : "border-line")}>
       {/* ---- the window */}
-      <div className="flex flex-col gap-2 border-b border-line bg-stone/50 p-4 md:border-b-0 md:border-r">
+      <div className="flex flex-col gap-2 border-b border-line bg-stone/50 p-4 lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-1">
           <button type="button" aria-expanded aria-label={t("estimates.win.collapse")} title={t("estimates.win.collapse")} onClick={() => onCollapse(true)}
             className="-ml-1 flex h-7 w-6 items-center justify-center rounded-md text-muted hover:bg-stone hover:text-ink">▾</button>
@@ -239,9 +256,9 @@ export function WindowBlock(props: WindowProps) {
                 <b className="text-body tabular-nums">{eur(br.total + ownTotal(bi))}</b>
                 {!ro && <Menu label={t("estimates.win.blockMenu")} items={blockMenu(bi)} />}
               </div>
-              <table className="w-full table-fixed border-collapse text-small">
+              <table className={clsx("w-full table-fixed border-collapse text-small", NARROW.table)}>
                 {cols}{head()}
-                <tbody>
+                <tbody className={NARROW.body}>
                   {br.lines.map((l) => {
                     const z = b.lines[l.key];
                     const rowSel = isSel({ pi, bi, key: l.key });
@@ -255,9 +272,9 @@ export function WindowBlock(props: WindowProps) {
                     const why = lineHint({ why: z.why, qty: l.qty, price: l.price, discount: l.discount, total: l.total, qtyHand: z.qty !== null, priceHand: l.priceManual,
                       sysQty: z.sv?.qty ?? l.qtyAuto, sysPrice: z.sv?.price ?? l.priceAuto, fx: z.fx, unit, metres: l.key !== "hooks" && !(l.key === "work" && roman), oldRules: props.oldRules?.has(row) });
                     return (
-                      <tr key={l.key} className={clsx("group border-t border-line/70", rowSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
-                        <td className="relative px-0.5 py-0.5"><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} /><RowHandle label={LINE_LABEL[l.key]} selected={rowSel} onSelect={() => select({ pi, bi, key: l.key })} /></td>
-                        <td className="px-0.5">{l.key === "fabric" || (l.key === "tape" && !ratioLabel)
+                      <tr key={l.key} className={clsx("group border-t border-line/70", NARROW.row, rowSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
+                        <td className={clsx("relative px-0.5 py-0.5", NARROW.name)}><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} /><RowHandle label={LINE_LABEL[l.key]} selected={rowSel} onSelect={() => select({ pi, bi, key: l.key })} /></td>
+                        <td className={clsx("px-0.5", NARROW.kind)}>{l.key === "fabric" || (l.key === "tape" && !ratioLabel)
                           ? <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={z.name} placeholder={l.key === "tape" ? rules.tapeName : ""}
                               onChange={(v) => { set((x) => { pickLine(x.blocks[bi].lines[l.key], l.key as "fabric" | "tape", v); }); if (l.key === "fabric" && z.sv) onResize(); }} />
                           : ratioLabel
@@ -266,20 +283,20 @@ export function WindowBlock(props: WindowProps) {
                               ? <span className="flex items-center gap-1"><span className="min-w-0 flex-1"><TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} /></span>
                                   <RateChips price={l.price} ro={ro} onPick={(c) => set((x) => { const y = x.blocks[bi].lines.work; y.price = c; y.needs = null; })} /></span>
                               : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
-                        <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} bar={`${barName} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
+                        <td className={clsx("px-0.5", NARROW.num)} data-label="Skaits"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} bar={`${barName} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
                           show={l.key === "hooks" ? "pcs" : "m"} unit={unit} unitText={unit} flash={fl(row, "q")} vars={withoutSelf(br.vars, l.key)} self={SELF_REF[l.key] ?? null}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
                           f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = v; y.qf = qf; })}
                           onFx={(fx, v) => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = v; y.fx = fx; y.qf = null; })}
                           onReset={z.sv ? () => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = y.sv!.qty; y.qf = null; y.fx = originalFx(y.fx); }) : undefined} /></td>
-                        <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title={lineTitle(l.key)} note={noPrice ? t("estimates.ui.needsPrice") : null} label={`${LINE_LABEL[l.key]} · Cena`} bar={`${barName} · Cena`} money disabled={ro} flash={fl(row, "p")} vars={br.vars}
+                        <td className={clsx("px-0.5", NARROW.num)} data-label="Cena, €"><NumCell grid={{ row, col: 3 }} title={lineTitle(l.key)} note={noPrice ? t("estimates.ui.needsPrice") : null} label={`${LINE_LABEL[l.key]} · Cena`} bar={`${barName} · Cena`} money disabled={ro} flash={fl(row, "p")} vars={br.vars}
                           value={l.priceManual ? z.price : null} auto={l.priceManual ? (z.sv?.price ?? l.priceAuto) : l.price}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })}
                           onReset={z.sv ? () => set((x) => { const y = x.blocks[bi].lines[l.key]; y.price = y.sv!.price; }) : undefined} /></td>
-                        {showDisc && <td className="px-0.5"><NumCell grid={{ row, col: 4 }} label={`${LINE_LABEL[l.key]} · Atlaide`} suffix="%" plain disabled={ro} value={z.discount}
+                        {showDisc && <td className={clsx("px-0.5", NARROW.num)} data-label="Atlaide"><NumCell grid={{ row, col: 4 }} label={`${LINE_LABEL[l.key]} · Atlaide`} suffix="%" plain disabled={ro} value={z.discount}
                           auto={z.sv ? z.sv.discount : l.discountManual ? undefined : l.discount} max={100} unitText="%" onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} /></td>}
-                        <td className={clsx("px-2 text-right font-medium tabular-nums transition-colors", fl(row, "t") && "bg-warn/20", l.qty === 0 && "text-muted")}>{eur(l.total)}</td>
-                        {del && <td className="text-center">{l.qty > 0 && <RowDel label={t("estimates.win.clearLine")} onSelect={() => select({ pi, bi, key: l.key })} onRemove={() => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = 0; y.qf = null; })} />}</td>}
+                        <td className={clsx("px-2 text-right font-medium tabular-nums transition-colors", NARROW.num, "max-sm:py-1", fl(row, "t") && "bg-warn/20", l.qty === 0 && "text-muted")} data-label="Kopā, €">{eur(l.total)}</td>
+                        {del && <td className={clsx("text-center", NARROW.del)}>{l.qty > 0 && <RowDel label={t("estimates.win.clearLine")} onSelect={() => select({ pi, bi, key: l.key })} onRemove={() => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = 0; y.qf = null; })} />}</td>}
                       </tr>
                     );
                   })}
@@ -297,9 +314,9 @@ export function WindowBlock(props: WindowProps) {
               <span className="flex-1" />
               <b className="text-body tabular-nums">{eur(blindsTotal)}</b>
             </div>
-            <table className="w-full table-fixed border-collapse text-small">
+            <table className={clsx("w-full table-fixed border-collapse text-small", NARROW.table)}>
               {cols}{head()}
-              <tbody>
+              <tbody className={NARROW.body}>
                 {blinds.map(({ e, ei }) => <ExtraRow key={e.id} blind e={e} ei={ei} {...props} isSel={isSel({ pi, ei })} />)}
               </tbody>
             </table>
@@ -335,9 +352,9 @@ export function WindowBlock(props: WindowProps) {
           </button>
           {props.extrasOpen && (
             <>
-              <table className="mt-0.5 w-full table-fixed border-collapse text-small">
+              <table className={clsx("mt-0.5 w-full table-fixed border-collapse text-small", NARROW.table)}>
                 {cols}{head()}
-                <tbody>
+                <tbody className={NARROW.body}>
                   {rails.map(({ e, ei }) => <ExtraRow key={e.id} e={e} ei={ei} {...props} isSel={isSel({ pi, ei })} />)}
                   <MontageRow {...props} />
                 </tbody>
@@ -390,8 +407,8 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
   const why = lineHint({ why: e.why, qty: er?.qty ?? e.qty ?? 0, price: e.price, discount: e.discount, total: er?.total ?? 0, qtyHand: e.qty !== null, priceHand: true,
     sysQty: e.sv?.qty ?? er?.qtyAuto ?? null, sysPrice: e.sv?.price ?? null, fx: e.fx, unit: e.unit, metres, oldRules: oldRules?.has(row) });
   return (
-    <tr className={clsx("group border-t border-line/70", blind && "align-top", isSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
-      <td className="relative px-0.5 py-0.5">
+    <tr className={clsx("group border-t border-line/70", NARROW.row, blind && "align-top", isSel && "bg-ink/[0.04]", hl === row && "bg-warn/15")} data-line-row={row}>
+      <td className={clsx("relative px-0.5 py-0.5", NARROW.name)}>
         <QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} />
         <TextCell grid={{ row, col: 0 }} label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => { if (blind) x.extras[ei].name = v; else pickExtra(x.extras[ei], v); })} />
         {blind && (
@@ -401,8 +418,8 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
           </button>
         )}
       </td>
-      <td className="px-0.5"><TextCell grid={{ row, col: 1 }} label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
-      <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={why} label="Skaits" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Skaits`} disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
+      <td className={clsx("px-0.5", NARROW.kind)}><TextCell grid={{ row, col: 1 }} label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
+      <td className={clsx("px-0.5", NARROW.num)} data-label="Skaits"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={why} label="Skaits" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Skaits`} disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
         show={metres ? "m" : "pcs"} flash={fl("q")} vars={pr.vars} unitText={e.unit}
         unit={<select aria-label={t("estimates.ui.unit")} disabled={ro} value={e.unit} onChange={(ev) => set((x) => { x.extras[ei].unit = ev.target.value; })}
           className="w-11 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent px-0.5 py-1 text-micro text-muted hover:border-line focus:border-ink focus:outline-none">
@@ -412,13 +429,13 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
         onFormula={(v, qf) => set((x) => { x.extras[ei].qty = v; x.extras[ei].qf = qf; })}
         onFx={(fx, v) => set((x) => { x.extras[ei].qty = v; x.extras[ei].fx = fx; x.extras[ei].qf = null; })}
         onReset={e.sv ? () => set((x) => { const z = x.extras[ei]; z.qty = z.sv!.qty; z.qf = null; z.fx = originalFx(z.fx); }) : undefined} /></td>
-      <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title="Cena" label="Cena" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Cena`} money disabled={ro} value={e.price} auto={e.sv?.price} flash={fl("p")} vars={pr.vars} note={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : null}
+      <td className={clsx("px-0.5", NARROW.num)} data-label="Cena, €"><NumCell grid={{ row, col: 3 }} title="Cena" label="Cena" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Cena`} money disabled={ro} value={e.price} auto={e.sv?.price} flash={fl("p")} vars={pr.vars} note={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : null}
         onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })}
         onReset={e.sv ? () => set((x) => { x.extras[ei].price = x.extras[ei].sv!.price; }) : undefined}
         {...(blind ? { f: er?.priceF ?? undefined, shown: e.price, onFx: (fx: Fx, v: number) => set((x) => { const z = x.extras[ei]; z.price = v; if (z.supplier) z.supplier.fx = fx; }) } : {})} /></td>
-      {showDisc && <td className="px-0.5"><NumCell grid={{ row, col: 4 }} label="Atlaide" suffix="%" plain disabled={ro} value={e.discount || null} auto={0} max={100} unitText="%" onChange={(v) => set((x) => { x.extras[ei].discount = v ?? 0; })} /></td>}
-      <td className={clsx("px-2 text-right font-medium tabular-nums transition-colors", fl("t") && "bg-warn/20")}>{eur(er?.total ?? 0)}</td>
-      {!ro && <td className="py-1 text-center"><RowDel onSelect={() => select({ pi, ei })} onRemove={() => removeExtra(ei)} /></td>}
+      {showDisc && <td className={clsx("px-0.5", NARROW.num)} data-label="Atlaide"><NumCell grid={{ row, col: 4 }} label="Atlaide" suffix="%" plain disabled={ro} value={e.discount || null} auto={0} max={100} unitText="%" onChange={(v) => set((x) => { x.extras[ei].discount = v ?? 0; })} /></td>}
+      <td className={clsx("px-2 text-right font-medium tabular-nums transition-colors", NARROW.num, "max-sm:py-1", fl("t") && "bg-warn/20")} data-label="Kopā, €">{eur(er?.total ?? 0)}</td>
+      {!ro && <td className={clsx("py-1 text-center", NARROW.del)}><RowDel onSelect={() => select({ pi, ei })} onRemove={() => removeExtra(ei)} /></td>}
     </tr>
   );
 }
@@ -434,18 +451,18 @@ function MontageRow({ p, pi, pr, ro, set, montageOn, showDisc, flash, hl, qRows,
   const rate = fx ? (fx.v.r ?? fx.v.x ?? null) : null;
   const one = !!fx && /^\{[MC]\} × \{[rx]\}$/.test(fx.t);
   return (
-    <tr className={clsx("border-t border-line/70", hl === row && "bg-warn/15")} data-line-row={row}>
-      <td className="relative px-2 py-1 text-small"><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} />Montāža</td>
-      <td className="px-0.5">
+    <tr className={clsx("border-t border-line/70", NARROW.row, hl === row && "bg-warn/15")} data-line-row={row}>
+      <td className={clsx("relative px-2 py-1 text-small", NARROW.name)}><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} />Montāža</td>
+      <td className={clsx("px-0.5", NARROW.kind)}>
         <select aria-label={t("estimates.ui.montageKind")} disabled={ro || !montageOn} value={p.montage.kind} onChange={(e) => set((x) => { x.montage.kind = e.target.value as PositionInput["montage"]["kind"]; x.montage.price = null; })}
           className="w-full cursor-pointer rounded-md border border-transparent bg-transparent px-1.5 py-1 text-small text-ink-2 hover:border-line focus:border-ink focus:outline-none disabled:cursor-default disabled:text-muted">
           <option value="curtain">{t("estimates.ui.montageCurtain")}</option><option value="blinds">{t("estimates.ui.montageBlinds")}</option><option value="none">{t("estimates.ui.montageNone")}</option>
         </select>
       </td>
-      <td className="px-2 text-right tabular-nums text-ink-2" data-montage-qty="">{montageOn && m !== null && pr.montage ? <>{qtyText(m, true)} <span className="text-micro text-muted">{t("estimates.unit.m")}</span></> : ""}</td>
-      <td className="px-2 text-right tabular-nums text-ink-2" data-montage-rate="">{montageOn && rate !== null && pr.montage ? <>{rate.toFixed(2).replace(".", ",")} <span className="text-micro text-muted">{t("estimates.unit.perM")}</span>{!one && "…"}</> : ""}</td>
-      {showDisc && <td />}
-      <td className="px-0.5">
+      <td className={clsx("px-2 text-right tabular-nums text-ink-2", NARROW.num, "max-sm:py-1")} data-label="Skaits" data-montage-qty="">{montageOn && m !== null && pr.montage ? <>{qtyText(m, true)} <span className="text-micro text-muted">{t("estimates.unit.m")}</span></> : ""}</td>
+      <td className={clsx("px-2 text-right tabular-nums text-ink-2", NARROW.num, "max-sm:py-1")} data-label="Cena, €" data-montage-rate="">{montageOn && rate !== null && pr.montage ? <>{rate.toFixed(2).replace(".", ",")} <span className="text-micro text-muted">{t("estimates.unit.perM")}</span>{!one && "…"}</> : ""}</td>
+      {showDisc && <td className={NARROW.hide} />}
+      <td className={clsx("px-0.5", NARROW.num)} data-label="Kopā, €">
         {montageOn
           ? <NumCell grid={{ row, col: 3 }} title={t("estimates.line.montage")} line="montage" why={why} label={t("estimates.ui.montagePrice")} bar={`${windowTitle(pi)} · Montāža`} money disabled={ro} value={p.montage.price !== null ? pr.montage : null} auto={p.montage.sv ?? pr.montageAuto}
               className="font-medium" unit="€" flash={flash.has(`${row}#t`)} vars={pr.vars}
@@ -455,7 +472,7 @@ function MontageRow({ p, pi, pr, ro, set, montageOn, showDisc, flash, hl, qRows,
               onReset={p.montage.sv !== undefined ? () => set((x) => { x.montage.price = x.montage.sv ?? null; delete x.montage.qf; const o = originalFx(x.montage.fx); if (o) x.montage.fx = o; }) : undefined} />
           : <span className="block px-2 text-right text-muted">Bez montāžas</span>}
       </td>
-      {!ro && <td />}
+      {!ro && <td className={NARROW.del} />}
     </tr>
   );
 }

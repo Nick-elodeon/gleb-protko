@@ -1,0 +1,9 @@
+{
+  "fxbar.label": "Строка формулы",
+  "fxbar.empty": "Выберите ячейку — здесь будет её формула",
+  "fxbar.input": "Формула ячейки: {name}",
+  "fxbar.keys": "Enter — применить · Esc — отменить",
+  "fxbar.apply": "Применить",
+  "fxbar.cancel": "Отменить",
+  "fxbar.why": "Пояснение"
+}

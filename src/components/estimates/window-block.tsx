@@ -237,6 +237,7 @@ export function WindowBlock(props: WindowProps) {
                     const noPrice = z.needs === "price" && !l.price;
                     const roman = b.kind === "roman";
                     const unit = l.key === "work" ? (roman ? t("estimates.unit.m2") : t("estimates.unit.seam")) : l.key === "hooks" ? t("estimates.unit.pcs") : t("estimates.unit.m");
+                    const barName = `${windowTitle(pi)} · ${KIND_LV[b.kind]}${b.lines.fabric.name.trim() ? ` ${b.lines.fabric.name.trim()}` : ""} · ${LINE_LABEL[l.key]}`;
                     const ratioLabel = l.key === "tape" && curtain && (isRatioName(z.name) || !z.name.trim()) && fold;
                     // the card says what the line holds now, then the system's value («вернуть расчёт») and its explanation
                     const why = lineHint({ why: z.why, qty: l.qty, price: l.price, discount: l.discount, total: l.total, qtyHand: z.qty !== null, priceHand: l.priceManual,
@@ -250,13 +251,13 @@ export function WindowBlock(props: WindowProps) {
                           : ratioLabel
                             ? <span className="block px-2 py-1 text-ink-2" title={t("estimates.win.ratioHere")} data-ratio-label="">{foldText(fold.value)}</span>
                             : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
-                        <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
+                        <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={lineTitle(l.key)} line={l.key} why={why} label={`${LINE_LABEL[l.key]} · Skaits`} bar={`${barName} · Skaits`} disabled={ro} value={z.qty !== null ? l.qty : null} auto={z.sv?.qty ?? l.qtyAuto}
                           show={l.key === "hooks" ? "pcs" : "m"} unit={unit} unitText={unit} flash={fl(row, "q")} vars={withoutSelf(br.vars, l.key)} self={SELF_REF[l.key] ?? null}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
                           f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = v; y.qf = qf; })}
                           onFx={(fx, v) => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = v; y.fx = fx; y.qf = null; })}
                           onReset={z.sv ? () => set((x) => { const y = x.blocks[bi].lines[l.key]; y.qty = y.sv!.qty; y.qf = null; y.fx = originalFx(y.fx); }) : undefined} /></td>
-                        <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title={lineTitle(l.key)} note={noPrice ? t("estimates.ui.needsPrice") : null} label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} flash={fl(row, "p")} vars={br.vars}
+                        <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title={lineTitle(l.key)} note={noPrice ? t("estimates.ui.needsPrice") : null} label={`${LINE_LABEL[l.key]} · Cena`} bar={`${barName} · Cena`} money disabled={ro} flash={fl(row, "p")} vars={br.vars}
                           value={l.priceManual ? z.price : null} auto={l.priceManual ? (z.sv?.price ?? l.priceAuto) : l.price}
                           onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })}
                           onReset={z.sv ? () => set((x) => { const y = x.blocks[bi].lines[l.key]; y.price = y.sv!.price; }) : undefined} /></td>
@@ -386,7 +387,7 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
         )}
       </td>
       <td className="px-0.5"><TextCell grid={{ row, col: 1 }} label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
-      <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={why} label="Skaits" disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
+      <td className="px-0.5"><NumCell grid={{ row, col: 2 }} title={e.name || "Skaits"} line={e.sv?.k === "rail" ? "rail" : e.sv?.k ?? "extra"} why={why} label="Skaits" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Skaits`} disabled={ro} value={e.qty !== null && er ? er.qty : e.qty} auto={e.sv?.qty ?? er?.qtyAuto ?? undefined}
         show={metres ? "m" : "pcs"} flash={fl("q")} vars={pr.vars} unitText={e.unit}
         unit={<select aria-label={t("estimates.ui.unit")} disabled={ro} value={e.unit} onChange={(ev) => set((x) => { x.extras[ei].unit = ev.target.value; })}
           className="w-11 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent px-0.5 py-1 text-micro text-muted hover:border-line focus:border-ink focus:outline-none">
@@ -396,7 +397,7 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
         onFormula={(v, qf) => set((x) => { x.extras[ei].qty = v; x.extras[ei].qf = qf; })}
         onFx={(fx, v) => set((x) => { x.extras[ei].qty = v; x.extras[ei].fx = fx; x.extras[ei].qf = null; })}
         onReset={e.sv ? () => set((x) => { const z = x.extras[ei]; z.qty = z.sv!.qty; z.qf = null; z.fx = originalFx(z.fx); }) : undefined} /></td>
-      <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title="Cena" label="Cena" money disabled={ro} value={e.price} auto={e.sv?.price} flash={fl("p")} vars={pr.vars} note={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : null}
+      <td className="px-0.5"><NumCell grid={{ row, col: 3 }} title="Cena" label="Cena" bar={`${windowTitle(pi)} · ${e.name.trim() || "—"} · Cena`} money disabled={ro} value={e.price} auto={e.sv?.price} flash={fl("p")} vars={pr.vars} note={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : null}
         onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })}
         onReset={e.sv ? () => set((x) => { x.extras[ei].price = x.extras[ei].sv!.price; }) : undefined}
         {...(blind ? { f: er?.priceF ?? undefined, shown: e.price, onFx: (fx: Fx, v: number) => set((x) => { const z = x.extras[ei]; z.price = v; if (z.supplier) z.supplier.fx = fx; }) } : {})} /></td>
@@ -408,7 +409,7 @@ function ExtraRow({ e, ei, blind, isSel, p, pi, pr, ro, set, select, pickExtra, 
 }
 
 /** «Montāža» of the window, read like the other rows: «7,56 м × 16,00 €/м = 120,96 €»; the sum can be typed over. */
-function MontageRow({ p, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQuestions, oldRules }: WindowProps) {
+function MontageRow({ p, pi, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQuestions, oldRules }: WindowProps) {
   const row = rowKey.montage(p);
   const why = lineHint({ why: p.montage.why, qty: 1, price: pr.montage, total: pr.montage, qtyHand: false, priceHand: p.montage.price !== null, sysPrice: p.montage.sv ?? pr.montageAuto,
     fx: p.montage.fx ?? null, unit: "", metres: false, sum: true, oldRules: oldRules?.has(row) });
@@ -431,7 +432,7 @@ function MontageRow({ p, pr, ro, set, montageOn, showDisc, flash, hl, qRows, onQ
       {showDisc && <td />}
       <td className="px-0.5">
         {montageOn
-          ? <NumCell grid={{ row, col: 3 }} title={t("estimates.line.montage")} line="montage" why={why} label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price !== null ? pr.montage : null} auto={p.montage.sv ?? pr.montageAuto}
+          ? <NumCell grid={{ row, col: 3 }} title={t("estimates.line.montage")} line="montage" why={why} label={t("estimates.ui.montagePrice")} bar={`${windowTitle(pi)} · Montāža`} money disabled={ro} value={p.montage.price !== null ? pr.montage : null} auto={p.montage.sv ?? pr.montageAuto}
               className="font-medium" unit="€" flash={flash.has(`${row}#t`)} vars={pr.vars}
               onChange={(v) => set((x) => { x.montage.price = v; })} f={pr.montageF} shown={pr.montage}
               onFormula={(v, qf) => set((x) => { x.montage.price = v; if (qf) x.montage.qf = qf; else delete x.montage.qf; })}

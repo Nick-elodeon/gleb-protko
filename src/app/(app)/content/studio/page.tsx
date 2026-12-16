@@ -25,6 +25,7 @@ import { redirect } from "next/navigation";
 import { realiseHref } from "@/lib/content/d/realise-pure";
 import { studioCarouselRedirect } from "@/lib/content/carousel/quick-start";
 import { t } from "@/i18n";
+import { warmStt } from "@/lib/stt-config";
 import { livePost } from "@/lib/content/live-posts";
 
 export const dynamic = "force-dynamic";
@@ -118,7 +119,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   } : null;
   const carousel = flags["content.carousel"] ? {
     presets: STYLE_PRESET_IDS.map((id) => ({ id, label: STYLE_PRESETS[id].label.ru, hint: STYLE_PRESETS[id].hint.ru })),
-    geminiReady: await isGeminiImageReady(), voice: integrationStatus().stt,
+    geminiReady: await isGeminiImageReady(), voice: (await warmStt(), integrationStatus().stt),
     readiness: Object.fromEntries(await Promise.all((["polar", "homestory"] as const).map(async (b) => {
       const r = await brandReadinessOf(b);
       return [b, { ready: r.ready, done: r.done, required: r.required, missing: r.items.filter((i) => i.required && !i.done).map((i) => i.label) }] as const;

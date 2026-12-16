@@ -7,6 +7,7 @@ import * as tgm from "./telegram";
 import { intakeMedia, intakeText, hasPoolMedia, MATERIAL_TAG } from "./pool/tg-intake";
 import { setBatchAnswers, type BatchPeople } from "./pool/collections";
 import { transcribe } from "./stt";
+import { warmStt } from "./stt-config";
 import { integrationStatus } from "./env";
 import { createPost, logEvent, FORMAT_LABEL, getPost, isLocked } from "./posts";
 import { runAssistant, userForChat } from "./assistant";
@@ -244,6 +245,7 @@ export async function handleUpdate(u: TgUpdate) {
   const voice = m.voice ?? m.audio;
   let viaVoice = false;
   if (voice) {
+    await warmStt();
     if (!integrationStatus().stt) return void await pultSay(chatId, "Распознавание голоса не подключено, пришлите текстом.");
     if ((voice.file_size ?? 0) > MAX_BOT_DOWNLOAD) return void await pultSay(chatId, "Голосовое слишком длинное.");
     // S10: a voice answer about a Polar client never goes to the outside recognition service.

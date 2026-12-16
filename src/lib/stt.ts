@@ -1,5 +1,6 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { env } from "./env";
+import { getSttConfig, type SttConfig } from "./stt-config";
 import { db, schema } from "./db";
 import { cloudAudioAllowedFor } from "./polar-audio";
 
@@ -30,9 +31,9 @@ async function record(provider: string, status: "succeeded" | "failed", t0: numb
 }
 
 export async function transcribe(audio: Buffer, filename = "audio.ogg", mime = "audio/ogg", meta: SttMeta = {}): Promise<string | null> {
-  const e = env();
-  if (e.STT_PROVIDER === "none") return null;
-  if (e.STT_PROVIDER === "openai" ? !e.OPENAI_API_KEY : !e.ELEVENLABS_API_KEY) return null;
+  // the key saved by the owner in the panel first, the server env as the fallback (stt-config.ts, 30 s cache)
+  const cfg = await getSttConfig();
+  if (!cfg) return null;
   // owner (07.12): a Polar voice reaches OpenAI / ElevenLabs unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default) — same rule as Gemini; null = «not recognised»
   if (!cloudAudioAllowedFor(meta.business)) return null;
   // The hourly limit protects against voice notes of people; the audio of uploaded videos (worker) is only recorded.
@@ -43,9 +44,9 @@ export async function transcribe(audio: Buffer, filename = "audio.ogg", mime = "
     if (n >= (await voiceLimit())) throw new Error("Лимит голосовых расшифровок в час исчерпан: введите текст вручную.");
   }
   const t0 = Date.now();
-  const provider = e.STT_PROVIDER === "openai" ? "openai" : "elevenlabs";
+  const provider = cfg.provider;
   try {
-    const text = await callProvider(audio, filename, mime);
+    const text = await callProvider(cfg, audio, filename, mime);
     await record(provider, "succeeded", t0, meta);
     return text;
   } catch (err) {
@@ -54,25 +55,23 @@ export async function transcribe(audio: Buffer, filename = "audio.ogg", mime = "
   }
 }
 
-async function callProvider(audio: Buffer, filename: string, mime: string): Promise<string | null> {
+async function callProvider(cfg: SttConfig, audio: Buffer, filename: string, mime: string): Promise<string | null> {
   const e = env();
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: mime }), filename);
 
-  if (e.STT_PROVIDER === "openai") {
-    if (!e.OPENAI_API_KEY) return null;
+  if (cfg.provider === "openai") {
     form.append("model", e.OPENAI_STT_MODEL);
     const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST", headers: { Authorization: `Bearer ${e.OPENAI_API_KEY}` }, body: form,
+      method: "POST", headers: { Authorization: `Bearer ${cfg.key}` }, body: form,
     });
     if (!r.ok) throw new Error(`STT OpenAI ${r.status}: ${await r.text()}`);
     return ((await r.json()) as { text: string }).text.trim();
   }
 
-  if (!e.ELEVENLABS_API_KEY) return null;
   form.append("model_id", e.ELEVENLABS_STT_MODEL);
   const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
-    method: "POST", headers: { "xi-api-key": e.ELEVENLABS_API_KEY }, body: form,
+    method: "POST", headers: { "xi-api-key": cfg.key }, body: form,
   });
   if (!r.ok) throw new Error(`STT ElevenLabs ${r.status}: ${await r.text()}`);
   return ((await r.json()) as { text: string }).text.trim();
@@ -80,11 +79,8 @@ async function callProvider(audio: Buffer, filename: string, mime: string): Prom
 
 export type TimedWord = { text: string; start: number; end: number };
 /** Which cloud speech model with WORD timestamps this server has a key for (ElevenLabs Scribe first: strongest on Latvian). */
-export function timedSttProvider(): "elevenlabs" | "openai" | null {
-  const e = env();
-  if (e.ELEVENLABS_API_KEY) return "elevenlabs";
-  if (e.OPENAI_API_KEY) return "openai";
-  return null;
+export async function timedSttProvider(): Promise<"elevenlabs" | "openai" | null> {
+  return (await getSttConfig())?.provider ?? null;
 }
 
 /**
@@ -93,8 +89,9 @@ export function timedSttProvider(): "elevenlabs" | "openai" | null {
  * applies (Polar unless MONTAGE_CLOUD_ASR_POLAR=0 (owner 12.12: on by default)); every call is an `ai_runs` row. null = no provider / not allowed.
  */
 export async function transcribeTimedWords(wav: Buffer, language: "lv" | "ru" | "en", meta: SttMeta = {}): Promise<{ words: TimedWord[]; provider: string } | null> {
-  const provider = timedSttProvider();
-  if (!provider || !cloudAudioAllowedFor(meta.business)) return null;
+  const cfg = await getSttConfig();
+  const provider = cfg?.provider ?? null;
+  if (!cfg || !provider || !cloudAudioAllowedFor(meta.business)) return null;
   const e = env();
   const t0 = Date.now();
   const form = new FormData();
@@ -106,7 +103,7 @@ export async function transcribeTimedWords(wav: Buffer, language: "lv" | "ru" | 
       form.append("language_code", language);
       form.append("timestamps_granularity", "word");
       form.append("tag_audio_events", "false");
-      const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": e.ELEVENLABS_API_KEY ?? "" }, body: form });
+      const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": cfg.key }, body: form });
       if (!r.ok) throw new Error(`STT ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
       const j = (await r.json()) as { words?: Array<{ text: string; start: number; end: number; type?: string }> };
       words = (j.words ?? []).filter((w) => (w.type ?? "word") === "word" && w.text.trim()).map((w) => ({ text: w.text.trim(), start: w.start, end: w.end }));
@@ -115,7 +112,7 @@ export async function transcribeTimedWords(wav: Buffer, language: "lv" | "ru" | 
       form.append("language", language);
       form.append("response_format", "verbose_json");
       form.append("timestamp_granularities[]", "word");
-      const r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${e.OPENAI_API_KEY}` }, body: form });
+      const r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${cfg.key}` }, body: form });
       if (!r.ok) throw new Error(`STT OpenAI ${r.status}: ${(await r.text()).slice(0, 200)}`);
       const j = (await r.json()) as { words?: Array<{ word: string; start: number; end: number }> };
       words = (j.words ?? []).filter((w) => w.word.trim()).map((w) => ({ text: w.word.trim(), start: w.start, end: w.end }));

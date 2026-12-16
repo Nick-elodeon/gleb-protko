@@ -78,7 +78,8 @@ describe("defect 4: «Ждёт вас», «ИИ за сутки — ждёт ш�
   });
 });
 
-describe("defect 5: «Новые заявки» on «Сегодня» = the number in /inbox", () => {
+// 16.12 (Main.dc.html): «Новые» в /inbox — диалоги, чья заявка ждёт «Принять» (inbox-routing.test.ts); «Сегодня» считает людей, как раньше.
+describe("defect 5: «Новые заявки» on «Сегодня» count people with a conversation", () => {
   it("a Meta form lead (contact + conversation, even without a deal) is counted; the chip and the list use the same people", async () => {
     const now = new Date();
     const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(now);
@@ -90,10 +91,9 @@ describe("defect 5: «Новые заявки» on «Сегодня» = the numb
     };
     await mk("Ирина", true); await mk("Anna", false);
     const line = await N.ownerLine(owner, today, { business: "polar" });
-    const chips = await iv.inboxChipCounts(["polar"], now);
+    const chips = await iv.inboxChipCounts(["polar"], null);
     expect(line.leads!.value).toBe(2);
-    expect(chips.new).toBe(line.leads!.value);
-    const ids = (await D().execute(sql`select id from ${iv.newPeopleIds(["polar"], iv.newLeadsRange(now))} t(id)`)) as unknown as { id: string }[];
-    expect(ids).toHaveLength(line.leads!.value!);
+    expect(chips.unread).toBe(2); // оба ждут ответа; заявок «Принять» здесь нет (диалоги вставлены напрямую)
+    expect(chips.new).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz, BIZ } from "@/lib/scope";
@@ -19,35 +19,24 @@ import { latestTriage } from "@/lib/messaging/triage";
 import { latestSummary } from "@/lib/messaging/summary";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { FilterChips } from "@/components/ui/filter-chips";
-import { INBOX_VIEWS_V2, inboxChipCounts, isViewV2, newLeadsRange, newPeopleIds } from "@/lib/messaging/inbox-views";
+import { INBOX_VIEWS, inboxChipCounts, isInboxView, defaultView, viewConds } from "@/lib/messaging/inbox-views";
+import { LeadCard, HandOver, EstimateFromChat } from "./lead-card";
+import { leadCardView, peopleOf } from "@/lib/crm/lead-view";
+import { listServices, serviceName } from "@/lib/crm/services";
+import { countUnrouted } from "@/lib/crm/unrouted";
 import { t as tl } from "@/i18n";
-
-const VIEWS = [
-  { key: "open", get label() { return tl("clients.view.otkrytye"); } },
-  { key: "unread", get label() { return tl("clients.view.zhdutOtveta"); } },
-  { key: "mine", get label() { return tl("clients.view.moi"); } },
-  { key: "closed", get label() { return tl("common.common.zakrytye"); } },
-];
 
 const PAGE = 100;
 
 export async function InboxView({ selectedId, sp, brief }: { selectedId?: string; sp: { view?: string; ch?: string; n?: string }; /** Правая колонка «Бриф клиента» (1D.7); без неё — прежняя панель. */ brief?: React.ReactNode }) {
   const [session, scope] = await Promise.all([getSession(), getScope()]);
   const biz = scopeBiz(scope);
-  // `ui.owner_v2`: чипы «Новые заявки · Ждут ответа · Все» (числа из `lib/numbers`); без флага — прежние вкладки.
-  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
-  const chips = v2 ? await inboxChipCounts(biz) : null;
-  const view = v2
-    ? (isViewV2(sp.view) ? sp.view : chips!.new > 0 ? "new" : chips!.unread > 0 ? "unread" : "all")
-    : sp.view ?? "open";
+  // Main.dc.html (16.12): «Новые · Мои · Ждут ответа · Все»; число на чипе = строкам списка.
+  const chips = await inboxChipCounts(biz, session?.userId ?? null);
+  const view = isInboxView(sp.view) ? sp.view : defaultView(chips);
   const cv = schema.conversations;
-  const conds = [inArray(cv.business, biz)];
-  if (v2) { if (view !== "all") conds.push(ne(cv.status, "closed")); }
-  else if (view === "closed") conds.push(eq(cv.status, "closed")); else conds.push(ne(cv.status, "closed"));
-  if (v2 && view === "new") conds.push(sql`${cv.contactId} in ${newPeopleIds(biz, newLeadsRange())}`);
-  // «Ждут ответа» = the client wrote and nobody has answered (SLA timer running); opening a dialog only clears the unread counter.
-  if (view === "unread") conds.push(isNotNull(cv.slaDueAt));
-  if (view === "mine" && session) conds.push(eq(cv.assigneeId, session.userId));
+  const conds = viewConds(view, biz, session?.userId ?? null);
+  const unrouted = session?.role === "owner" ? await countUnrouted().catch(() => 0) : 0;
   const CH = ["instagram", "whatsapp", "telegram", "email", "phone"] as const;
   const limit = Math.min(1000, Math.max(PAGE, Number(sp.n) || PAGE));
   if (sp.ch && (CH as readonly string[]).includes(sp.ch)) conds.push(eq(cv.channel, sp.ch as (typeof CH)[number]));
@@ -56,6 +45,11 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
     .where(and(...conds)).orderBy(desc(sql`${cv.slaDueAt} is not null`), desc(sql`${cv.unread} > 0`), desc(cv.lastMessageAt)).limit(limit + 1);
   const hasMore = list.length > limit;
   if (hasMore) list.pop();
+  // заявки строк списка: «Новая заявка» / «ИИ: не заявка?» / услуга
+  const svcs = await listServices(biz);
+  const leadRows = list.length ? await db().select().from(schema.inboxLeads).where(inArray(schema.inboxLeads.conversationId, list.map((r) => r.c.id))) : [];
+  const leadOf = (id: string) => leadRows.filter((l) => l.conversationId === id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  const svcName = (b: string, key: string | null) => { const x = svcs.find((s) => s.business === b && s.key === key); return x ? serviceName(x) : null; };
 
   let thread: React.ReactNode = (
     <div className="hidden flex-1 items-center justify-center text-center text-sm text-muted md:flex">
@@ -76,7 +70,8 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         db().select().from(schema.replyTemplates).where(eq(schema.replyTemplates.business, conv.business)),
         db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users),
       ]);
-      const [triage, summary] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null)]);
+      const [triage, summary, lead, people, convSvcs] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null),
+        leadCardView(conv.id).catch(() => null), peopleOf(conv.business).catch(() => []), listServices([conv.business])]);
       const msgs = msgsDesc.reverse();
       const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
       const manualDialog = isManualConversation(conv);
@@ -158,9 +153,13 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                 </div>
               </div>
               {telHref(contact.phone) && <a href={telHref(contact.phone)!} className="btn-quiet min-h-[44px] min-w-[44px] justify-center" aria-label={tl("common.common.pozvonit", { phone: contact.phone })}><Icon name="phone" className="h-5 w-5" /></a>}
+              {conv.business === "homestory" && <span className="hidden sm:inline-flex"><EstimateFromChat conversationId={conv.id} compact /></span>}
+              <HandOver conversationId={conv.id} people={people} currentId={conv.assigneeId} />
               <ClientSheet name={contact.name}>{brief ?? panel}</ClientSheet>
               <ConvActions id={conv.id} status={conv.status} assignedToMe={conv.assigneeId === session?.userId} />
             </div>
+            {lead && <LeadCard conversationId={conv.id} lead={lead} services={convSvcs.map((x) => ({ key: x.key, name: serviceName(x) }))} people={people} />}
+            {conv.business === "homestory" && <div className="border-b border-line px-4 py-1.5 sm:hidden"><EstimateFromChat conversationId={conv.id} /></div>}
             {contact.unsubscribedAt && <UnsubscribedBanner contactId={contact.id} />}
             <Thread
               conversationId={conv.id}
@@ -191,6 +190,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         <div className="border-b border-line px-3 pb-2 pt-3">
           <div className="mb-2 flex items-center justify-between px-1"><h1 className="text-lg font-semibold">{tl("clients.common.inboks")}</h1>
             <div className="flex items-center gap-0.5">
+              {/* MERGE: <SoundToggle /> (src/components/shell/sound-toggle.tsx, ветка агента «team») — сюда, перед «Звонок» */}
               <Link href="/inbox/new" className="btn-primary mr-1 min-h-[44px] min-w-[44px] px-2.5 py-1 text-small" aria-label={tl("clients.common.zapisatZvonokIliSoobschenie")} title={tl("clients.common.zapisatZvonokIliSoobschenie")}><Icon name="plus" className="h-4 w-4" /><span className="hidden lg:inline xl:hidden 2xl:inline">{tl("clients.view.zvonok")}</span></Link>
               <details className="relative">
                 <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-small font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? tl("clients.common.kanal") : tl("clients.common.kanal")} ▾</summary>
@@ -203,19 +203,16 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               </details>
             </div>
           </div>
-          {chips ? (
-            <FilterChips label={tl("clients.view.kakieDialogiPokazat")} value={view} hrefFor={(v) => qs(v)}
-              options={INBOX_VIEWS_V2.map((o) => ({ value: o.key, label: o.label, count: chips[o.key === "new" ? "new" : o.key === "unread" ? "unread" : "all"] }))} />
-          ) : (
-          <nav className="flex gap-1 overflow-x-auto">
-            {VIEWS.map((v) => <Link key={v.key} href={qs(v.key)} className={clsx("shrink-0 rounded-full px-3 py-1.5 text-small font-semibold", view === v.key ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{v.label}</Link>)}
-          </nav>
-          )}
+          <FilterChips label={tl("clients.view.kakieDialogiPokazat")} value={view} hrefFor={(v) => qs(v)}
+            options={INBOX_VIEWS.map((o) => ({ value: o.key, label: o.label, count: chips[o.key] }))} />
+          {unrouted > 0 && <Link href="/inbox/unrouted" className="mt-2 flex min-h-[40px] items-center gap-2 rounded-lg bg-warn/10 px-3 text-small font-semibold text-warn-text" data-unrouted-link>{tl("inbox.unrouted.link", { n: unrouted })}</Link>}
         </div>
         <ul className="flex-1 overflow-y-auto">
-          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? tl("clients.view.vseDialogiOtvecheny") : view === "new" ? tl("clients.view.novyhZayavokSNachala") : tl("clients.view.zdesPusto")} {view !== "open" && view !== "all" && <Link href={v2 ? "?view=all" : "?view=open"} className="font-semibold text-primary">{v2 ? tl("clients.view.pokazatVse") : tl("clients.view.pokazatOtkrytye")}</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">{tl("clients.view.zapisatObraschenieVruchnuyu")}</Link></div></li>}
+          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? tl("clients.view.vseDialogiOtvecheny") : view === "new" ? tl("inbox.view.noNew") : tl("clients.view.zdesPusto")} {view !== "all" && <Link href="?view=all" className="font-semibold text-primary">{tl("clients.view.pokazatVse")}</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">{tl("clients.view.zapisatObraschenieVruchnuyu")}</Link></div></li>}
           {list.map(({ c, name }) => {
             const late = c.slaDueAt && c.slaDueAt < new Date() && c.status !== "closed";
+            const lead = leadOf(c.id);
+            const left = c.slaDueAt && c.status !== "closed" ? minutesLeft(c.slaDueAt) : null;
             return (
               <li key={c.id}>
                 <Link href={`/inbox/${c.id}${qs(view)}`} aria-current={c.id === selectedId ? "page" : undefined}
@@ -229,19 +226,21 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
                       <span className={clsx("flex-1 truncate text-small", c.unread ? "text-ink" : "text-muted")}>{c.lastPreview}</span>
-                      {c.unread > 0 ? <span className="num rounded-full bg-primary px-1.5 text-micro font-semibold text-white">{c.unread}</span>
-                        : c.slaDueAt && c.status !== "closed" ? <span className={clsx("shrink-0 rounded px-1.5 text-micro font-semibold", late ? "bg-bad/10 text-bad-text" : "bg-warn/10 text-warn-text")}>{tl("clients.common.zhdetOtveta")}</span> : null}
+                      {c.unread > 0 && <span className="num rounded-full bg-primary px-1.5 text-micro font-semibold text-white">{c.unread}</span>}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-micro">
+                      <span className={clsx("h-2 w-2 shrink-0 rounded-full", BIZ[c.business].dot)} aria-label={BIZ[c.business].short} />
+                      {lead?.status === "pending" && (lead.notLeadReason
+                        ? <span className="rounded bg-warn/10 px-1.5 font-semibold text-warn-text">{tl("inbox.row.maybeNotLead")}</span>
+                        : <span className="rounded bg-primary/10 px-1.5 font-semibold text-primary">{tl("inbox.row.newLead")}</span>)}
+                      {lead && lead.status !== "not_lead" && svcName(c.business, lead.serviceKey) && <span className="rounded bg-stone-2 px-1.5 font-semibold text-ink">{svcName(c.business, lead.serviceKey)}</span>}
+                      {left !== null && <span className={clsx("num rounded px-1.5 font-semibold", late ? "bg-bad/10 text-bad-text" : "bg-warn/10 text-warn-text")} data-sla>{late ? tl("inbox.row.waiting", { ago: ago(c.lastMessageAt) }) : tl("inbox.row.left", { min: left })}</span>}
                     </span>
                   </span>
                 </Link>
               </li>
             );
           })}
-          {view === "new" && chips && chips.newNoDialog > 0 && (
-            <li className="border-b border-line/70 px-3.5 py-3 text-small text-muted" data-new-no-dialog>
-              {tl("clients.dealSync.newNoDialog", { n: chips.newNoDialog })} <Link href="/crm/contacts" className="font-semibold text-primary hover:underline">{tl("clients.dealSync.openClients")}</Link>
-            </li>
-          )}
           {hasMore && <li className="p-3 text-center"><Link href={`${qs(view)}&n=${limit + PAGE}`} className="btn-ghost w-full">{tl("clients.view.pokazatEsche")}</Link></li>}
         </ul>
       </section>

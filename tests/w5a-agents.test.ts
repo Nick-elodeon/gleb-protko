@@ -553,6 +553,12 @@ describe("profile_extractor", () => {
 
 // ------------------------------------------------------------------------------------------------ night auto-reply
 describe("night auto-reply", () => {
+  // 16.12: the legacy night rule runs only when the auto-reply of «Распределение» is off (otherwise that one answers, never both)
+  beforeEach(async () => {
+    await D().execute(sql`update inbox_routing set auto_reply_on = false`);
+    (await import("@/lib/crm/routing")).clearRoutingCache();
+  });
+  afterAll(async () => { await D().execute(sql`update inbox_routing set auto_reply_on = true`); });
   const NIGHT = new Date("2026-11-16T21:30:00Z"); // 23:30 Riga
   const DAY = new Date("2026-11-16T10:00:00Z");   // 12:00 Riga
   it("window and night key", () => {

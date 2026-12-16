@@ -442,7 +442,7 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     if (textBlocked([sys, text, c.logInput])) throw new AiUnavailable("special_category", await logRefusal(meta, "special_category"));
   }
   if (await hasNoAiContact(c.contactIds)) throw new AiUnavailable("no_ai_contact", await logRefusal(meta, "no_ai_contact"));
-  if (await polarTextBlocked({ contactIds: c.contactIds })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
+  if (await polarTextBlocked({ contactIds: c.contactIds, agentKey: c.agentKey })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
   // M0-1: inline images (bytes in the messages) are checked like asset references — no class, no call.
   if (!(await inlineImagesAllowed(c.agentKey, c.inlineImageAssetIds, images))) throw new AiUnavailable("asset_class", await logRefusal(meta, "asset_class"));
   let loaded: LoadedImage[] = [];
@@ -644,7 +644,7 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
   const untrustedText = (c.untrusted ?? []).map((u) => u.text);
   if (textBlocked([c.system ?? "", c.prompt, ...untrustedText])) throw new AiUnavailable("special_category", await logRefusal(meta, "special_category"));
   if (await hasNoAiContact(c.contactIds)) throw new AiUnavailable("no_ai_contact", await logRefusal(meta, "no_ai_contact"));
-  if (await polarTextBlocked({ contactIds: c.contactIds })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
+  if (await polarTextBlocked({ contactIds: c.contactIds, agentKey: c.agentKey })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
   const li = await loadAiImages(extra.refs);
   if (!li.ok) throw new AiUnavailable("asset_class", await logRefusal(meta, "asset_class"));
 

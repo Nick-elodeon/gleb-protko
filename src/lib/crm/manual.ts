@@ -94,7 +94,7 @@ export async function recordInteraction(p: RecordInput) {
     lastMessageAt: sql`greatest(${cv.lastMessageAt}, ${at.toISOString()}::timestamptz)`,
     lastPreview: `${p.direction === "out" ? "Вы" : p.direction === "note" ? "Заметка" : "Клиент"}: ${text.slice(0, 120)}`,
     ...(p.direction === "in" ? { status: "open" as const } : {}),
-    ...(wait ? { slaDueAt: sql`coalesce(${cv.slaDueAt}, ${new Date(at.getTime() + 15 * 60_000).toISOString()}::timestamptz)` } : {}),
+    ...(wait ? { slaDueAt: sql`coalesce(${cv.slaDueAt}, ${(await (await import("./service")).slaDueFor(p.business, at)).toISOString()}::timestamptz)` } : {}),
     ...(p.direction === "out" ? { unread: 0, slaDueAt: null } : {}),
   }).where(eq(cv.id, conv.id));
   if (p.direction === "out") await completeByRefKey(`rule:new_lead:${conv.id}`);

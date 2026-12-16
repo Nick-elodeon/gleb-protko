@@ -2,10 +2,11 @@
  * Сделка HomeStory следует за своим заказом (аудит w6: «замер сделан, а сделка стоит на "Замер назначен"»).
  *
  * Правило (только вперёд, только открытые сделки встроенных воронок «Пошив штор» и «Химчистка»):
- *   Пошив (hs_sewing):  дата замера или этап «Замер»        → «Замер назначен»
- *                       размеры записаны или есть КП          → «Замер выполнен»
- *                       КП отправлено или принято, этап «КП»  → «КП отправлено»
- *                       получены деньги или этап ≥ «Предоплата» → «Предоплата»
+ *   Заказ (hs_sewing):  дата замера, этап «Замер», размеры или черновик КП → «Замер назначен»
+ *                       КП отправлено или принято, этап «КП»               → «Смета отправлена»
+ *                       получены деньги или этап «Предоплата»              → «Предоплата»
+ *                       этап «В работе» / «Готово»                          → «Пошив / заказ у поставщика»
+ *                       этап «Доставка и монтаж»                            → «Монтаж»
  *   Химчистка (hs_cleaning): КП отправлено → «Оценка отправлена»; время забора или этап ≥ «Забор» → «Забор назначен».
  *   Все неотменённые заказы сделки закрыты («Закрыт») → сделка «Выиграна».
  * Назад этап не двигается (возврат или отмена заказа сделку не трогают), отменённые заказы не учитываются, заказ другого вида
@@ -26,7 +27,7 @@ export type DealOrderFacts = {
 
 export const SYNCED_PIPES = { hs_sewing: "sewing", hs_cleaning: "cleaning" } as const;
 type SyncedPipe = keyof typeof SYNCED_PIPES;
-const SEWING = ["lead", "measure_set", "measured", "quote", "prepaid"] as const;
+const SEWING = ["lead", "measure_set", "quote", "prepaid", "production", "montage"] as const;
 const CLEANING = ["request", "estimate", "pickup_set"] as const;
 const AFTER_PREPAY: Order["stage"][] = ["prepaid", "in_work", "ready", "delivery", "done"];
 const AFTER_PICKUP: Order["stage"][] = ["pickup", "in_work", "ready", "delivery", "done"];
@@ -35,10 +36,11 @@ const AFTER_PICKUP: Order["stage"][] = ["pickup", "in_work", "ready", "delivery"
 function rankOf(pipe: SyncedPipe, f: DealOrderFacts): number {
   const quoted = f.quote === "sent" || f.quote === "accepted";
   if (pipe === "hs_sewing") {
-    if (f.paidCents > 0 || AFTER_PREPAY.includes(f.stage)) return 4;
-    if (quoted || f.stage === "quote") return 3;
-    if (f.measured || f.quote === "draft") return 2;
-    if (f.measureAt || f.stage === "measure") return 1;
+    if (f.stage === "delivery" || f.stage === "done") return 5;
+    if (f.stage === "in_work" || f.stage === "ready") return 4;
+    if (f.paidCents > 0 || AFTER_PREPAY.includes(f.stage)) return 3;
+    if (quoted || f.stage === "quote") return 2;
+    if (f.measured || f.quote === "draft" || f.measureAt || f.stage === "measure") return 1;
     return 0;
   }
   if (f.pickupAt || AFTER_PICKUP.includes(f.stage)) return 2;

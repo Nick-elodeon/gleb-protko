@@ -55,7 +55,7 @@ export function isCardPath(path: string): boolean {
 /** Вкладки разделов поверх существующих URL (0B.5). Панель рисуется, только если путь — одна из страниц `show`. */
 export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; /** Страницы с этим префиксом тоже показывают панель (M0-3: `/marketing/**`, `/ads/**`). */ showPrefix?: string[]; only?: Biz };
 export const SECTIONS: Section[] = [
-  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/crm/contacts", get label() { return tl("nav.navConfig.lyudi"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }], show: ["/crm/contacts", "/crm/deals"] },
+  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/crm/contacts", get label() { return tl("nav.navConfig.lyudi"); } }, { href: "/crm/leads", get label() { return tl("inbox.leads.title"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }], show: ["/crm/contacts", "/crm/leads", "/crm/deals"] },
   { id: "orders", get label() { return tl("nav.common.zakazy"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.navConfig.doska"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }, { href: "/orders/estimates", get label() { return tl("estimates.ui.title"); } }], show: ["/orders", "/orders/day", "/orders/estimates"] },
   { id: "bookings", get label() { return tl("nav.common.zapisi"); }, only: "polar", tabs: [{ href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }], show: ["/bookings", "/bookings/passes"] },
   { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [{ href: "/finance", get label() { return tl("nav.navConfig.platezhi"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, match: ["/finance/bank"] },
@@ -83,6 +83,7 @@ export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings#rules", get label() { return tl("nav.navConfig.avtozadachi"); }, icon: "check" },
   { href: "/settings/templates", get label() { return tl("nav.navConfig.shablonyZadach"); }, icon: "check" },
   { href: "/settings/team", get label() { return tl("team.page.title"); }, icon: "users" },
+  { href: "/settings/routing", get label() { return tl("inbox.routing.title"); }, icon: "chat" },
   { href: "/settings/integrations", get label() { return tl("nav.navConfig.socseti"); }, icon: "chat" },
   { href: "/settings/catalog", get label() { return tl("nav.navConfig.katalogICeny"); }, icon: "order", only: "homestory" },
   { href: "/settings/schedule", get label() { return tl("nav.navConfig.raspisaniePolar"); }, icon: "calendar", only: "polar" },

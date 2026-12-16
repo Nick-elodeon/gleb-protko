@@ -170,6 +170,8 @@ export const NOTIFICATION_KINDS = [
   "security_alert", "client_unsubscribed",
   // M1-10: the nine Telegram types of «Маркетинг» (src/lib/marketing/notify/catalog.ts)
   "mkt_attention", "mkt_alarm", "mkt_autopause", "mkt_recommend", "mkt_result", "mkt_connection", "mkt_killswitch", "mkt_pool_bot", "mkt_weekly",
+  // 16.12 «Входящие»: диалог передан человеку; новое сообщение клиента; новая заявка (строки для пуша, entity = conversation).
+  "conversation_assigned", "new_message", "lead",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationAction = { key: string; label: string };

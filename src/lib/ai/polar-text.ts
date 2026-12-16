@@ -8,10 +8,17 @@
  *   • у контакта есть диалог Polar (`conversations.business = 'polar'`);
  *   • у контакта есть сделка Polar (`deals.business = 'polar'`).
  * Единственный способ включить старое поведение — флаг `ai.polar_triage_text` (по умолчанию выключен).
+ *
+ * Исключение (решение владельца 16.12): разбор входящего (`inbound_triage`) читает сообщения клиентов Polar, чтобы администратор
+ * видел, о чём пишут, и ничего не терялось. Слова о здоровье по-прежнему не уходят в модель (шлюз: `special_category`), ИИ
+ * никогда не даёт медицинского ответа, а в Telegram и пуш текст клиента Polar не попадает (notify/pii).
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { loadFeatureFlags } from "../auth/flags";
+
+/** Агенты, которым текст клиентов Polar разрешён решением владельца (16.12). */
+export const POLAR_TEXT_AGENTS: ReadonlySet<string> = new Set(["inbound_triage"]);
 
 /** Флаг владельца: текст клиентов Polar разрешено отправлять в ИИ. По умолчанию нет. */
 export async function polarTextAllowed(): Promise<boolean> {
@@ -37,7 +44,8 @@ export async function hasPolarClient(ids: readonly (string | null | undefined)[]
  * Нельзя ли отправлять в ИИ текст этих клиентов / этого диалога. `business` — бизнес диалога (если есть).
  * true → модель не вызывается, текст никуда не передаётся.
  */
-export async function polarTextBlocked(p: { business?: string | null; contactIds?: readonly (string | null | undefined)[] }): Promise<boolean> {
+export async function polarTextBlocked(p: { business?: string | null; contactIds?: readonly (string | null | undefined)[]; agentKey?: string | null }): Promise<boolean> {
+  if (p.agentKey && POLAR_TEXT_AGENTS.has(p.agentKey)) return false;
   if (p.business !== "polar" && !(await hasPolarClient(p.contactIds))) return false;
   return !(await polarTextAllowed());
 }

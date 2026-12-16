@@ -68,7 +68,7 @@ export async function botUsername(): Promise<string | null> {
 // ------------------------------------------------------------------ policy
 
 /** «Только упоминания и назначения» (important) still gets these. */
-export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted", "security_alert", "client_unsubscribed"];
+export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted", "security_alert", "client_unsubscribed", "conversation_assigned"];
 /** Critical kinds (critic P1-22; M1-10 marketing alarms 2, 3, 6, 7): never skipped by the notify mode, never held back by quiet hours or the hourly digest. */
 export const CRITICAL_KINDS: NotificationKind[] = ["ops_alert", "mkt_alarm", "mkt_autopause", "mkt_connection", "mkt_killswitch"];
 export type NotifyMode = "instant" | "important" | "hourly";

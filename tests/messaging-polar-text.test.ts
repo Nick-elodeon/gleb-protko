@@ -102,12 +102,16 @@ describe("резюме переписки (thread_summary)", () => {
 });
 
 describe("разбор входящего (inbound_triage)", () => {
-  it("диалог HomeStory у клиента Polar — без модели", async () => {
+  // 16.12: владелец разрешил разбору входящего читать клиентов Polar (слова о здоровье по-прежнему не уходят — шлюз).
+  it("диалог HomeStory у клиента Polar — разбор читает (решение владельца 16.12), другие агенты — нет", async () => {
     const { convId } = await dialog("homestory", ["homestory", "polar"]);
-    const f = fixture(() => ({})); client.setFixtureClient(f.client);
+    const f = fixture(() => ({ intent: "question", language: "ru", urgency: "normal", summary: "Вопрос.", reply: "", next_action: "Ответить." })); client.setFixtureClient(f.client);
     const { triageConversation } = await import("@/lib/messaging/triage");
-    expect(await triageConversation(convId, owner())).toMatchObject({ mode: "manual", reason: "polar_no_text" });
-    expect(f.calls).toHaveLength(0);
+    expect((await triageConversation(convId, owner())).mode).toBe("ai");
+    expect(f.calls).toHaveLength(1);
+    const { polarTextBlocked } = await import("@/lib/ai/polar-text");
+    expect(await polarTextBlocked({ business: "polar", agentKey: "thread_summary" })).toBe(true);
+    expect(await polarTextBlocked({ business: "polar", agentKey: "inbound_triage" })).toBe(false);
   });
 });
 

@@ -40,6 +40,7 @@ export * from "./altegio";
 export * from "./ads-office";
 export * from "./search";
 export * from "./suppliers";
+export * from "./inbox";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

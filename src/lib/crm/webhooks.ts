@@ -8,6 +8,7 @@ import { onNewLead } from "./automations";
 import { newLeadStage } from "./pipelines";
 import { onInstagram, onMetaLead, onTelegramStart, onWhatsApp, saveMetaLead, type IgReferral, type LeadAdsIds, type WaReferral } from "../tracking/messaging";
 import { redact } from "../integrations/redact";
+import { resolveBusinessForAccount } from "./routing";
 
 export function verifyMetaSignature(raw: string, header: string | null) {
   const secret = env().META_APP_SECRET;
@@ -73,8 +74,24 @@ async function unroutedLead(key: string, title: string, lines: string[]) {
   if (!owners.length) return;
   await notifyNow({ to: owners, kind: "lead_unrouted", entity: null, actorId: "system", title: `Не распределено: ${title}`, body: lines.filter(Boolean).join("\n"), dedupeKey: `lead_unrouted:${key}` });
 }
-const bizByWaPhone = (id: string): Business | null => (id === e().WHATSAPP_PHONE_ID_HOMESTORY ? "homestory" : id === e().WHATSAPP_PHONE_ID_POLAR ? "polar" : null);
-const bizByIg = (id: string): Business | null => (id === e().IG_INBOX_ID_HOMESTORY ? "homestory" : id === e().IG_INBOX_ID_POLAR ? "polar" : null);
+/**
+ * 16.12: сообщение WhatsApp / Instagram на номер или аккаунт, не привязанный ни к одному бизнесу, не теряется: оно ложится в
+ * очередь «Не распределено» (`unrouted_messages`), владельцу — уведомление `lead_unrouted`. Владелец одним нажатием отправляет его
+ * во «Входящие» нужного бизнеса (`routeUnrouted`). Бизнес номера — одна функция `resolveBusinessForAccount` (lib/crm/routing).
+ */
+export async function queueUnrouted(m: { channel: string; accountId: string; threadId: string; contact: Record<string, string | undefined>; text: string; attachments?: { url: string; mime: string; name?: string }[]; externalMessageId: string; at: Date }): Promise<boolean> {
+  const [row] = await db().insert(schema.unroutedMessages).values({
+    channel: m.channel, accountId: m.accountId, threadId: m.threadId, contact: m.contact, text: m.text.slice(0, 8000), attachments: m.attachments ?? [],
+    externalMessageId: m.externalMessageId, receivedAt: m.at,
+  }).onConflictDoNothing().returning({ id: schema.unroutedMessages.id });
+  if (!row) return false;
+  const label = m.channel === "whatsapp" ? "WhatsApp" : m.channel === "instagram" ? "Instagram" : m.channel;
+  // Текст клиента в уведомление не кладём: бизнес неизвестен (может быть Polar), в Telegram он не уходит. Всё — в очереди панели.
+  await unroutedLead(`${m.channel}:${m.accountId}:${m.threadId}`, `${label}: сообщение на непривязанный номер или аккаунт`, [
+    `Канал: ${label}, аккаунт ${m.accountId || "не указан"}.`, "Сообщение ждёт во «Входящих» → «Не распределено»: выберите бизнес одним нажатием.",
+  ]);
+  return true;
+}
 
 type MetaPayload = { object?: string; entry?: { id: string; time?: number; changes?: { field: string; value: Record<string, unknown> }[]; messaging?: Record<string, unknown>[] }[] };
 
@@ -86,11 +103,16 @@ export async function handleMeta(p: MetaPayload) {
     for (const ch of entry.changes ?? []) {
       if (ch.field === "messages" && p.object === "whatsapp_business_account") {
         const v = ch.value as { metadata?: { phone_number_id: string }; contacts?: { wa_id: string; profile?: { name?: string } }[]; messages?: { from: string; id: string; timestamp: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string } }; referral?: WaReferral }[]; statuses?: { id: string; status: string }[] };
-        const business = bizByWaPhone(v.metadata?.phone_number_id ?? "");
-        if (!business) continue;
+        const accountId = v.metadata?.phone_number_id ?? "";
+        const business = await resolveBusinessForAccount("whatsapp", accountId);
         for (const m of v.messages ?? []) {
           const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
           const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type}]`;
+          if (!business) {
+            await queueUnrouted({ channel: "whatsapp", accountId, threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
+            handled++;
+            continue;
+          }
           const r = await ingestInbound({ business, channel: "whatsapp", threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
           // M0-6 / M6: keep the ad ids of Click-to-WhatsApp (`referral`) and our `[ref:…]` code; never fails the message itself
           if (!r.duplicate) await onWhatsApp({ business, contactId: r.contact.id, conversationId: r.conversation.id, messageId: m.id, text, at: new Date(Number(m.timestamp) * 1000), referral: m.referral ?? null }).catch((e) => console.error("[webhooks] wa attribution", (e as Error).name));
@@ -111,11 +133,18 @@ export async function handleMeta(p: MetaPayload) {
     }
     // Instagram Direct
     if (p.object === "instagram") {
-      const business = bizByIg(entry.id);
-      if (!business) continue;
+      const business = await resolveBusinessForAccount("instagram", entry.id);
       for (const ev of entry.messaging ?? []) {
         const m = ev as { sender: { id: string }; recipient: { id: string }; timestamp: number; message?: { mid: string; text?: string; is_echo?: boolean; attachments?: { type: string; payload?: { url?: string } }[]; referral?: IgReferral }; referral?: IgReferral };
         if (!m.message || m.message.is_echo) continue;
+        if (!business) {
+          await queueUnrouted({
+            channel: "instagram", accountId: entry.id, threadId: m.sender.id, contact: { igUserId: m.sender.id }, text: m.message.text ?? "",
+            attachments: (m.message.attachments ?? []).filter((a) => a.payload?.url).map((a) => ({ url: a.payload!.url!, mime: a.type })), externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),
+          });
+          handled++;
+          continue;
+        }
         const r = await ingestInbound({
           business, channel: "instagram", threadId: m.sender.id, contact: { igUserId: m.sender.id },
           text: m.message.text ?? "", externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),

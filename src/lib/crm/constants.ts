@@ -6,21 +6,31 @@ export type Pipeline = { key: string; business: Business; label: string; stages:
 
 /** Deal pipelines per business (stage keys are stored on the deal). */
 export const PIPELINES: Pipeline[] = [
-  { key: "hs_sewing", business: "homestory", get label() { return t("common.constants.poshivShtor"); }, stages: [
-    { key: "lead", get label() { return t("common.constants.lid"); }, slaDays: 1 }, { key: "measure_set", get label() { return t("common.constants.zamerNaznachen"); }, slaDays: 5 },
-    { key: "measured", get label() { return t("common.constants.zamerVypolnen"); }, slaDays: 2 }, { key: "quote", get label() { return t("common.constants.kpOtpravleno"); }, slaDays: 10 },
-    { key: "prepaid", get label() { return t("common.constants.predoplata"); }, slaDays: 1 },
+  // «Заказ» (16.12, переезд из Bitrix): Новая → Замер назначен → Смета отправлена → Предоплата → Пошив / заказ у поставщика → Монтаж;
+  // исходы «Готово» (выиграна) и «Отказ» (проиграна) — статус сделки, не этап.
+  { key: "hs_sewing", business: "homestory", get label() { return t("inbox.pipe.order"); }, stages: [
+    { key: "lead", get label() { return t("inbox.stage.new"); }, slaDays: 1 }, { key: "measure_set", get label() { return t("common.constants.zamerNaznachen"); }, slaDays: 5 },
+    { key: "quote", get label() { return t("inbox.stage.estimateSent"); }, slaDays: 10 }, { key: "prepaid", get label() { return t("common.constants.predoplata"); }, slaDays: 2 },
+    { key: "production", get label() { return t("inbox.stage.production"); }, slaDays: 21 }, { key: "montage", get label() { return t("common.constants.montazh"); }, slaDays: 7 },
   ] },
   { key: "hs_cleaning", business: "homestory", get label() { return t("common.constants.himchistka"); }, stages: [
     { key: "request", get label() { return t("common.constants.zayavka"); }, slaDays: 1 }, { key: "estimate", get label() { return t("common.constants.ocenkaOtpravlena"); }, slaDays: 2 },
     { key: "pickup_set", get label() { return t("common.constants.zaborNaznachen"); }, slaDays: 3 },
+  ] },
+  { key: "polar_booking", business: "polar", get label() { return t("inbox.pipe.booking"); }, stages: [
+    { key: "new", get label() { return t("inbox.stage.new"); }, slaDays: 1 }, { key: "booked", get label() { return t("inbox.stage.booked"); }, slaDays: 7 },
+    { key: "visited", get label() { return t("inbox.stage.visited"); }, slaDays: 7 },
+  ] },
+  { key: "polar_pass", business: "polar", get label() { return t("inbox.pipe.pass"); }, stages: [
+    { key: "new", get label() { return t("inbox.stage.new"); }, slaDays: 1 }, { key: "offer", get label() { return t("inbox.stage.offer"); }, slaDays: 5 },
+    { key: "paid", get label() { return t("inbox.stage.paid"); }, slaDays: 7 },
   ] },
   { key: "polar_sales", business: "polar", get label() { return t("common.constants.polarProdazhi"); }, stages: [
     { key: "interest", get label() { return t("common.constants.interes"); }, slaDays: 1 }, { key: "first_booked", get label() { return t("common.constants.pervayaZapis"); }, slaDays: 7 },
     { key: "first_visit", get label() { return t("common.constants.pervyyVizit"); }, slaDays: 5 }, { key: "second_visit", get label() { return t("common.constants.vtoroyVizit"); }, slaDays: 14 },
     { key: "package_offer", get label() { return t("common.constants.paketPredlozhen"); }, slaDays: 7 },
   ] },
-  { key: "polar_tubs", business: "polar", get label() { return t("common.constants.domashnieKupeli"); }, stages: [
+  { key: "polar_tubs", business: "polar", get label() { return t("inbox.pipe.tubRent"); }, stages: [
     { key: "request", get label() { return t("common.constants.zapros"); }, slaDays: 1 }, { key: "consult", get label() { return t("common.constants.konsultaciya"); }, slaDays: 5 },
     { key: "quote", get label() { return t("common.constants.kp"); }, slaDays: 10 }, { key: "prepaid", get label() { return t("common.constants.predoplata"); }, slaDays: 2 },
     { key: "delivery", get label() { return t("common.constants.dostavka"); }, slaDays: 14 }, { key: "install", get label() { return t("common.constants.montazh"); }, slaDays: 3 },

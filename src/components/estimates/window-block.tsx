@@ -212,7 +212,7 @@ export function WindowBlock(props: WindowProps) {
               <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-small" data-product-line="">
                 <button type="button" data-handle="" aria-pressed={blockSel} title={t("estimates.kb.blockHint")} onClick={() => select({ pi, bi })}
                   className="sr-only focus:not-sr-only focus:rounded-md focus:px-1 focus:text-small focus:outline focus:outline-2 focus:outline-ink">{KIND_LV[b.kind]}</button>
-                <select aria-label={t("estimates.ui.blockKind")} disabled={ro} value={b.kind} onChange={(e) => set((x) => { x.blocks[bi].kind = e.target.value as BlockKind; })}
+                <select aria-label={t("estimates.ui.blockKind")} disabled={ro} value={b.kind} onChange={(e) => { set((x) => { x.blocks[bi].kind = e.target.value as BlockKind; }); if (b.lines.fabric.sv) onResize(); }}
                   className="-ml-1 cursor-pointer rounded-md border border-transparent bg-transparent px-1 py-0.5 text-body font-semibold hover:border-line focus:border-ink focus:outline-none disabled:cursor-default">
                   {BLOCK_KINDS.map((k) => <option key={k} value={k}>{KIND_LV[k]}</option>)}
                 </select>
@@ -247,7 +247,7 @@ export function WindowBlock(props: WindowProps) {
                         <td className="relative px-0.5 py-0.5"><QDot qs={qRows.get(row)} onOpen={() => onQuestions(row)} /><RowHandle label={LINE_LABEL[l.key]} selected={rowSel} onSelect={() => select({ pi, bi, key: l.key })} /></td>
                         <td className="px-0.5">{l.key === "fabric" || (l.key === "tape" && !ratioLabel)
                           ? <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={z.name} placeholder={l.key === "tape" ? rules.tapeName : ""}
-                              onChange={(v) => set((x) => { pickLine(x.blocks[bi].lines[l.key], l.key as "fabric" | "tape", v); })} />
+                              onChange={(v) => { set((x) => { pickLine(x.blocks[bi].lines[l.key], l.key as "fabric" | "tape", v); }); if (l.key === "fabric" && z.sv) onResize(); }} />
                           : ratioLabel
                             ? <span className="block px-2 py-1 text-ink-2" title={t("estimates.win.ratioHere")} data-ratio-label="">{foldText(fold.value)}</span>
                             : <TextCell grid={{ row, col: 1 }} label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={z.name} placeholder={l.key === "hooks" ? "āķi" : ""} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>

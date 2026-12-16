@@ -579,7 +579,7 @@ export async function createCatalogItem(i: { kind: CatalogItem["kind"]; name: st
  * «Подобрать строки» for one position, or a chip choice of its assumptions: the smart fill re-runs on the position (its stored
  * input, or what the editor rows say) with the estimate's frozen rules and the current catalog; the position is replaced.
  */
-export async function suggestPosition(id: string, rev: number, positionId: string, choice?: { key: string; item?: number; value: string }): Promise<{ estimate: Estimate; assumptions: string[] }> {
+export async function suggestPosition(id: string, rev: number, positionId: string, choice?: { key: string; item?: number; value: string }): Promise<{ estimate: Estimate; assumptions: string[]; lost: number }> {
   const e = await getEstimate(id);
   if (e.rev !== rev) throw new StaleEstimate(e);
   const { smartPositionWithSize, applyChoice, refillPosition } = await import("./fill");
@@ -601,5 +601,6 @@ export async function suggestPosition(id: string, rev: number, positionId: strin
   const r = refillPosition(p, input, rules, catalog, doc.montageMode === "with");
   doc.positions[i] = r.position;
   const estimate = await saveEstimate(id, doc, rev);
-  return { estimate, assumptions: r.result.assumptions.map((a) => a.text) };
+  // hand edits that found no line to go to (the row is gone or means something else now): the editor says so with «Вернуть»
+  return { estimate, assumptions: r.result.assumptions.map((a) => a.text), lost: r.lost };
 }

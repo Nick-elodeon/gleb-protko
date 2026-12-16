@@ -33,7 +33,7 @@ import { clonePosition } from "./blank";
 import { parseToDoc, reasonText, textNumbers } from "./parse";
 import { contextFor, getEstimate, saveEstimate, StaleEstimate } from "./service";
 import { applyOps, compactDoc, diffDocs, itemsOf, ModelOp, OpError, opNumbers, pinOps, usedPosition, type AddPositionsOp, type ApplyEnv, type StoredOp } from "./assistant-ops";
-import { ASSISTANT_HISTORY, ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantChange, type AssistantHistoryItem, type AssistantImage, type AssistantProposal } from "./assistant-types";
+import { ASSISTANT_HISTORY, ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantChange, type AssistantHistoryItem, type AssistantImage, type AssistantKind, type AssistantProposal, type MethodProposal, type NumberProposal } from "./assistant-types";
 import type { CatalogItem, EstimateDoc, EstimateRules } from "./types";
 import type { Estimate, EstimateAssistantRow } from "../db/schema";
 
@@ -62,6 +62,16 @@ export const AssistantOutput = z.object({
   clientAddress: z.string().max(240).default("").meta({ title: "Адрес клиента", description: "Только если сказано" }),
   rule: z.string().max(300).nullable().default(null).meta({ title: "Общее правило", description: "Только если просьба — общее правило для всех смет («MV всегда считай без запаса»), а не разовая правка этой сметы: короткое правило по-русски, до 200 знаков, без имён, адресов, телефонов. Иначе null" }),
   questions: z.array(z.string().max(240)).max(4).default([]).meta({ title: "Вопросы", description: "Только если разумного варианта нет совсем; неоднозначное делай самым вероятным способом с check у правки" }),
+  kind: z.enum(["edit", "lesson", "number", "method", "cannot"]).default("edit").meta({ title: "Что это за замечание", description: "edit — правка только этой сметы; lesson — как понимать описание (rule); number — одно число для новых смет (number); method — способ расчёта (method); cannot — способ расчёта, который нельзя записать формулой из facts.methods (cannot)" }),
+  method: z.object({
+    key: z.string().max(60).meta({ description: "Ключ правила расчёта из facts.methods" }),
+    formula: z.string().max(1000).meta({ description: "Новая формула словами: только слова этого правила (facts.methods[].words), числа, + − × ÷ ( ), округлить_вверх(x; шаг), округлить(x; шаг), макс(a; b), мин(a; b), если(условие; да; нет), < > <= >= = <>, и, или, не" }),
+    was: z.string().max(300).meta({ description: "Как считается сейчас, словами" }),
+    now: z.string().max(300).meta({ description: "Как будет, словами" }),
+    why: z.string().max(400).meta({ description: "Почему (слова владельца)" }),
+  }).nullable().default(null).meta({ title: "Способ расчёта", description: "Только для kind method. Никогда не применяется само: владелец выбирает «для всех новых смет» или «только эта смета»" }),
+  number: z.object({ key: z.string().max(100).meta({ description: "Ключ коэффициента из facts.coefficients" }), value: z.number().meta({ description: "Новое значение (в евро для price:)" }) }).nullable().default(null).meta({ title: "Число для новых смет", description: "Только для kind number" }),
+  cannot: z.string().max(600).nullable().default(null).meta({ title: "Нельзя формулой", description: "Только для kind cannot: что именно нужно доработать в расчёте и почему формулой из facts.methods этого не сказать" }),
 });
 export type AssistantOutput = z.infer<typeof AssistantOutput>;
 
@@ -81,6 +91,7 @@ export const ASSISTANT_RULES = [
   "rule — только если просьба сформулирована как общее правило на будущее (всегда / во всех сметах / «X считай так») — короткое правило по-русски; разовая правка этой сметы (другой размер, клиент передумал, другая ткань) — rule null. Общее правило всё равно примени к текущей смете правками.",
   "Если просьба неоднозначна (какое окно? какая ткань? куда добавить?) — не останавливайся с вопросом: сделай самый вероятный вариант и у этой правки заполни check — одной фразой, что проверить («взял окно 1 — гостиная, там тюль»). questions — только если разумного варианта нет совсем (тогда правок может не быть). summary — одна строка: что будет сделано.",
   "Правку, о которой в просьбе не просили (делаешь заодно, потому что иначе смета будет неверной), помечай extra: true — человек увидит её отдельно под «Заодно». Лишнего не делай.",
+  "Каждое замечание отнеси к одному виду kind: edit — разовая правка этой сметы (ops); lesson — как понимать описание (ops + rule); number — неверно одно число-коэффициент, которое должно стать правилом для новых смет (запас, крючков на метр, цена работы): ops для этой сметы + number (key из facts.coefficients, новое значение); method — неверен СПОСОБ расчёта (как считаются метры ткани, отрезы бархата, швы, проходы, лента, крючки, римская, монтаж, доставка, цена поставщика): method — key правила из facts.methods, formula — вся новая формула словами этого правила, was/now — было → стало словами, why; ops при этом не нужны (код сам пересчитает); cannot — способ расчёта, который нельзя выразить формулой из слов facts.methods (нужна доработка программы): cannot — что доработать. Формулу и число ты только ПРЕДЛАГАЕШЬ — применяет человек.",
   "facts.learned_rules — правила владельца из прошлых правок, соблюдай их. facts.examples — прошлые описания и как владелец оформил смету. facts.history — предыдущие сообщения этого чата (контекст: «нет, во второе окно» относится к прошлой просьбе). Если в facts есть repair — исправь именно это.",
 ].join("\n");
 
@@ -231,8 +242,35 @@ async function assistantFacts(e: Estimate, text: string, ctx: { rules: EstimateR
       ...(hints?.examples.length ? { examples: hints.examples } : {}),
       ...(history.length ? { history: history.reverse().map((h) => ({ request: h.text.slice(0, 600), answer: String((h.proposal as { summary?: string }).summary ?? ""), status: h.status })) } : {}),
       ...(others.length ? { other_estimates: others.map(otherView) } : {}),
+      methods: await methodFacts(ctx.rules),
+      coefficients: coefficientsOf(e.doc).slice(0, 60),
     },
   };
+}
+
+/** «Правила расчёта» for the model: every slot, its formula in force (words) and the words it may read. */
+async function methodFacts(rules: EstimateRules): Promise<{ key: string; group: string; formula: string; words: string[] }[]> {
+  const { SLOTS, formulaOf, formulasOf } = await import("./formulas/registry");
+  const { wordsFormula } = await import("./formulas/display");
+  const { slotWords } = await import("./formulas/service");
+  const F = formulasOf(rules);
+  return SLOTS.map((s) => ({ key: s.key, group: s.group, formula: wordsFormula(formulaOf(F, s.key).text), words: slotWords(s.key).map((w) => w.ru) }));
+}
+
+/** The coefficients of this estimate's formulas that may become a rule for new estimates (Fx.k: smart: / rules: / price:). */
+export function coefficientsOf(doc: EstimateDoc): { key: string; value: number; where: string }[] {
+  const out = new Map<string, { key: string; value: number; where: string }>();
+  const add = (fx: { v: Record<string, number>; k?: Record<string, string> } | null | undefined, where: string) => {
+    if (!fx?.k) return;
+    for (const [name, key] of Object.entries(fx.k)) if (fx.v[name] !== undefined && !out.has(key)) out.set(key, { key, value: fx.v[name], where });
+  };
+  doc.positions.forEach((p, i) => {
+    p.blocks.forEach((b, bi) => { for (const [k, l] of Object.entries(b.lines)) add(l.fx, `pos ${i + 1} b${bi + 1}.${k}`); });
+    p.extras.forEach((x, xi) => add(x.fx, `pos ${i + 1} e${xi + 1}`));
+    add(p.montage.fx, `pos ${i + 1} montage`);
+  });
+  add(doc.delivery.fx, "delivery");
+  return [...out.values()];
 }
 
 // ------------------------------------------------------------------ propose
@@ -301,7 +339,7 @@ const NO_AI: ReadonlySet<string> = new Set(["no_key", "paused", "disabled", "bud
  * «Отправить»: the proposal for the request against the current estimate (never saved). A stale revision → 409 with the current row.
  * Without the model: an empty estimate is filled from the words by the simple parser (the reason shown), anything else → 503.
  */
-export async function proposeAssistant(id: string, req: { text: string; images: string[]; rev: number }, userId: string | null): Promise<{ proposal: AssistantProposal; history: AssistantHistoryItem[] }> {
+export async function proposeAssistant(id: string, req: { text: string; images: string[]; rev: number }, userId: string | null, userName = ""): Promise<{ proposal: AssistantProposal; history: AssistantHistoryItem[] }> {
   const e = await getEstimate(id);
   if (e.rev !== req.rev) throw new StaleEstimate(e);
   await resolveImages(e, req.images);
@@ -320,13 +358,13 @@ export async function proposeAssistant(id: string, req: { text: string; images: 
   let r = await run();
   if (r.mode === "manual" && r.reason === "ai_failed" && r.issues?.length) r = await run(`Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.`);
   if (r.mode === "ai" && r.output) {
-    out = r.output;
+    out = methodOnly(r.output);
     try { done = await attempt(out); } catch (err) {
       if (!(err instanceof OpError)) throw err;
       // one more round: the model pointed at a position / item / line that is not there
       const again = await run(`Правка не подходит к смете: ${err.message}. Номера pos / item / line бери только из facts.estimate.`);
       if (again.mode !== "ai" || !again.output) throw new HttpError(422, t("estimates.assistant.err.notUnderstood"));
-      out = again.output;
+      out = methodOnly(again.output);
       try { done = await attempt(out); } catch (err2) { if (err2 instanceof OpError) throw new HttpError(422, t("estimates.assistant.err.notUnderstood")); throw err2; }
     }
   } else {
@@ -351,8 +389,80 @@ export async function proposeAssistant(id: string, req: { text: string; images: 
     summary, changes, totalBefore: ra.totalWithDiscount, totalAfter: rb.totalWithDiscount, rule: rule && rule.length >= 4 ? { text: rule.slice(0, 300) } : null,
     questions: (out?.questions ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 4), ...(checks.length ? { checks } : {}), rev: e.rev, status: "proposed", at: new Date().toISOString(), note: fill?.note ?? null,
   };
+  Object.assign(proposal, await classify(e, out, req.text, { rules, userId, userName }));
   const [row] = await db().insert(A()).values({ estimateId: id, createdBy: userId, text: req.text, images: req.images, ops: ops as unknown[], proposal: proposal as unknown as Record<string, unknown>, rev: e.rev }).returning();
   return { proposal: { ...proposal, id: row.id }, history: await assistantHistory(id) };
+}
+
+/** A method proposal changes nothing by ops: the code recalculates with the formula (shown as «было → стало»). */
+function methodOnly(o: AssistantOutput): AssistantOutput {
+  return o.kind === "method" && o.method?.key ? { ...o, ops: [], description: "" } : o;
+}
+
+/**
+ * The kind of the correction and what goes with it: a method (validated, its result on this estimate and its impact on the last 20 +
+ * golden estimates), a number for new estimates, or «Ждёт доработки» (queued at once, the owner is told in Telegram). Never applied here.
+ */
+export async function classify(e: Estimate, out: AssistantOutput | null, text: string, o: { rules: EstimateRules; userId: string | null; userName: string }): Promise<Pick<AssistantProposal, "kind" | "method" | "number" | "queued">> {
+  if (!out) return { kind: "edit" };
+  let kind: AssistantKind = out.kind;
+  let cannot = out.cannot?.replace(/\s+/g, " ").trim() || "";
+  let method: MethodProposal | null = null;
+  let number: NumberProposal | null = null;
+  if (kind === "method" && out.method?.key) {
+    const F = await import("./formulas/service");
+    const { formulaOf, formulasOf } = await import("./formulas/registry");
+    const { wordsFormula } = await import("./formulas/display");
+    try {
+      const { impact, here } = await F.impactOf(out.method.key, out.method.formula, { estimateId: e.id });
+      const src = F.validFormula(out.method.key, out.method.formula);
+      method = {
+        key: out.method.key, text: src, formulaBefore: wordsFormula(formulaOf(formulasOf(o.rules), out.method.key).text), formulaAfter: wordsFormula(src),
+        was: out.method.was.trim(), now: out.method.now.trim(), why: out.method.why.trim(), here: here ? { before: here.before, after: here.after, changes: here.changes } : null, impact,
+      };
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err;
+      // the formula does not read here: the owner gets it as «Ждёт доработки» with the reason
+      kind = "cannot";
+      cannot = t("formulas.asst.bad", { what: `${out.method.was} → ${out.method.now}`.slice(0, 300), why: err.message });
+    }
+  } else if (kind === "method") kind = "cannot";
+  if (kind === "number" && out.number) {
+    const c = coefficientsOf(e.doc).find((x) => x.key === out.number!.key);
+    if (c && Number.isFinite(out.number.value) && out.number.value >= 0) number = { key: c.key, value: out.number.value, current: c.value, where: c.where };
+    else kind = "edit";
+  }
+  let queued: AssistantProposal["queued"] = null;
+  if (kind === "cannot") {
+    const { queueRequest } = await import("./formulas/service");
+    const r = await queueRequest({ estimateId: e.id, text, summary: cannot || out.summary }, { id: o.userId, name: o.userName });
+    queued = { id: r.id, text: r.summary };
+  }
+  return { kind, method, number, queued };
+}
+
+/**
+ * «Применить для всех новых смет» (scope all: a new version of the formula, owner / estimator — checked by the route) or «Только эта
+ * смета» (scope this: the formula only in this estimate's frozen rules). Either way this estimate is recalculated keeping every hand edit.
+ */
+export async function applyMethod(id: string, b: { proposalId: string; rev: number; scope: "all" | "this" }, actor: { id: string | null; name: string }): Promise<{ estimate: Estimate; version: number | null; proposal: AssistantProposal }> {
+  const row = await rowOf(id, b.proposalId);
+  if (row.status !== "proposed") throw new HttpError(409, t("estimates.assistant.err.done"));
+  const p = row.proposal as unknown as AssistantProposal;
+  if (!p.method) throw new HttpError(422, t("formulas.asst.noMethod"));
+  const e = await getEstimate(id);
+  if (e.rev !== b.rev) throw new StaleEstimate(e);
+  const { applyFormula } = await import("./formulas/service");
+  const { applyToEstimate } = await import("./formulas/apply");
+  let version: number | null = null;
+  if (b.scope === "all") {
+    const v = await applyFormula({ key: p.method.key, text: p.method.text, note: p.method.why || `${p.method.was} → ${p.method.now}`, source: "assistant", estimateId: id, proposalId: row.id }, actor);
+    version = v.version;
+  }
+  const estimate = await applyToEstimate(id, b.rev, p.method.key, p.method.text, version ?? 0);
+  const [upd] = await db().update(A()).set({ status: "applied", appliedAt: new Date() }).where(and(eq(A().id, row.id), eq(A().status, "proposed"))).returning();
+  if (!upd) throw new HttpError(409, t("estimates.assistant.err.done"));
+  return { estimate, version, proposal: { ...p, id: row.id, status: "applied" } };
 }
 
 /**
@@ -386,7 +496,7 @@ export type ApplyResult = { estimate: Estimate; lessonId: string | null; reappli
  * revision other than the proposal's → the ops run on the current estimate (`reapplied`), or 409 with a RU message when they no
  * longer fit. `remember` → the proposal's rule becomes an estimate lesson (the owner's own words, at once).
  */
-export async function applyAssistant(id: string, b: { proposalId: string; rev: number; remember?: boolean }, userId: string | null): Promise<ApplyResult> {
+export async function applyAssistant(id: string, b: { proposalId: string; rev: number; remember?: boolean; defaults?: boolean }, userId: string | null, userName = ""): Promise<ApplyResult> {
   const row = await rowOf(id, b.proposalId);
   if (row.status !== "proposed") throw new HttpError(409, t("estimates.assistant.err.done"));
   const e = await getEstimate(id);
@@ -404,6 +514,11 @@ export async function applyAssistant(id: string, b: { proposalId: string; rev: n
     const { rememberRule } = await import("./learn");
     const l = await rememberRule(proposal.rule.text, { ownerDirect: true, estimateNumber: e.number, userId });
     lessonId = l?.id ?? null;
+  }
+  // «и для всех новых смет»: the coefficient becomes the default (the same path as the formula card's «Правило для новых смет»)
+  if (b.defaults && proposal.number) {
+    const { saveDefault } = await import("./service");
+    await saveDefault(proposal.number.key, proposal.number.value, userName || "assistant");
   }
   const [upd] = await db().update(A()).set({ status: "applied", appliedAt: new Date(), ruleLessonId: lessonId }).where(and(eq(A().id, row.id), eq(A().status, "proposed"))).returning();
   if (!upd) throw new HttpError(409, t("estimates.assistant.err.done"));

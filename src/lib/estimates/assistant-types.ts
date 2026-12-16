@@ -53,7 +53,41 @@ export type AssistantProposal = {
   at: string;
   /** The model was not available: the description was read by the simple parser (null — normal). */
   note: string | null;
+  /**
+   * «Что не так?» classified (16.12): edit — a change of this estimate only; lesson — understanding (→ `rule`); number — a coefficient
+   * for new estimates (→ `number`); method — the way of calculating (→ `method`); cannot — no formula can say it (→ `queued`).
+   * Absent in proposals made before 16.12.
+   */
+  kind?: AssistantKind;
+  method?: MethodProposal | null;
+  number?: NumberProposal | null;
+  /** «Ждёт доработки»: the request the owner was told about (id of `estimate_method_requests`) and what the assistant understood. */
+  queued?: { id: string; text: string } | null;
 };
+
+export type AssistantKind = "edit" | "lesson" | "number" | "method" | "cannot";
+
+/** A changed calculation method proposed by the assistant: never applied by itself («Применить для всех новых смет» / «Только эта смета»). */
+export type MethodProposal = {
+  /** Registry slot key («curtain.drops»). */
+  key: string;
+  /** The formula in force and the proposed one, in words. */
+  formulaBefore: string;
+  formulaAfter: string;
+  /** The raw proposed text (as stored). */
+  text: string;
+  /** Было → стало in words, why. */
+  was: string;
+  now: string;
+  why: string;
+  /** This estimate: totals (cents) and the line changes. */
+  here: { before: number; after: number; changes: AssistantChange[] } | null;
+  /** The last 20 estimates and every golden one: the totals that change. */
+  impact: { checked: number; golden: number; goldenChanged: number; failed: number; changed: { id: string; number: number; title: string; golden: boolean; before: number; after: number; handTotal: number }[] };
+};
+
+/** A coefficient for new estimates (the existing «Правило для новых смет»: smart:/rules:/price: key). */
+export type NumberProposal = { key: string; value: number; current: number | null; where: string };
 
 export type AssistantImage = { id: string; name: string; width: number | null; height: number | null };
 
@@ -61,7 +95,9 @@ export type AssistantImage = { id: string; name: string; width: number | null; h
 export type AssistantHistoryItem = { id: string; at: string; text: string; images: string[]; status: AssistantProposalStatus; proposal: AssistantProposal; lessonId: string | null };
 
 export type AssistantProposeBody = { action: "assistant"; text: string; images?: string[]; rev: number };
-export type AssistantApplyBody = { action: "assistant_apply"; proposalId: string; rev: number; remember?: boolean };
+export type AssistantApplyBody = { action: "assistant_apply"; proposalId: string; rev: number; remember?: boolean; defaults?: boolean };
+/** A method proposal: «Применить для всех новых смет» (scope all — owner / estimator) or «Только эта смета» (scope this). */
+export type AssistantMethodBody = { action: "assistant_method"; proposalId: string; rev: number; scope: "all" | "this" };
 export type AssistantDismissBody = { action: "assistant_dismiss"; proposalId: string };
 export type AssistantHistoryBody = { action: "assistant_history" };
 

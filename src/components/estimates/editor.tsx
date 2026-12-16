@@ -686,7 +686,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       <Rail panel={panel} onPanel={setPanel} onBlinds={() => openBlinds()} questions={nQuestions} canCost={canCost} canWrite={canWrite} />
       {panel === "assistant" && canWrite && (
-        <AssistantPanel estimateId={initial.id} empty={empty} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
+        <AssistantPanel estimateId={initial.id} empty={empty} canRules={canRules} onClose={() => setPanel(null)} getRev={() => revRef.current} flush={flush}
           onApplied={(e, pr) => {
             const before = docRef.current;
             adopt(e, true); applied.current = e.doc;
@@ -709,7 +709,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         const p = doc.positions[sup.pi];
         return (
           <SupplierDialog open onClose={() => setSup(null)} link={sup.ei >= 0 ? p.extras[sup.ei]?.supplier ?? null : null} w={p.width ?? p.cornice} h={p.height}
-            rules={{ zaluzi: supplierRulesFor(rules, "zaluzi"), dextera: supplierRulesFor(rules, "dextera") }} anwis={anwisRulesOf(rules.anwis)} canCost={canCost}
+            rules={{ zaluzi: supplierRulesFor(rules, "zaluzi"), dextera: supplierRulesFor(rules, "dextera") }} anwis={anwisRulesOf(rules.anwis)} formulas={rules.formulas} canCost={canCost}
             onApply={(a) => { applySupplier(sup.pi, sup.ei, a); setSup(null); }} />
         );
       })()}

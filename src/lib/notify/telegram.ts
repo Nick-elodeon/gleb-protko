@@ -115,6 +115,8 @@ export function notificationHref(n: Pick<Notification, "entityType" | "entityId"
   // «Передайте дела» (0026): ключ `handover:<id человека>:<время>`; человека открывает экран «Команда».
   const who = n.kind === "team_handover" ? /^handover:([0-9a-f-]{36}):/.exec(n.dedupeKey ?? "")?.[1] : null;
   if (who) return `/settings/team?handover=${who}`;
+  // 0062 «Ждёт доработки»: the queue tab of «Правила расчёта»
+  if (n.kind === "estimate_method_request") return "/orders/estimates/rules?tab=queue";
   if (n.entityType && n.entityId && isEntityType(n.entityType)) {
     try { return entityHref(n.entityType, n.entityId); } catch { /* fall through */ }
   }

@@ -17,8 +17,8 @@ import { ts } from "./_helpers";
  * Secrets of marketing integrations (M0-2, MARKETING-PLAN §5.1 / §6.1). C4: only `encrypt()` (keyring, `secret_kid`),
  * decrypted in memory for one call; the browser sees `secret_hint` (last 4). Revoking deletes the ciphertext at once.
  */
-export type IntegrationProvider = "meta_ads" | "google_ads" | "google_sa" | "google_drive" | "google_oauth" | "serp" | "meta_capi" | "google_datamanager" | "meta_ad_library" | "altegio" | "mail_box" | "whatsapp";
-export type IntegrationAuthMode = "system_user_token" | "service_account" | "oauth_refresh" | "api_login" | "app_password";
+export type IntegrationProvider = "meta_ads" | "google_ads" | "google_sa" | "google_drive" | "google_oauth" | "serp" | "meta_capi" | "google_datamanager" | "meta_ad_library" | "altegio" | "mail_box" | "whatsapp" | "bitrix";
+export type IntegrationAuthMode = "system_user_token" | "service_account" | "oauth_refresh" | "api_login" | "app_password" | "webhook_url";
 export type IntegrationStatus = "pending" | "active" | "broken" | "revoked";
 
 export const integrationCredentials = pgTable("integration_credentials", {

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz } from "@/lib/scope";
 import { navCounts } from "@/lib/nav-counts";
+import { navMigration } from "@/lib/import/bitrix/migration";
 import { Sidebar, SidebarV2, MobileNav, MobileNavV2, TopBar } from "@/components/nav";
 import { ToastProvider } from "@/components/ui/toast";
 import { KbdHelp } from "@/components/ui/kbd-help";
@@ -33,6 +34,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const allowed = visibleNav(session);
   const bar = barKey(session);
   const v2 = session.features["ui.owner_v2"] === true;
+  // «Переезд · день N/14» — только владельцу и только пока переезд из Битрикса идёт
+  const migration = session.role === "owner" ? await navMigration() : null;
   // «+ Создать»: entries behind a flag / a right (video) are shown only when both allow them
   const gate: CreateGate = { flags: Object.entries(session.features).filter(([, on]) => on === true).map(([k]) => k), actions: (["content.write"] as const).filter((a) => session.businesses.some((b) => can(session, a, { business: b }))).map(String) };
   if (!v2) {
@@ -40,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ToastProvider>
         <div data-biz={scope} className="flex min-h-screen">
           <a href="#main" className={SKIP}>К содержимому</a>
-          <Sidebar scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} />
+          <Sidebar scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} migration={migration} />
           <div className="flex min-w-0 flex-1 flex-col">
             <TopBar scope={scope} gate={gate} />
             <main id="main" tabIndex={-1} className={MAIN}><SectionTabsAuto scope={scope} features={session.features} />{children}</main>
@@ -64,7 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ToastProvider>
       <div data-biz={scope} className="flex min-h-screen">
         <a href="#main" className={SKIP}>К содержимому</a>
-        <SidebarV2 scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} role={bar} />
+        <SidebarV2 scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} role={bar} migration={migration} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar scope={scope} gate={gate} waitingN={c.decisions} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
           <StopStrip />

@@ -414,6 +414,13 @@
       "when": 1797888734040,
       "tag": "0058_team_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797975134040,
+      "tag": "0059_bitrix_export",
+      "breakpoints": true
     }
   ]
 }

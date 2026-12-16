@@ -121,7 +121,14 @@ export type SettingsMap = {
     callNumbers: { label: string; source: string; business: "polar" | "homestory" }[];
     retention: { ipDays: number; touchMonths: number; conversionMonths: number; callMonths: number };
   };
+  /** 0059 «Переезд из Битрикса»: даты плана (YYYY-MM-DD), правит владелец на странице «Переезд». */
+  "migration.plan": MigrationPlan;
+  /** Чек-лист дня WhatsApp: кто и когда отметил пункт. */
+  "migration.checklist": { done: Record<string, { by: string | null; byName: string | null; at: string }> };
 };
+
+/** Даты плана переезда: старт (первая выгрузка), день WhatsApp, финальная выгрузка, выключение Битрикса. */
+export type MigrationPlan = { startDay: string; whatsappDay: string; finalDay: string; offDay: string };
 
 export type SettingKey = keyof SettingsMap;
 
@@ -199,6 +206,8 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
     conversionsPaused: false, pausedBy: null, pausedAt: null, lookbackPolar: 14, lookbackHomestory: 60, leadHoldMinutes: 60, callNumbers: [],
     retention: { ipDays: 7, touchMonths: 13, conversionMonths: 24, callMonths: 13 },
   },
+  "migration.plan": { startDay: "2026-12-11", whatsappDay: "2026-12-22", finalDay: "2026-12-23", offDay: "2026-12-24" },
+  "migration.checklist": { done: {} },
   rules: {
     new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
     measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },

@@ -279,6 +279,15 @@ async function main() {
       if (r.more) await enqueue(Q.altegioImport, { runId: j.data.runId }, { singletonKey: `altegio-import:${j.data.runId}:${Date.now()}` });
     }
   });
+  // 0059: «Переезд из Битрикса» — серверная выгрузка по вебхуку; читает Bitrix24 (только чтение), пишет строки, продолжается с курсора
+  await b.work<{ runId: string }>(Q.bitrixExport, { localConcurrency: 1 }, async (jobs: Job<{ runId: string }>[]) => {
+    const { runBitrixExport } = await import("@/lib/import/bitrix/export");
+    for (const j of jobs) {
+      const r = await runBitrixExport(j.data.runId);
+      console.log("[bitrix-export]", j.data.runId, r.status, r.more ? "more" : "end");
+      if (r.more) await enqueue(Q.bitrixExport, { runId: j.data.runId }, { singletonKey: `bitrix-export:${j.data.runId}:${Date.now()}`, ...(r.delayMs ? { startAfter: new Date(Date.now() + r.delayMs) } : {}) });
+    }
+  });
   await b.work(Q.altegioNightly, { localConcurrency: 1 }, async () => {
     const { createRun, runImport } = await import("@/lib/altegio/import");
     const run = await createRun("nightly", null);

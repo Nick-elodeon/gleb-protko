@@ -63,6 +63,8 @@ export const Q = {
   // 0029 Polar ← Altegio. Both write rows only (no notifications, no conversions, no AI); a run continues from its cursor.
   altegioImport: "altegio-import",           // { runId }: «Загрузить всё из Altegio» — works ~10 min, then re-queues itself
   altegioNightly: "altegio-nightly",         // daily 03:25 Riga: clients / memberships / gift cards / money of the last 7 days
+  // 0059 «Переезд из Битрикса»: выгрузка по вебхуку. Читает Bitrix24 и пишет строки (без событий, уведомлений, ИИ); прогон продолжается с курсора.
+  bitrixExport: "bitrix-export",             // { runId }: работает ≤10 мин и ставит себя в очередь снова, пока не закончит
   adsReconDaily: "ads-recon-daily",          // daily 06:40: spend reconciliation R1 / R2 / R6 of yesterday
   trackingPrune: "tracking-prune",           // daily 03:55: ip 7 days, touches 13 months, journal 24 months
   trackingHealth: "tracking-health",         // daily 09:10: tracking health, Telegram type 6 to the owner when red / unknown deliveries
@@ -144,6 +146,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   const b = await boss();
   if (name === Q.adsActions) return b.send(name, data, { ...ADS_ACTIONS_QUEUE_OPTS, ...opts });
   if (TRACKING_QUEUES.has(name)) return b.send(name, data, { ...TRACKING_QUEUE_OPTS, ...opts });
+  // the Bitrix export slice works ≤10 min and re-queues itself from its cursor: no blind retry, a life long enough for a slow page
+  if (name === Q.bitrixExport) return b.send(name, data, { retryLimit: 0, expireInSeconds: 40 * 60, ...opts });
   // reading the mailboxes is repeated every 2 minutes anyway: no retry, a short life
   if (name === Q.mailPoll) return b.send(name, data, { retryLimit: 0, expireInSeconds: 10 * 60, ...opts });
   // ffmpeg work of minutes: no retry (the run is claimed once), long enough life for three renders

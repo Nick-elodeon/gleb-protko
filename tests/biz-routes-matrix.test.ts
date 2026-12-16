@@ -151,6 +151,11 @@ const CASES: Record<string, Case> = {
   "import/contacts POST": ownerOnly(),
   "import/bitrix POST": ownerOnly(() => ({ kind: "users", items: [] })),
   "import/bitrix/file POST": ownerOnly(),
+  // 0059: выгрузка по вебхуку и страница «Переезд» — только владелец
+  "import/bitrix/webhook POST": ownerOnly(() => ({ action: "check" })),
+  "import/bitrix/export POST": ownerOnly(() => ({ action: "peek", since: "2026-12-11" })),
+  "import/bitrix/plan PUT": ownerOnly(() => ({ startDay: "2026-12-11", whatsappDay: "2026-12-22", finalDay: "2026-12-23", offDay: "2026-12-24" })),
+  "import/bitrix/checklist PUT": ownerOnly(() => ({ id: "backup", done: true })),
   "templates POST": hs({ b: () => ({ business: "polar", title: "x", text: "y" }) }),
   "templates PATCH": hs({ b: (f) => ({ id: f.pTpl.id, title: "z" }) }),
   "templates DELETE": hs({ q: (f) => `id=${f.pTpl.id}` }),

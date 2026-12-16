@@ -101,7 +101,6 @@
   "orders.bitrix.leadsPipeline": "Лиды",
   "orders.bitrix.meeting": "Встреча",
   "orders.bitrix.noName": "Без имени",
-  "orders.bitrix.page.cardHint": "Сделки и клиенты HomeStory из Bitrix.",
   "orders.bitrix.page.dealsN": "{n, plural, one{{n} сделка} few{{n} сделки} many{{n} сделок} other{{n} сделки}}",
   "orders.bitrix.page.doneLine": "Клиентов: {contacts}, компаний: {companies}, сотрудников: {people}.",
   "orders.bitrix.page.doneTitle": "Перенос закончен",

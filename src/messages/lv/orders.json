@@ -101,7 +101,6 @@
   "orders.bitrix.leadsPipeline": "Pieteikumi",
   "orders.bitrix.meeting": "Tikšanās",
   "orders.bitrix.noName": "Bez vārda",
-  "orders.bitrix.page.cardHint": "HomeStory darījumi un klienti no Bitrix.",
   "orders.bitrix.page.dealsN": "{n, plural, one{{n} darījums} other{{n} darījumi}}",
   "orders.bitrix.page.doneLine": "Klienti: {contacts}, uzņēmumi: {companies}, darbinieki: {people}.",
   "orders.bitrix.page.doneTitle": "Pārnešana pabeigta",

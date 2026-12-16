@@ -115,11 +115,16 @@ export function WindowBlock(props: WindowProps) {
   const { p, pi, pr, ro, rules, active, sel, recalc, set, onResize, pickLine, menu, select, onActivate, addQuick, addBlock, addBlind, openSupplier, blockMenu, warn, showDisc, collapsed, onCollapse, flash, hl, qRows, onQuestions } = props;
   const isSel = (x: Target) => !!sel && sel.pi === x.pi && sel.bi === x.bi && sel.ei === x.ei && sel.key === x.key;
   const winSel = isSel({ pi });
-  const blinds = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => isBlindExtra(e));
-  const rails = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !isBlindExtra(e));
+  // rows of a product block (lining, the bottom fabric, the decorative tape of a curtain — owner 16.12, №439): inside that block
+  const blockIds = new Set(p.blocks.map((b) => b.id));
+  const inBlock = (e: ExtraInput) => !!e.block && blockIds.has(e.block);
+  const own = (id: string) => p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => e.block === id);
+  const ownTotal = (id: string) => own(id).reduce((s, { ei }) => s + (pr.extras[ei]?.total ?? 0), 0);
+  const blinds = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && isBlindExtra(e));
+  const rails = p.extras.map((e, ei) => ({ e, ei })).filter(({ e }) => !inBlock(e) && !isBlindExtra(e));
   const blindsTotal = blinds.reduce((s, { ei }) => s + (pr.extras[ei]?.total ?? 0), 0);
   const railsTotal = rails.reduce((s, { ei }) => s + (pr.extras[ei]?.total ?? 0), 0) + pr.montage;
-  const goodsTotal = pr.blocksTotal + blindsTotal;
+  const goodsTotal = pr.blocksTotal + blindsTotal + p.blocks.reduce((s, b) => s + ownTotal(b.id), 0);
   const auto = autoKind(p);
   const size = (fn: (x: PositionInput) => void) => { set(fn); onResize(); };
   const [noteOpen, setNoteOpen] = useState(false);
@@ -138,7 +143,7 @@ export function WindowBlock(props: WindowProps) {
           {p.room && <><Sep />{p.room}</>}
           {sizeText && <><Sep /><span className="tabular-nums">{sizeText}</span></>}
           {pr.windows > 1 && <><Sep />× {pr.windows}</>}
-          {p.blocks.map((b, bi) => <span key={b.id} className="tabular-nums"><Sep />{KIND_LV[b.kind]} {num2(pr.blocks[bi]?.total ?? 0)}</span>)}
+          {p.blocks.map((b, bi) => <span key={b.id} className="tabular-nums"><Sep />{KIND_LV[b.kind]} {num2((pr.blocks[bi]?.total ?? 0) + ownTotal(b.id))}</span>)}
           {blinds.length > 0 && <span className="tabular-nums"><Sep />Žalūzijas {num2(blindsTotal)}</span>}
           <span className="flex-1" />
           <b className="text-body tabular-nums">{eur(pr.total)}</b>
@@ -217,7 +222,7 @@ export function WindowBlock(props: WindowProps) {
                 {fold && <><Sep /><FoldSelect value={fold.value} isDefault={fold.isDefault} ro={ro || props.busy} onChange={(v) => props.onFold(bi, v)} /></>}
                 {panelsText && <><Sep /><span className="text-ink-2">{panelsText}</span></>}
                 <span className="flex-1" />
-                <b className="text-body tabular-nums">{eur(br.total)}</b>
+                <b className="text-body tabular-nums">{eur(br.total + ownTotal(b.id))}</b>
                 {!ro && <Menu label={t("estimates.win.blockMenu")} items={blockMenu(bi)} />}
               </div>
               <table className="w-full table-fixed border-collapse text-small">
@@ -257,6 +262,7 @@ export function WindowBlock(props: WindowProps) {
                       </tr>
                     );
                   })}
+                  {own(b.id).map(({ e, ei }) => <ExtraRow key={e.id} e={e} ei={ei} {...props} isSel={isSel({ pi, ei })} />)}
                 </tbody>
               </table>
             </div>

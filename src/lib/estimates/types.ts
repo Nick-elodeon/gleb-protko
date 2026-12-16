@@ -120,6 +120,12 @@ export const ExtraInput = z.object({
   qf: str(300).nullable().default(null),
   /** Priced from a supplier («Цена от поставщика»). */
   supplier: SupplierLink.nullable().optional(),
+  /**
+   * The product block (its id) this row belongs to — lining «Odere», the bottom fabric «Audums (apakša)», the decorative tape of a
+   * curtain (owner 16.12, №439): shown and printed inside that block and counted in its sum, never under «Карниз и монтаж». Absent
+   * (or a block that is gone) → a row of the window as before.
+   */
+  block: str(40).optional(),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 

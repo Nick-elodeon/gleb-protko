@@ -40,7 +40,30 @@ export type CurtainItem = {
   hem?: number;
   /** Hand overrides. */
   price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
+  /**
+   * «Комбинированная штора» (owner 16.12, смета №439): the main fabric on top, a band of another fabric at the bottom (Magic Velvet,
+   * turned up behind to the join, against the nap). Present → the main fabric is a wide roll cut BY HEIGHTS down to the join.
+   */
+  bottom?: CurtainBottom;
+  /** Decorative tape (fringe / tassels, «Dekoratīvā lente») sewn on the curtain — on the join of a combined curtain. */
+  trim?: CurtainTrim;
 };
+
+/** The bottom band of a combined curtain: its fabric and where the main fabric ends (the join, from the top) or the band's height. */
+export type CurtainBottom = {
+  /** The second fabric as said («MV 2213», «Magic Velvet»); "" — not named: asked, never guessed. */
+  fabric: string;
+  /** Height from the top where the main fabric ends, m («до 2,10 основная»). */
+  join?: number;
+  /** Height of the bottom band, m (join = height − band) when the join itself is not said. */
+  band?: number;
+  /** Price per metre, cents, as said; absent → the catalog's. */
+  price?: number;
+  discountPct?: number;
+};
+
+/** «Dekoratīvā lente» of a curtain: its name / code as said and its price per metre (cents) as said; absent → the catalog item of that name. */
+export type CurtainTrim = { name?: string; price?: number };
 
 export type RomanItem = {
   type: "roman";
@@ -175,7 +198,9 @@ export type LineKind =
   | "fabric" | "work" | "tape" | "hooks" | "lining"
   | "roman_fabric" | "roman_work" | "mechanism" | "deco_tape" | "deco_work"
   | "blind" | "rail" | "bracket" | "runners" | "bend" | "connector" | "extra"
-  | "montage" | "delivery";
+  | "montage" | "delivery"
+  /** Combined curtain (№439): the bottom band fabric «Audums (apakša)» and the decorative tape «Dekoratīvā lente». */
+  | "bottom" | "trim";
 
 export type SmartLine = {
   kind: LineKind;
@@ -202,6 +227,8 @@ export type SmartLine = {
   supplier?: SupplierLink;
   /** The block slot this line fills when its kind alone does not say it (roman tape sewing → «Lenta»). */
   slot?: "fabric" | "work" | "tape" | "hooks";
+  /** A row of its item's block (lining, the bottom fabric, the decorative tape of a curtain): shown and printed inside that block. */
+  attach?: true;
 };
 
 /** A default the model took for a human choice, with the question the UI should ask. */

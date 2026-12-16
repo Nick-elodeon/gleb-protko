@@ -22,7 +22,9 @@ export const GET = route(async (req: Request) => {
   const s = await requireSession("staff");
   const business = pick(s, new URL(req.url).searchParams.get("business"));
   await warmStt();
-  return json({ enabled: integrationStatus().stt && cloudAudioAllowedFor(business) && (s.role === "owner" || s.businesses.includes(business)) });
+  const mine = cloudAudioAllowedFor(business) && (s.role === "owner" || s.businesses.includes(business));
+  /** `enabled`: upload mode (server speech recognition). `browser`: the browser's own dictation (its audio goes to the browser vendor's cloud → same Polar switch; no server key needed). */
+  return json({ enabled: integrationStatus().stt && mine, browser: mine });
 });
 
 /**

@@ -17,7 +17,7 @@ import type { EstimateDoc } from "@/lib/estimates/types";
 import { ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantApplyResponse, type AssistantChange, type AssistantHistoryItem, type AssistantHistoryResponse, type AssistantImage, type AssistantProposal, type AssistantProposalStatus, type AssistantProposeResponse } from "@/lib/estimates/assistant-types";
 import { useToast } from "@/components/ui/toast";
 import { Panel } from "./rail";
-import { MicButton, insertAt } from "@/components/ui/mic-button";
+import { MicButton, useDictation } from "@/components/ui/mic-button";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -52,6 +52,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
   const [last, setLast] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const dict = useDictation(text, setText, area, ASSISTANT_MAX_TEXT);
   const end = useRef<HTMLDivElement>(null);
   const base = `/api/estimates/${estimateId}`;
 
@@ -160,11 +161,13 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
           className={clsx("flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-line bg-white hover:border-ink", photos.length >= ASSISTANT_MAX_IMAGES && "pointer-events-none opacity-40")}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden><path d="M4 7h4l2-3h4l2 3h4v12H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
         </label>
+        <div className="relative min-w-0 flex-1">
         <textarea ref={area} data-autofocus="" rows={1} value={text} maxLength={ASSISTANT_MAX_TEXT} placeholder={t("estimates.asst.placeholder")} aria-label={t("estimates.asst.placeholder")}
           onChange={(e) => { setText(e.target.value); e.currentTarget.style.height = "auto"; e.currentTarget.style.height = `${Math.min(140, e.currentTarget.scrollHeight)}px`; }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
-          className="max-h-36 min-h-11 flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-small outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" />
-        <MicButton business="homestory" disabled={busy} onText={(said) => { const a = area.current; const r = insertAt(text, said, a?.selectionStart ?? null, a?.selectionEnd ?? null); setText(r.value); requestAnimationFrame(() => { a?.focus(); a?.setSelectionRange(r.caret, r.caret); }); }} />
+          className="max-h-36 min-h-[84px] w-full resize-none rounded-xl border border-line px-3 pb-12 pt-2.5 text-small outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" />
+        <MicButton browser corner business="homestory" disabled={busy} onText={dict.onText} onInterim={dict.onInterim} />
+        </div>
         <button type="button" disabled={busy || uploading || !text.trim()} onClick={() => void send()} aria-label={t("estimates.asst.send")} title={t("estimates.asst.send")}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-white disabled:opacity-30">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>

@@ -10,7 +10,7 @@ import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { EstimateListItem } from "@/lib/estimates/service";
 import type { EstimateStatus } from "@/lib/estimates/types";
-import { MicButton, insertAt } from "@/components/ui/mic-button";
+import { MicButton, useDictation } from "@/components/ui/mic-button";
 import { PhotoPickButton, PhotoStrip, usePickedPhotos } from "./photo-intake";
 import { t } from "@/i18n";
 
@@ -39,13 +39,8 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
     return () => clearTimeout(h);
   }, [q, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Dictated words go in at the cursor (or at the end); never submitted by themselves. */
-  const dictated = (said: string) => {
-    const a = area.current;
-    const r = insertAt(text, said, a?.selectionStart ?? null, a?.selectionEnd ?? null);
-    setText(r.value);
-    requestAnimationFrame(() => { a?.focus(); a?.setSelectionRange(r.caret, r.caret); });
-  };
+  /** Dictated words appear live at the cursor (interim) and stay as final text; never submitted by themselves. */
+  const dict = useDictation(text, setText, area);
   /** Text and/or photos together: one request makes the estimate and the assistant reads the photos; the estimate opens with the proposal ready. */
   const createFromPhotos = async () => {
     setBusy("text");
@@ -74,9 +69,12 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
         <section className={clsx("card border-primary/30 p-4 sm:p-5", pk.over && "ring-2 ring-primary")} {...pk.drop} data-photo-drop="">
           <h2 className="text-title">{t("estimates.ui.makeTitle")}</h2>
           <p className="mt-1 text-small text-muted">{t("estimates.ui.fillHintList")}</p>
-          <textarea ref={area} autoFocus className="input mt-3 min-h-[120px] text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (text.trim().length >= 3 || pk.photos.length)) void create(true); }} />
+          <div className="relative mt-3">
+            <textarea ref={area} autoFocus className="input min-h-[120px] pb-14 text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (text.trim().length >= 3 || pk.photos.length)) void create(true); }} />
+            <MicButton browser corner business="homestory" onText={dict.onText} onInterim={dict.onInterim} disabled={!!busy} />
+          </div>
           <PhotoStrip photos={pk.photos} onRemove={pk.remove} />
           {pk.over && <p className="mt-2 text-small font-semibold text-primary">{t("estimates.photo.drop")}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -84,11 +82,10 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
               <Icon name="spark" className="h-4 w-4" />{busy === "text" ? (pk.photos.length ? t("estimates.photo.working") : t("estimates.ui.filling")) : t("estimates.ui.createFromText")}
             </button>
             <PhotoPickButton onFiles={pk.add} disabled={!!busy} full={pk.full} />
-            <MicButton business="homestory" onText={dictated} disabled={!!busy} />
             <span className="text-small text-muted">{t("estimates.ui.or")}</span>
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
           </div>
-          <p className="mt-3 flex items-center gap-2 text-small text-muted"><Icon name="mic" className="h-4 w-4" />{t("estimates.ui.voiceHint")}</p>
+          <p className="mt-3 text-small text-muted">{t("estimates.ui.voiceHint")}</p>
         </section>
       )}
 

@@ -5,11 +5,15 @@
   "voice.err.notConfigured": "Runas atpazīšana nav pieslēgta — ievadiet tekstu.",
   "voice.err.polarOff": "Balss ievade Polar ir izslēgta: ieraksts netiek sūtīts uz mākoni. Ievadiet tekstu.",
   "voice.err.tooBig": "Ieraksts ir garāks par 10 MB — runājiet īsāk.",
-  "voice.mic.denied": "Nav piekļuves mikrofonam. Atļaujiet mikrofonu šai vietnei pārlūka iestatījumos un mēģiniet vēlreiz.",
+  "voice.mic.denied": "Nav piekļuves mikrofonam — atļaujiet to pārlūka iestatījumos.",
+  "voice.mic.lang": "Diktēšanas valoda: {lang}. Nospiediet, lai mainītu",
+  "voice.mic.listening": "Runājiet… (nospiediet, lai beigtu)",
+  "voice.mic.network": "Diktēšana nesaņēma atbildi no atpazīšanas servisa. Ievadiet tekstu vai mēģiniet vēlreiz.",
   "voice.mic.noMic": "Mikrofons nav atrasts. Pieslēdziet mikrofonu vai ievadiet tekstu.",
+  "voice.mic.paused": "Diktēšana apstājās — vēlreiz nospiediet mikrofonu.",
   "voice.mic.recognizing": "Atpazīstu…",
   "voice.mic.recording": "Notiek ieraksts {time}",
   "voice.mic.start": "Diktēt",
   "voice.mic.stop": "Apturēt ierakstu",
-  "voice.mic.unsupported": "Šis pārlūks nevar ierakstīt balsi. Ievadiet tekstu."
+  "voice.mic.unsupported": "Pārlūks neatbalsta diktēšanu."
 }

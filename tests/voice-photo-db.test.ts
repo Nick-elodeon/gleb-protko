@@ -75,15 +75,15 @@ describe("POST /api/voice/transcribe", () => {
     const r = await voice.POST(post("/api/voice/transcribe", { business: "homestory", file: audio() }));
     expect(r.status).toBe(409);
     expect(stt.calls).toHaveLength(0);
-    expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=homestory"))).json()).toEqual({ enabled: false });
+    expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=homestory"))).json()).toEqual({ enabled: false, browser: true });
     stt.on = true;
-    expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=homestory"))).json()).toEqual({ enabled: true });
+    expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=homestory"))).json()).toEqual({ enabled: true, browser: true });
   });
   it("Polar cloud audio switched off → 409 and enabled:false", async () => {
     process.env.MONTAGE_CLOUD_ASR_POLAR = "0";
     try {
       expect((await voice.POST(post("/api/voice/transcribe", { business: "polar", file: audio() }))).status).toBe(409);
-      expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=polar"))).json()).toEqual({ enabled: false });
+      expect(await (await voice.GET(new Request("http://x/api/voice/transcribe?business=polar"))).json()).toEqual({ enabled: false, browser: false });
     } finally { delete process.env.MONTAGE_CLOUD_ASR_POLAR; }
   });
   it("size and file limits: no file 400, over 10 MB 413, nothing recognised 422, hourly limit 429", async () => {

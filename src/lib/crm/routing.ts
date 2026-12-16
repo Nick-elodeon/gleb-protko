@@ -53,7 +53,7 @@ export type RoutingSettings = Omit<InboxRouting, "updatedAt" | "updatedBy">;
 
 export function defaultRouting(business: Business): RoutingSettings {
   return {
-    business, hours: DEFAULT_HOURS[business], reminderMin: 15, escalationMin: 30, autoReplyOn: true, autoReply: { ru: "", lv: "" },
+    business, hours: DEFAULT_HOURS[business], reminderMin: 15, escalationMin: 30, autoReplyOn: false, autoReply: { ru: "", lv: "" },
     autoLead: true, skipOffShift: true, autoAccept: false,
   };
 }

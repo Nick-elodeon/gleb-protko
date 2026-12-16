@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS "inbox_routing" (
   "hours" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "reminder_min" integer DEFAULT 15 NOT NULL,
   "escalation_min" integer DEFAULT 30 NOT NULL,
-  "auto_reply_on" boolean DEFAULT true NOT NULL,
+  "auto_reply_on" boolean DEFAULT false NOT NULL,
   "auto_reply" jsonb DEFAULT '{"ru":"","lv":""}'::jsonb NOT NULL,
   "auto_lead" boolean DEFAULT true NOT NULL,
   "skip_off_shift" boolean DEFAULT true NOT NULL,

@@ -65,7 +65,7 @@ export const inboxRouting = pgTable("inbox_routing", {
   reminderMin: integer("reminder_min").notNull().default(15),
   /** Ещё через столько рабочих минут — владельцу. */
   escalationMin: integer("escalation_min").notNull().default(30),
-  autoReplyOn: boolean("auto_reply_on").notNull().default(true),
+  autoReplyOn: boolean("auto_reply_on").notNull().default(false),
   autoReply: jsonb("auto_reply").$type<{ ru: string; lv: string }>().notNull().default({ ru: "", lv: "" }),
   /** Первая переписка нового человека сразу становится заявкой. */
   autoLead: boolean("auto_lead").notNull().default(true),

@@ -7,6 +7,9 @@ FROM deps AS build
 WORKDIR /app
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=6144
+# the stale-tab guard (GET /api/version) compares this id with the one inlined in the browser bundle
+ARG BUILD_ID=
+ENV BUILD_ID=$BUILD_ID
 RUN npm run build
 
 # whisper.cpp: speech → timed words on our own server (the montage needs no paid speech API)

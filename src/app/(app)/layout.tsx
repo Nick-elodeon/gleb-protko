@@ -10,6 +10,7 @@ import { KbdHelp } from "@/components/ui/kbd-help";
 import { FormMessages } from "@/components/shell/form-messages";
 import { SectionTabsAuto } from "@/components/ui/section-tabs-auto";
 import { SectionTabsV2 } from "@/components/shell/section-tabs-v2";
+import { StaleGuard } from "@/components/shell/stale-guard";
 import { TabAlerts } from "@/components/shell/tab-alerts";
 import { StopStrip } from "@/components/shell/stop-strip";
 import { IntegrationBanner } from "@/components/shell/integration-banner";
@@ -45,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <a href="#main" className={SKIP}>К содержимому</a>
           <Sidebar scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} migration={migration} />
           <div className="flex min-w-0 flex-1 flex-col">
+            <StaleGuard />
             <TopBar scope={scope} gate={gate} />
             <main id="main" tabIndex={-1} className={MAIN}><SectionTabsAuto scope={scope} features={session.features} />{children}</main>
           </div>
@@ -69,6 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <a href="#main" className={SKIP}>К содержимому</a>
         <SidebarV2 scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} role={bar} migration={migration} />
         <div className="flex min-w-0 flex-1 flex-col">
+          <StaleGuard />
           <TopBar scope={scope} gate={gate} waitingN={c.decisions} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
           <StopStrip />
           <IntegrationBanner issues={issues} />

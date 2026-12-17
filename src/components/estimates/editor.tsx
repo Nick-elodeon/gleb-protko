@@ -152,6 +152,14 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
 
   // autosave 0.8 s after the last change; leaving with unsaved changes asks
   useEffect(() => { if (save !== "dirty") return; const h = setTimeout(() => void flush(), 800); return () => clearTimeout(h); }, [doc, save, flush]);
+  // «Панель обновилась → Обновить»: the stale-tab bar asks for a save before it reloads the page
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    const onFlush = (e: Event) => { if (dirty.current || inflight.current) (e as CustomEvent<{ wait: (p: Promise<unknown>) => void }>).detail?.wait(flushRef.current()); };
+    window.addEventListener("panel:flush", onFlush);
+    return () => window.removeEventListener("panel:flush", onFlush);
+  }, []);
   useEffect(() => {
     const leave = (e: BeforeUnloadEvent) => { if (dirty.current) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", leave);

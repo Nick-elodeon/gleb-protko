@@ -70,5 +70,7 @@
   "shell.stopStore.vseOstanovlenoS": "Viss apturēts kopš {t}{by}",
   "shell.tabs.razdelyReklamy": "Reklāmas sadaļas",
   "shell.techFold.ask": "Lūgt izpildītāju",
-  "shell.techFold.title": "Izpildītājam"
+  "shell.techFold.title": "Izpildītājam",
+  "shell.staleGuard.panelUpdated": "Panelis ir atjaunināts — lūdzu, atsvaidziniet lapu",
+  "shell.staleGuard.refresh": "Atsvaidzināt"
 }

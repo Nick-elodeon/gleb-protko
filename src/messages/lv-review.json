@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7492,
-    "lvDraft": 7492,
+    "ru": 7494,
+    "lvDraft": 7494,
     "lvMissing": 0
   },
   "draft": {
@@ -6485,6 +6485,8 @@
     "shell.metricsTable.trend": "draft",
     "shell.metricsTable.usual": "draft",
     "shell.sectionTabsV2.vkladki": "draft",
+    "shell.staleGuard.panelUpdated": "draft",
+    "shell.staleGuard.refresh": "draft",
     "shell.stopAllButton.iiSoobscheniyaKlientamPublikacii": "draft",
     "shell.stopAllButton.neUdalosPostavitStop": "draft",
     "shell.stopAllButton.ostanovitVse": "draft",
@@ -8039,6 +8041,8 @@
     "shell.errorView.kodSboya: 8 → 11",
     "shell.integrationBanner.dostupIstek: 12 → 18",
     "shell.issues.poiskGoogle: 12 → 16",
+    "shell.staleGuard.panelUpdated: 37 → 50",
+    "shell.staleGuard.refresh: 8 → 12",
     "suppliers.f.email: 14 → 23",
     "suppliers.note.login: 24 → 34",
     "suppliers.snap.big: 18 → 27",

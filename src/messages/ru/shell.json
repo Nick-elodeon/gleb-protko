@@ -70,5 +70,7 @@
   "shell.stopStore.vseOstanovlenoS": "Всё остановлено с {t}{by}",
   "shell.tabs.razdelyReklamy": "Разделы рекламы",
   "shell.techFold.ask": "Попросить исполнителя",
-  "shell.techFold.title": "Для исполнителя"
+  "shell.techFold.title": "Для исполнителя",
+  "shell.staleGuard.panelUpdated": "Панель обновилась — обновите страницу",
+  "shell.staleGuard.refresh": "Обновить"
 }

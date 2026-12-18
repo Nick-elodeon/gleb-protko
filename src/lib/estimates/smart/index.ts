@@ -200,7 +200,8 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   if (!ops.length) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noSize", { fabric: it.fabric }) }); return []; }
   const R = ctx.R;
   const fam = familyOf(it.fabric, R);
-  const role: CurtainRole = it.role ?? fam?.role ?? "curtain";
+  const cat = catalogRole(ctx, it.fabric);
+  const role: CurtainRole = it.role ?? cat?.role ?? fam?.role ?? "curtain";
   const base: Base = fam ?? R.roleDefaults[role];
   const W = rq(ops.reduce((s, o) => s + o.width, 0));
   const nw = ops.length;
@@ -223,7 +224,7 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const d0 = base.dropAllowance ?? R.dropAllowance;
   const dHem = hem ? rq(R.topAllowance + 2 * hem) : 0;
   const dropA = sv(ctx, "curtain.dropAllowance", { d: d0, top: R.topAllowance, hem, ...kindV }, Math.max(d0, dHem), cD);
-  const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : undefined;
+  const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : cat?.roll ?? undefined;
   // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
   const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
@@ -361,6 +362,18 @@ const repeatWhy = (rep: number, A: number) => (rep ? why("fabric.repeat", { r: r
 
 /** Combined curtain (owner 16.12, №439): the code's numbers behind the registry slots «combo.*» (version 1 = these). */
 export const COMBO = { mainRoll: 3, mainAdd: 0.2, bottomAdd: 0.2, trimAddPerPanel: 0.2, liningAdd: 0.3, tapeAddPerPanel: 0.2, linedWork: 1.5, minFold: 1.7, tapePasses: 2, joinPasses: 2, hemPasses: 1, trimPasses: 2 } as const;
+
+/**
+ * A supplier fabric of the price list (Angelo, Ridex…) is what its row says: tulle / curtain / blackout (owner 18.12); a role said
+ * in the item wins. Rows without a supplier keep the old way (the family of the name).
+ */
+function catalogRole(ctx: Ctx, name: string): { role: CurtainRole; roll: number | null } | null {
+  const d = name.trim() ? lookup(ctx.catalog, ["fabric"], name)?.item.data : undefined;
+  if (!d || typeof d.supplier !== "string") return null;
+  const k = d.blockKind;
+  const roll = typeof d.rollWidth === "number" && d.rollWidth > 0 ? d.rollWidth : null;
+  return k === "tulle" || k === "blackout" || k === "curtain" ? { role: k, roll } : null;
+}
 
 /** Roll width of a fabric in the catalog (`data.rollWidth`, m), or null. */
 function catalogRoll(ctx: Ctx, name: string): number | null {

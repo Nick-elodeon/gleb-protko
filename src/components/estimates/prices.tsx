@@ -148,7 +148,7 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
             <tbody>
               {rows.map((x) => (
                 <tr key={x.id} className={clsx("border-t border-line", !x.active && "opacity-50")}>
-                  <td className="w-48 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} />{x.data.discontinued === true && <Pill>{t("estsup.discontinued")}</Pill>}</td>
+                  <td className="w-48 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} />{x.data.discontinued === true && <Pill>{t("estsup.discontinued")}</Pill>}{x.data.priceCheck === true && <Pill>{t("estsup.check")}</Pill>}</td>
                   <td className="px-2"><TextCell label={t("estimates.prices.aliases")} disabled={ro} value={arr(x.data.aliases).join(", ")} onChange={(v) => void patch(x.id, { data: { aliases: v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 40) } })} /></td>
                   <td className="w-32 px-2">
                     <select aria-label={t("estimates.prices.kind")} className="w-full rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={String(x.data.blockKind ?? "curtain")} onChange={(e) => void patch(x.id, { data: { blockKind: e.target.value } })}>

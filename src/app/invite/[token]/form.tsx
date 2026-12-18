@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
 
-type Strings = { name: string; email: string; emailHint: string; password: string; repeat: string; passwordHint: string; mismatch: string; submit: string; network: string; short: string; needName: string };
+type Strings = { login: string; loginHint: string; name: string; email: string; emailHint: string; password: string; repeat: string; passwordHint: string; mismatch: string; submit: string; network: string; short: string; needName: string };
 
 /** Форма приёма: строки приходят готовыми с сервера на языке приглашения. После успеха человек уже вошёл: идём в его «Сегодня». */
-export function InviteForm({ token, kind, nameHint, s }: { token: string; kind: "join" | "reset"; nameHint: string; s: Strings }) {
+export function InviteForm({ token, kind, nameHint, login, s }: { token: string; kind: "join" | "reset"; nameHint: string; login?: string | null; s: Strings }) {
   const [name, setName] = useState(kind === "join" ? nameHint : "");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
@@ -38,6 +38,12 @@ export function InviteForm({ token, kind, nameHint, s }: { token: string; kind: 
             <input type="email" autoComplete="username" maxLength={120} className="input w-full" value={email} onChange={(e) => setEmail(e.target.value)} />
             <span className="mt-1 block text-small text-muted">{s.emailHint}</span></label>
         </>
+      )}
+      {kind === "reset" && login && (
+        // owner 18.12: without a login field the browser saved the new password under another person's email it remembered on this computer
+        <label className="block"><span className="label">{s.login}</span>
+          <input type="email" name="username" readOnly autoComplete="username" className="input w-full opacity-80" value={login} />
+          <span className="mt-1 block text-small text-muted">{s.loginHint}</span></label>
       )}
       <label className="block"><span className="label">{s.password}</span>
         <input type="password" required autoComplete="new-password" autoFocus={kind === "reset"} className="input w-full" value={pw} onChange={(e) => setPw(e.target.value)} />

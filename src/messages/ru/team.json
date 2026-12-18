@@ -6,6 +6,8 @@
   "team.accept.lead": "Вам открыт доступ: {job}. Задайте имя и пароль, и сразу попадёте в своё меню.",
   "team.accept.mismatch": "Пароли не совпадают.",
   "team.accept.name": "Ваше имя",
+  "team.accept.login": "Ваш логин для входа",
+  "team.accept.loginHint": "Входите с этим email и новым паролем.",
   "team.accept.password": "Пароль",
   "team.accept.passwordHint": "Не короче 10 знаков.",
   "team.accept.repeat": "Пароль ещё раз",

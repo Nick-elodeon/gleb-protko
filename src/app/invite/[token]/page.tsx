@@ -4,6 +4,8 @@ import { initLocale, withLocale } from "@/i18n/server";
 import { t } from "@/i18n";
 import { JOBS } from "@/lib/db/schema";
 import { InviteForm } from "./form";
+import { db, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Gleb Protko", robots: { index: false, follow: false }, referrer: "no-referrer" };
@@ -46,11 +48,14 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   }
   const inv = pre.invite;
   const known = (JOBS as readonly string[]).includes(inv.job);
+  // a password reset: show the login it is for, so the browser saves the password under the right email
+  const login = inv.kind === "reset" && inv.userId ? (await db().select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, inv.userId)))[0]?.email ?? null : null;
   return withLocale(pre.locale, () => (
     <Frame lang={pre.locale}>
       <h1 className="h2">{inv.kind === "reset" ? t("team.accept.resetTitle") : t("team.accept.title")}</h1>
       <p className="mt-1 text-body text-muted">{inv.kind === "reset" ? t("team.accept.resetLead", { name: inv.nameHint }) : t("team.accept.lead", { job: known ? JOB_KEY(inv.job) : "" })}</p>
-      <InviteForm token={token} kind={inv.kind} nameHint={inv.nameHint} s={{
+      <InviteForm token={token} kind={inv.kind} nameHint={inv.nameHint} login={login} s={{
+        login: t("team.accept.login"), loginHint: t("team.accept.loginHint"),
         name: t("team.accept.name"), email: t("team.accept.email"), emailHint: t("team.accept.emailHint"), password: t("team.accept.password"), repeat: t("team.accept.repeat"),
         passwordHint: t("team.accept.passwordHint"), mismatch: t("team.accept.mismatch"), submit: inv.kind === "reset" ? t("team.accept.submitReset") : t("team.accept.submit"),
         network: t("team.err.network"), short: t("team.err.shortPassword", { n: 10 }), needName: t("team.err.needName"),

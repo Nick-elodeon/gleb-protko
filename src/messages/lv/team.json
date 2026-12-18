@@ -6,6 +6,8 @@
   "team.accept.lead": "Jums atvērta piekļuve: {job}. Ievadiet vārdu un paroli, un uzreiz nokļūsiet savā izvēlnē.",
   "team.accept.mismatch": "Paroles nesakrīt.",
   "team.accept.name": "Jūsu vārds",
+  "team.accept.login": "Jūsu pieteikšanās e-pasts",
+  "team.accept.loginHint": "Piesakieties ar šo e-pastu un jauno paroli.",
   "team.accept.password": "Parole",
   "team.accept.passwordHint": "Vismaz 10 zīmes.",
   "team.accept.repeat": "Parole vēlreiz",

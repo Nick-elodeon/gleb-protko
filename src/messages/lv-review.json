@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7494,
-    "lvDraft": 7494,
+    "ru": 7496,
+    "lvDraft": 7496,
     "lvMissing": 0
   },
   "draft": {
@@ -6891,6 +6891,8 @@
     "team.accept.email": "draft",
     "team.accept.emailHint": "draft",
     "team.accept.lead": "draft",
+    "team.accept.login": "draft",
+    "team.accept.loginHint": "draft",
     "team.accept.mismatch": "draft",
     "team.accept.name": "draft",
     "team.accept.password": "draft",
@@ -8075,6 +8077,7 @@
     "tasks.templatesEditor.podzadacha2: 11 → 15",
     "tasks.types.srochno: 6 → 9",
     "team.accept.email: 26 → 36",
+    "team.accept.login: 19 → 25",
     "team.api.pickBusiness: 15 → 20",
     "team.err.network: 42 → 55",
     "team.invites.expired: 10 → 16",

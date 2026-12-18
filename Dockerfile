@@ -34,7 +34,7 @@ RUN /w/build/bin/whisper-cli -m /opt/whisper/ggml-small-q5_1.bin -f /w/samples/j
  && head -c 600 /tmp/jfk-small.json && grep -q '"t_dtw"' /tmp/jfk-small.json
 
 FROM node:22-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples ca-certificates tini libgomp1 libopenblas0-pthread && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libheif-examples poppler-utils ca-certificates tini libgomp1 libopenblas0-pthread && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 TZ=UTC
 COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli

@@ -24,3 +24,5 @@ export { estimateLearnerAgent } from "@/lib/estimates/learn";
 export { firstReplyAgent } from "@/lib/messaging/first-reply";
 export { replyLearnerAgent } from "@/lib/messaging/reply-learn";
 export { estimateAssistantAgent } from "@/lib/estimates/assistant";
+// «Прайс для смет»: чтение PDF / фото прайса поставщика → строки на проверку (ничего не пишется само).
+export { priceReaderAgent } from "@/lib/estimates/price-import";

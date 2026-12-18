@@ -299,7 +299,7 @@ export const rowKey = {
   montage: (p: Pick<PositionInput, "id">) => `${p.id}:m`,
 };
 
-const Q_LINE: Record<string, LineKey> = { ratio: "fabric", panels: "fabric", cut: "fabric", fabric_name: "fabric", no_size: "fabric", tape_add: "tape", tape_place: "tape", tape_price: "tape", tape_work: "tape", roman_rate: "work" };
+const Q_LINE: Record<string, LineKey> = { ratio: "fabric", panels: "fabric", cut: "fabric", fabric_name: "fabric", cut_missing: "fabric", no_size: "fabric", tape_add: "tape", tape_place: "tape", tape_price: "tape", tape_work: "tape", roman_rate: "work" };
 const Q_EXTRA: Record<string, string> = { brackets: "bracket", rail_colour: "rail", blind_fabric: "blind", blind_price: "blind", blind_colour: "blind", blind_system: "blind" };
 
 /** The row a question is about (a block line, an extra, the montage, the window), or null (delivery: the bar). */

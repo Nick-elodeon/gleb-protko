@@ -172,6 +172,12 @@ function fabricPrice(ctx: Ctx, name: string, over?: number, overDisc?: number): 
   const discountPct = overDisc ?? found?.discountPct ?? 0;
   return { price: price ?? 0, discountPct, needs: price === null };
 }
+/** A supplier fabric whose price list gives no cut: the roll price is taken (owner 18.12), and the assistant says so. */
+function cutMissingNote(ctx: Ctx, name: string, over?: number): string | null {
+  if (over !== undefined) return null;
+  const d = lookup(ctx.catalog, ["fabric"], name)?.item.data;
+  return d && typeof d.supplier === "string" && d.cutBuyCents == null && typeof d.rollBuyCents === "number" ? name : null;
+}
 function liningLine(ctx: Ctx, lining: string | boolean, A: number, ii: number): SmartLine {
   const name = typeof lining === "string" ? lining : "BO";
   const lf = lookup(ctx.catalog, ["fabric"], name);
@@ -291,6 +297,8 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     ? (hookPanels > 1 ? { t: "⌈{W} ÷ {N} × {h}⌉ × {N}", v: { W, N: hookPanels, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } } : { t: "⌈{W} × {h}⌉", v: { W, h: R.hooksPerM }, k: { h: "smart:hooksPerM" } })
     : { t: ops.map((_, i) => (panels > 1 ? `⌈{W${i + 1}} ÷ {N} × {h}⌉ × {N}` : `⌈{W${i + 1}} × {h}⌉`)).join(" + "), v: { ...Object.fromEntries(ops.map((o, i) => [`W${i + 1}`, o.width])), ...(panels > 1 ? { N: panels } : {}), h: R.hooksPerM }, k: { h: "smart:hooksPerM" } };
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
+  const cutMissing = cutMissingNote(ctx, it.fabric, it.price);
+  if (cutMissing) ctx.assumptions.push({ key: "cut_missing", position: ctx.pi, item: ii, text: why("ask.cutMissing", { fabric: cutMissing }) });
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
   const tapeFound = lookup(ctx.catalog, ["tape"], tapeLabel);
   const tapeP = it.tapePrice !== undefined ? { price: it.tapePrice, needs: false } : tapeFound?.price != null ? { price: tapeFound.price, needs: false } : priced(ctx, "tape:default");

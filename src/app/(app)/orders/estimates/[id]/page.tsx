@@ -34,7 +34,7 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
   const c = co.name ? co : SHEET_COMPANY;
   const requisites = [c.name, c.regNo && `Reģ. ${c.regNo}`, c.vatNo && `PVN ${c.vatNo}`].filter(Boolean).join(" · ");
   // The browser needs sale prices for the calculator; purchase prices only for those who see the cost section. Roman matrices stay on the server.
-  const cat = catalog.filter((c) => c.kind !== "roman_mech").map((c) => ({ ...c, cost: cost ? c.cost : null, data: { discount: c.data.discount, aliases: c.data.aliases, blockKind: c.data.blockKind } }));
+  const cat = catalog.filter((c) => c.kind !== "roman_mech").map((c) => ({ ...c, cost: cost ? c.cost : null, data: { discount: c.data.discount, aliases: c.data.aliases, blockKind: c.data.blockKind, rollSellCents: c.data.rollSellCents, cutSellCents: c.data.cutSellCents } }));
   // The editor draws its own head («← Сметы», number, status, client card); the right edge is kept for its round buttons.
   return (
     <div className="mx-auto w-full max-w-[1320px]">

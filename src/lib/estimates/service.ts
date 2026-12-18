@@ -16,6 +16,7 @@ import { cloneDoc, newDoc } from "./blank";
 import { EstimateDoc, LINE_KEYS, type CatalogItem, type EstimateRules, type EstimateStatus } from "./types";
 import seed from "./seed-catalog.json";
 import { SMART_CATALOG_SEED } from "./smart/catalog";
+import { ensureSupplierSeeds, SUPPLIER_SEED_VERSION } from "./supplier-price/service";
 import type { Estimate } from "../db/schema";
 
 /** The client's last paper estimate is «Tāme (424)» (07.12.2026): the panel continues the numbering. */
@@ -110,7 +111,7 @@ let seededVersion: string | null = null;
 /** Insert the bundled catalog (sheets + Tkalns) once per version; rows a person edited (`origin=manual`) are never touched. */
 export async function ensureCatalogSeeded(force = false): Promise<number> {
   const s = seed as { version: string; items: SeedItem[] };
-  const version = `${s.version}+smart-${SMART_CATALOG_SEED.length}`;
+  const version = `${s.version}+smart-${SMART_CATALOG_SEED.length}+sup-${SUPPLIER_SEED_VERSION}`;
   if (!force && seededVersion === version) return 0;
   // The smart fill's price codes (work:*, hook, tape:default, lining:default, montage:*, delivery:*, rail:*, bracket:*, runners:m,
   // bend, connector) and the 2024 Draper tape: every price the model writes is a catalog row the owner can edit.
@@ -124,6 +125,7 @@ export async function ensureCatalogSeeded(force = false): Promise<number> {
     const r = await db().insert(schema.estimateCatalog).values(rows.slice(k, k + 200)).onConflictDoNothing({ target: schema.estimateCatalog.code }).returning({ id: schema.estimateCatalog.id });
     n += r.length;
   }
+  n += await ensureSupplierSeeds();
   seededVersion = version;
   return n;
 }
@@ -565,7 +567,7 @@ export async function listCatalogAll(withCost: boolean): Promise<CatalogRow[]> {
       const cells = (r.data.cells as { cost?: number | null }[]).map((c) => ({ ...c, sell: c.cost != null ? Math.ceil((c.cost * rules.tkalnsMarkup) / 100) * 100 : null, cost: withCost ? c.cost ?? null : null }));
       return { ...r.data, cells };
     }
-    if (!withCost && "costColoured" in r.data) { const { costColoured: _c, ...rest } = r.data; void _c; return rest; }
+    if (!withCost && ("costColoured" in r.data || "rollBuyCents" in r.data)) { const { costColoured: _c, rollBuyCents: _r, cutBuyCents: _u, ...rest } = r.data; void _c; void _r; void _u; return rest; }
     return r.data;
   };
   return rows
@@ -586,6 +588,8 @@ export async function updateCatalogItem(id: string, patch: CatalogPatch, withCos
   if (patch.cost !== undefined && withCost) set.costCents = patch.cost;
   if (patch.active !== undefined) set.active = patch.active;
   if (patch.data) set.data = { ...cur.data, ...patch.data };
+  // a typed sell price of a row with a price formula (its own or its supplier's) is kept when the supplier rule is applied («изменено · вернуть расчёт»)
+  if (patch.price !== undefined && (typeof cur.data.supplier === "string" || typeof cur.data.priceFormula === "string")) set.data = { ...(set.data ?? cur.data), priceManual: true };
   // Tkalns: a new purchase price moves the sell price by the markup (the person can still type the sell price).
   if (cur.kind === "tkalns" && patch.cost !== undefined && withCost && patch.price === undefined && patch.cost !== null) {
     set.priceCents = Math.round(patch.cost * (await loadRules()).tkalnsMarkup);

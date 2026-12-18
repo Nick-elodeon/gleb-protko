@@ -13,6 +13,7 @@ import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS, type BlockKind, type CatalogKind, type EstimateRules } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
+import { ChangedMark, PriceFx, RollCutCells, SupplierPanel, type Rules } from "./supplier-price";
 import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { TULLE_HALF } from "@/lib/estimates/ux-chips";
 import { t } from "@/i18n";
@@ -29,10 +30,14 @@ const patternedOf = (x: CatalogRow) => typeof x.data.patterned === "boolean" ? x
 const SERVICE_KINDS: CatalogKind[] = ["service", "rail", "blind", "hardware"];
 const SERVICE_LABEL = (k: string) => ({ service: t("estimates.prices.kService"), rail: t("estimates.prices.kRail"), blind: t("estimates.prices.kBlind"), hardware: t("estimates.prices.kHardware") } as Record<string, string>)[k] ?? k;
 
-export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: { initialItems: CatalogRow[]; initialRules: EstimateRules; canWrite: boolean; canCost: boolean }) {
+export function PriceScreen({ initialItems, initialRules, initialSupplierRules = {}, canWrite, canCost }: { initialItems: CatalogRow[]; initialRules: EstimateRules; initialSupplierRules?: Rules; canWrite: boolean; canCost: boolean }) {
   const toast = useToast();
   const [items, setItems] = useState(initialItems);
   const [rules, setRules] = useState(initialRules);
+  const [supRules, setSupRules] = useState<Rules>(initialSupplierRules);
+  /** A row changed by the supplier endpoints (formula, reset, purchase price). */
+  const putItem = (r: CatalogRow) => setItems((xs) => xs.map((x) => (x.id === r.id ? r : x)));
+  const reloadItems = async () => { try { setItems((await api<{ items: CatalogRow[] }>("/api/estimates/catalog")).items); } catch (e) { toast.error(e); } };
   const [tab, setTab] = useState<Tab>("fabric");
   const [q, setQ] = useState("");
   const [showRemoved, setShowRemoved] = useState(false);
@@ -132,21 +137,23 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
       )}
 
 
+      {tab === "fabric" && <SupplierPanel items={items} rules={supRules} canWrite={canWrite && canCost} onRules={setSupRules} onItems={() => void reloadItems()} />}
       {tab === "fabric" && (
         <div className="card overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-small">
-            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th><Th r>{t("estimates.prices.sell")}</Th><Th r>{t("estimates.prices.steadyDiscount")}</Th>{canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th>{t("estux.pattern.col")}</Th><Th /></tr></thead>
+          <table className="w-full min-w-[1200px] text-small">
+            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th><Th r>{t("estimates.prices.sell")}</Th><Th r>{t("estsup.col.roll")}</Th><Th r>{t("estsup.col.cut")}</Th><Th r>{t("estimates.prices.steadyDiscount")}</Th>{canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th>{t("estux.pattern.col")}</Th><Th /></tr></thead>
             <tbody>
               {rows.map((x) => (
                 <tr key={x.id} className={clsx("border-t border-line", !x.active && "opacity-50")}>
-                  <td className="w-48 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} /></td>
+                  <td className="w-48 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} />{x.data.discontinued === true && <Pill>{t("estsup.discontinued")}</Pill>}</td>
                   <td className="px-2"><TextCell label={t("estimates.prices.aliases")} disabled={ro} value={arr(x.data.aliases).join(", ")} onChange={(v) => void patch(x.id, { data: { aliases: v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 40) } })} /></td>
                   <td className="w-32 px-2">
                     <select aria-label={t("estimates.prices.kind")} className="w-full rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={String(x.data.blockKind ?? "curtain")} onChange={(e) => void patch(x.id, { data: { blockKind: e.target.value } })}>
                       {BLOCK_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL(k)}</option>)}
                     </select>
                   </td>
-                  <td className="w-24 px-2"><NumCell label={t("estimates.prices.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} /></td>
+                  <td className="w-28 px-2"><span className="flex items-center gap-1"><NumCell label={t("estimates.prices.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} />{!ro && <PriceFx x={x} rules={supRules} canCost={canCost} onItem={putItem} />}</span><ChangedMark x={x} rules={supRules} ro={ro} onItem={putItem} /></td>
+                  <RollCutCells x={x} canCost={canCost} ro={ro} onItem={putItem} />
                   <td className="w-20 px-2"><NumCell label={t("estimates.prices.steadyDiscount")} disabled={ro} value={num(x.data.discount) || null} auto={0} max={100} onChange={(v) => void patch(x.id, { data: { discount: v ?? 0 } })} /></td>
                   {canCost && <td className="w-24 px-2"><NumCell label={t("estimates.prices.purchase")} money disabled={ro} value={x.cost} onChange={(v) => void patch(x.id, { cost: v })} /></td>}
                   <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollWidth")} disabled={ro} value={num(x.data.rollWidth)} max={10} onChange={(v) => void patch(x.id, { data: { rollWidth: v } })} /></td>
@@ -173,7 +180,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
                   <td className="w-56 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} /></td>
                   <td className="px-2"><TextCell label={t("estimates.prices.aliases")} disabled={ro} value={arr(x.data.aliases).join(", ")} onChange={(v) => void patch(x.id, { data: { aliases: v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 40) } })} /></td>
                   <td className="w-20 px-2"><TextCell label={t("estimates.ui.unit")} disabled={ro} value={x.unit} onChange={(v) => void patch(x.id, { unit: v })} /></td>
-                  <td className="w-24 px-2"><NumCell label={t("estimates.prices.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} /></td>
+                  <td className="w-28 px-2"><span className="flex items-center gap-1"><NumCell label={t("estimates.prices.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} />{!ro && <PriceFx x={x} rules={supRules} canCost={canCost} onItem={putItem} />}</span><ChangedMark x={x} rules={supRules} ro={ro} onItem={putItem} /></td>
                   {canCost && <td className="w-24 px-2"><NumCell label={t("estimates.prices.purchase")} money disabled={ro} value={x.cost} onChange={(v) => void patch(x.id, { cost: v })} /></td>}
                   <td className="w-16 px-2 text-center">{removeBtn(x)}</td>
                 </tr>

@@ -14,7 +14,8 @@
 import { useRef, useState } from "react";
 import clsx from "clsx";
 import { fmtMoney } from "@/lib/money";
-import { SELF_REF, withoutSelf, type PositionResult } from "@/lib/estimates/calc";
+import { findItem, SELF_REF, withoutSelf, type PositionResult } from "@/lib/estimates/calc";
+import { cutRollOf } from "@/lib/estimates/supplier-price/price";
 import { originalFx, type Fx } from "@/lib/estimates/formula";
 import type { BlockKind, EstimateRules, ExtraInput, LineInput, LineKey, PositionInput } from "@/lib/estimates/types";
 import { BLOCK_KINDS } from "@/lib/estimates/types";
@@ -500,9 +501,18 @@ function FabricChips({ p, pr, bi, ro, busy, set, catalog, onPattern, onSavePrice
   const fl = pr.blocks[bi]?.lines.find((l) => l.key === "fabric");
   const half = !!fl && Math.abs(fl.discount - TULLE_HALF) < 1e-9;
   const save = !ro && catalog && onSavePrice ? priceToSave(b, catalog) : null;
-  if (pat === null && !hasHalfChip(b) && !save) return null;
+  // a supplier fabric with a price for a cut AND a roll (owner 18.12): «срез» by default, «рулон» puts the roll's price in the line
+  const cr = !ro && catalog && b.lines.fabric.name ? cutRollOf(findItem(catalog, ["fabric"], b.lines.fabric.name)?.data) : null;
+  const onRoll = !!cr && !!fl && fl.price === cr.roll && b.lines.fabric.price !== null;
+  if (pat === null && !hasHalfChip(b) && !save && !cr) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-1" data-fabric-chips="">
+      {cr && (
+        <span className="inline-flex items-center gap-0.5" role="group" aria-label={t("estsup.line.label")} title={t("estsup.line.hint")} data-cut-roll="">
+          <button type="button" aria-pressed={!onRoll} disabled={busy} className={chipCls(!onRoll)} onClick={() => set((x) => { x.blocks[bi].lines.fabric.price = null; })}>{t("estsup.line.cut")}</button>
+          <button type="button" aria-pressed={onRoll} disabled={busy} className={chipCls(onRoll)} onClick={() => set((x) => { x.blocks[bi].lines.fabric.price = cr.roll; })}>{t("estsup.line.roll")}</button>
+        </span>
+      )}
       {pat !== null && onPattern && (
         <button type="button" aria-pressed={pat} disabled={ro || busy} className={chipCls(pat)} title={t("estux.pattern.hint")} data-chip="pattern"
           onClick={() => onPattern(bi, !pat)}>{t("estux.pattern.label")}</button>

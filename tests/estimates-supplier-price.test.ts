@@ -136,3 +136,63 @@ describe("assistant: the cut is not in the price list", () => {
     expect(suggestLines(said, cat).assumptions.some((a) => a.key === "cut_missing")).toBe(false);
   });
 });
+
+describe("Ridex price lists 2026 + 2025", () => {
+  const r26 = SUPPLIER_SEEDS.find((f) => f.supplier === "ridex" && f.version === "2026")!;
+  const r25 = SUPPLIER_SEEDS.find((f) => f.supplier === "ridex" && f.version === "2025")!;
+  const items = [...toItems(r26), ...toItems(r25)];
+  it("140 + 240 rows, no duplicates (name and code carry the width), 2025 marked «выведено», nothing removed", () => {
+    expect(r26.rows).toHaveLength(140);
+    expect(r25.rows).toHaveLength(240);
+    expect(items).toHaveLength(380);
+    expect(new Set(items.map((i) => i.code)).size).toBe(380);
+    expect(new Set(items.map((i) => i.name)).size).toBe(380);
+    expect(toItems(r25).every((i) => i.data.discontinued === true)).toBe(true);
+    expect(toItems(r26).some((i) => i.data.discontinued)).toBe(false);
+    expect(items.every((i) => i.data.supplier === "ridex")).toBe(true);
+  });
+  it("× 3 for a cut / roll pair; only a cut → no roll price; only a roll → the roll", () => {
+    const pair = items.find((i) => i.data.cutBuyCents != null && i.data.rollBuyCents != null)!;
+    expect(pair.price).toBe((pair.data.cutBuyCents as number) * 3);
+    expect(pair.data.rollSellCents).toBe((pair.data.rollBuyCents as number) * 3);
+    const cutOnly = items.find((i) => i.data.rollBuyCents == null)!;
+    expect(cutOnly.data.rollSellCents).toBeNull();
+    expect(cutOnly.price).toBe((cutOnly.data.cutBuyCents as number) * 3);
+    const roll = items.find((i) => i.data.cutBuyCents == null)!;
+    expect(roll.price).toBe((roll.data.rollBuyCents as number) * 3);
+  });
+  it("Marble FR: loaded with «проверить цену», price from the roll", () => {
+    const m = items.find((i) => i.name.startsWith("Ridex Marble FR"))!;
+    expect(m.data).toMatchObject({ priceCheck: true, rollBuyCents: 2740, cutBuyCents: null });
+    expect(String(m.data.note)).toMatch(/^проверить цену/);
+    expect(m.price).toBe(8220);
+  });
+  it("finds «Ridex Aria Plain», «Aria Plain»", () => {
+    const cat = [...BASE, ...items];
+    expect(lookup(cat, ["fabric"], "Ridex Aria Plain")?.item.name).toMatch(/^Ridex Aria Plain · /);
+    expect(lookup(cat, ["fabric"], "aria plain")?.item.name).toMatch(/^Ridex Aria Plain/);
+  });
+});
+
+describe("fabric role from the price list row", () => {
+  const cat = [...BASE, ...toItems(angelo)];
+  const run = (fabric: string, role?: "tulle" | "curtain" | "blackout") => suggestLines({ positions: [{ title: "T", windows: 1, multiply: false, openings: [{ width: 2.4, height: 2.6 }], items: [{ type: "curtain", fabric, ratio: 2, panels: 2, ...(role ? { role } : {}) }] }] }, cat);
+  const tulle = angelo.rows.find((r) => r.kind === "Тюль")!, dense = angelo.rows.find((r) => r.kind.startsWith("Плотные"))!, curt = angelo.rows.find((r) => r.kind === "Портьеры")!;
+  const nm = (r: typeof tulle) => `Angelo ${r.code}`;
+  const workOf = (res: ReturnType<typeof run>) => res.positions[0].lines.find((l) => l.kind === "work")?.price;
+  it("tulle / curtain / blackout from the row's kind (work rate follows the kind)", () => {
+    const rt = workOf(run(nm(tulle))), rc = workOf(run(nm(curt))), rb = workOf(run(nm(dense)));
+    expect(rt).toBe(300); // work:tulle
+    expect(rc).toBe(350); // dense
+    expect(rb).toBe(350);
+    // the roll width of the row is the drop width
+    expect(run(nm(curt)).positions[0].lines.find((l) => l.kind === "fabric")).toBeTruthy();
+  });
+  it("a role said in the item wins over the row", () => {
+    expect(workOf(run(nm(curt), "tulle"))).toBe(300);
+  });
+  it("«Elara …» still belongs to the old family (blackout, 2.8)", () => {
+    const fam = suggestLines({ positions: [{ title: "T", windows: 1, multiply: false, openings: [{ width: 2.4, height: 2.6 }], items: [{ type: "curtain", fabric: "Elara 12", ratio: 2, panels: 2 }] }] }, BASE);
+    expect(workOf(fam)).toBe(350);
+  });
+});

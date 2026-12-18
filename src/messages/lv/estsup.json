@@ -5,6 +5,7 @@
   "estsup.col.cut": "Cena par griezumu",
   "estsup.buy": "iepirkums",
   "estsup.noCut": "griezuma nav, ņem ruļļi",
+  "estsup.check": "pārbaudīt cenu",
   "estsup.discontinued": "izņemts no sortimenta",
   "estsup.sellPrice": "pārdošana",
   "estsup.panel.title": "{name}: cenas formula",

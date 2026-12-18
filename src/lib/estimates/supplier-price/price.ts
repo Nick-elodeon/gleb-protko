@@ -52,7 +52,8 @@ export function priceRow(data: Record<string, unknown>, cost: number | null, tex
     return sellOf(text, vars);
   };
   if (roll === null && cut === null) { const p = at(cost); return { price: p, cutSell: null, rollSell: null, cutMissing: false }; }
-  const cutSell = at(cut ?? roll), rollSell = at(roll ?? cut);
+  // no roll price in the list: there is no roll sell price (nothing to switch to)
+  const cutSell = at(cut ?? roll), rollSell = roll !== null ? at(roll) : null;
   return { price: cutSell, cutSell, rollSell, cutMissing: cut === null && roll !== null };
 }
 

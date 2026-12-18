@@ -13,6 +13,7 @@ import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS, type BlockKind, type CatalogKind, type EstimateRules } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
+import { PriceImport } from "./price-import";
 import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { TULLE_HALF } from "@/lib/estimates/ux-chips";
 import { t } from "@/i18n";
@@ -107,11 +108,13 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
             className={clsx("chip-btn rounded-full border px-3 py-1 text-small", tab === k ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>{label}</button>
         ))}
       </div>
+      {!ro && !catalogTab && <div><PriceImport items={items} canCost={canCost} onItems={setItems} /></div>}
       {catalogTab && (
         <div className="flex flex-wrap items-center gap-3">
           <input type="search" className="input max-w-sm" placeholder={t("estimates.prices.search")} aria-label={t("estimates.prices.search")} value={q} onChange={(e) => setQ(e.target.value)} />
           <label className="flex items-center gap-1.5 text-small"><input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} />{t("estimates.prices.showRemoved")}</label>
           {!ro && tab !== "roman" && <button type="button" className="btn-ghost" onClick={() => ask(tab === "service" ? "service" : (tab as CatalogKind), tab === "fabric" ? { data: { blockKind: "curtain" } } : {})}>+ {t("estimates.prices.add")}</button>}
+          {!ro && <PriceImport items={items} canCost={canCost} onItems={setItems} />}
           <span className="text-micro text-muted">{t("estimates.prices.count", { n: rows.length })}</span>
           {!ro && tab === "fabric" && q.trim() && rows.length > 0 && (
             <span className="inline-flex flex-wrap items-center gap-1.5" data-group-discount="">

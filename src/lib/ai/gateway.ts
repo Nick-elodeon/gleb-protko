@@ -206,9 +206,10 @@ export type GatewayCall = {
  * per-call human decision: `receipt_reader` parses only with `consent: true` + `attest: true` («only a receipt: no people,
  * no health») from the person who pressed the button (wave 5C). `estimate_assistant` sends only the photos of a sketch / measurements
  * the person attached to THAT request of a HomeStory estimate (checked to belong to the estimate or its order, re-encoded without
- * EXIF; owner 15.12). Everything else must declare `inlineImageAssetIds`.
+ * EXIF; owner 15.12). `estimate_price_reader` sends only the pages / photos of a supplier price list the person uploaded on «Прайс для
+ * смет» for this one reading (private assets tagged `estimate-prices`, re-encoded without EXIF; owner 18.12). Everything else must declare `inlineImageAssetIds`.
  */
-export const INLINE_IMAGE_AGENTS: ReadonlySet<string> = new Set<string>(["receipt_reader", "estimate_assistant"]);
+export const INLINE_IMAGE_AGENTS: ReadonlySet<string> = new Set<string>(["receipt_reader", "estimate_assistant", "estimate_price_reader"]);
 
 /** Every inline image is declared and each declared asset may be shown to a model. */
 async function inlineImagesAllowed(agentKey: string, ids: string[] | undefined, count: number): Promise<boolean> {

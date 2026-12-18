@@ -37,6 +37,7 @@ import ruEstuxe from "../messages/ru/estuxe.json";
 import ruEstux from "../messages/ru/estux.json";
 import ruEstmob from "../messages/ru/estmob.json";
 import ruEstprice from "../messages/ru/estprice.json";
+import ruEstsup from "../messages/ru/estsup.json";
 import lvCommon from "../messages/lv/common.json";
 import lvNav from "../messages/lv/nav.json";
 import lvShell from "../messages/lv/shell.json";
@@ -72,16 +73,17 @@ import lvEstuxe from "../messages/lv/estuxe.json";
 import lvEstux from "../messages/lv/estux.json";
 import lvEstmob from "../messages/lv/estmob.json";
 import lvEstprice from "../messages/lv/estprice.json";
+import lvEstsup from "../messages/lv/estsup.json";
 
 export type Locale = "ru" | "lv";
 export type Dict = Record<string, string>;
 
 /** Имена разделов в порядке подключения (тесты читают файлы по этому списку). */
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox", "channels", "dedupe", "push", "migration", "voice", "aireply", "formulas", "fxbar", "estpdf", "estuxe", "estux", "estmob", "estprice"] as const;
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers", "altegio", "content", "mail", "montage", "estimates", "series", "suppliers", "inbox", "channels", "dedupe", "push", "migration", "voice", "aireply", "formulas", "fxbar", "estpdf", "estuxe", "estux", "estmob", "estprice", "estsup"] as const;
 
 const merge = (...parts: Dict[]): Dict => Object.assign({}, ...parts);
 
 export const MESSAGES: Record<Locale, Dict> = {
-  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot, ruClients, ruOrders, ruTasks, ruBookings, ruTeam, ruMedia, ruNumbers, ruAltegio, ruContent, ruMail, ruMontage, ruEstimates, ruSeries, ruSuppliers, ruInbox, ruChannels, ruDedupe, ruPush, ruMigration, ruVoice, ruAireply, ruFormulas, ruFxbar, ruEstpdf, ruEstuxe, ruEstux, ruEstmob, ruEstprice),
-  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot, lvClients, lvOrders, lvTasks, lvBookings, lvTeam, lvMedia, lvNumbers, lvAltegio, lvContent, lvMail, lvMontage, lvEstimates, lvSeries, lvSuppliers, lvInbox, lvChannels, lvDedupe, lvPush, lvMigration, lvVoice, lvAireply, lvFormulas, lvFxbar, lvEstpdf, lvEstuxe, lvEstux, lvEstmob, lvEstprice),
+  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot, ruClients, ruOrders, ruTasks, ruBookings, ruTeam, ruMedia, ruNumbers, ruAltegio, ruContent, ruMail, ruMontage, ruEstimates, ruSeries, ruSuppliers, ruInbox, ruChannels, ruDedupe, ruPush, ruMigration, ruVoice, ruAireply, ruFormulas, ruFxbar, ruEstpdf, ruEstuxe, ruEstux, ruEstmob, ruEstprice, ruEstsup),
+  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot, lvClients, lvOrders, lvTasks, lvBookings, lvTeam, lvMedia, lvNumbers, lvAltegio, lvContent, lvMail, lvMontage, lvEstimates, lvSeries, lvSuppliers, lvInbox, lvChannels, lvDedupe, lvPush, lvMigration, lvVoice, lvAireply, lvFormulas, lvFxbar, lvEstpdf, lvEstuxe, lvEstux, lvEstmob, lvEstprice, lvEstsup),
 };

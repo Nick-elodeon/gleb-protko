@@ -1,0 +1,67 @@
+/**
+ * Supplier price lists as seed files (owner 18.12): Angelo Decor now, Ridex later — ONE line per file in SUPPLIER_SEEDS below. Every
+ * file has the same shape (`SupplierSeedFile`); rows are inserted once (by their stable code) and never overwritten: a row a person
+ * changed (`origin=manual`) or that exists already is skipped. The supplier's price rule (formula) is created once, too.
+ */
+import angelo from "./data/angelo-2026-10.json";
+
+export type SupplierSeedRow = {
+  /** Supplier key of the row; absent = the file's. */
+  supplier?: string;
+  code: string;
+  /** Name of the row; absent = «{Label} {code} · {width}». */
+  name?: string;
+  /** Russian kind of the price list: Портьеры / Плотные (BO) / Тюль (or the block kind itself). */
+  kind: string;
+  width_cm?: number | null;
+  weight_gsm?: number | null;
+  composition?: string | null;
+  /** Purchase price of a roll / of a cut, EUR (null / absent = not given in the price list). */
+  roll_buy: number | null;
+  cut_buy: number | null;
+  /** The section / collection of the price list. */
+  group?: string;
+  /** «Выведено»: the supplier no longer sells it (shown with a badge, never removed). */
+  discontinued?: boolean;
+  aliases?: string[];
+};
+export type SupplierSeedFile = {
+  supplier: string;
+  /** Name shown to people and in the row names: «Angelo», «Ridex». */
+  label: string;
+  /** The price list's edition: «2026-10-01». */
+  version: string;
+  /** Source of the prices (a note on the rows). */
+  src: string;
+  rows: SupplierSeedRow[];
+};
+
+/** Add a supplier price list: import its file and put it here. */
+export const SUPPLIER_SEEDS: SupplierSeedFile[] = [angelo as SupplierSeedFile];
+
+const BLOCK_KIND: Record<string, "curtain" | "blackout" | "tulle"> = { "портьеры": "curtain", "плотные (bo)": "blackout", "плотные": "blackout", "тюль": "tulle", curtain: "curtain", blackout: "blackout", tulle: "tulle" };
+export const blockKindOf = (kind: string) => BLOCK_KIND[kind.trim().toLowerCase()] ?? "curtain";
+const cents = (eur: number | null | undefined) => (typeof eur === "number" && Number.isFinite(eur) ? Math.round(eur * 100) : null);
+const widthText = (cm: number) => String(Number((cm / 100).toFixed(2)));
+
+export type SeedCatalogRow = { kind: "fabric"; code: string; name: string; unit: "m"; data: Record<string, unknown>; sort: number; supplier: string };
+
+/** A file's rows as catalog rows (prices are filled in by the supplier's rule, see ./apply.ts). */
+export function supplierRows(file: SupplierSeedFile): SeedCatalogRow[] {
+  return file.rows.map((r, i) => {
+    const supplier = r.supplier ?? file.supplier;
+    const width = r.width_cm ?? null;
+    const name = r.name ?? `${file.label} ${r.code}${width ? ` · ${width}` : ""}`;
+    const code = `fabric:${supplier} ${r.code.toLowerCase()}${width ? ` ${width}` : ""}`;
+    // «Angelo 2802» / «Ridex Aria» / «2802»: what a person says finds the row (smart/lookup matches a whole name or alias)
+    const aliases = [...new Set([r.code, `${file.label} ${r.code}`, ...(r.aliases ?? [])].map((a) => a.trim()).filter(Boolean))];
+    const data: Record<string, unknown> = {
+      blockKind: blockKindOf(r.kind), category: r.group ?? "", aliases, supplier, supplierRef: r.code, src: file.src, priceList: file.version,
+      rollBuyCents: cents(r.roll_buy), cutBuyCents: cents(r.cut_buy),
+      ...(width ? { rollWidth: Number(widthText(width)) } : {}),
+      ...(r.weight_gsm ? { weightGsm: r.weight_gsm } : {}), ...(r.composition ? { composition: r.composition } : {}),
+      ...(r.group ? { group: r.group } : {}), ...(r.discontinued ? { discontinued: true } : {}),
+    };
+    return { kind: "fabric", code, name, unit: "m", data, sort: 100 + i, supplier };
+  });
+}

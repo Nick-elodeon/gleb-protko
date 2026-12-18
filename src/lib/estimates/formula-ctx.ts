@@ -58,6 +58,10 @@ export const CTX_WORDS = {
   radd: { ru: "добавка_римской", lv: "romiešu_piemaksa", alias: [] },
   pmb: { ru: "монтаж_основа", lv: "montāžas_bāze", alias: [] },
   pur: { ru: "закупка", lv: "iepirkums", alias: [] },
+  // the price list of a supplier (0063): a roll / a cut in the supplier's price list, and the supplier's coefficient
+  roll: { ru: "цена_рулона", lv: "ruļļa_cena", alias: ["рулон"] },
+  cut: { ru: "цена_среза", lv: "griezuma_cena", alias: ["срез"] },
+  coef: { ru: "коэффициент", lv: "koeficients", alias: ["коэф"] },
   vat: { ru: "ндс", lv: "pvn", alias: [] },
   disc: { ru: "скидка", lv: "atlaide", alias: [] },
   list: { ru: "прайс", lv: "cenrādis", alias: [] },

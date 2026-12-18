@@ -171,6 +171,7 @@ const CASES: Record<string, Case> = {
   "estimates/catalog POST": pol({ b: () => ({ op: "create", kind: "fabric", name: "X" }) }),
   "estimates/catalog/import POST": pol({ form: () => ({ file: file("a.png") }) }),
   "estimates/catalog/import PUT": pol({ b: () => ({ op: "undo", created: [], updated: [] }) }),
+  "estimates/catalog/supplier POST": pol({ b: () => ({ op: "reset", id: "00000000-0000-4000-8000-000000000000" }) }),
   "estimates/formulas POST": pol({ b: () => ({ op: "request", id: "00000000-0000-4000-8000-000000000000", status: "done" }) }),
   "suppliers/price POST": pol({ b: () => ({ supplier: "anwis", product: "x", w: 1, h: 1 }) }),
   "suppliers/accounts POST": ownerOnly(() => ({ action: "check", supplier: "zaluzi" })),

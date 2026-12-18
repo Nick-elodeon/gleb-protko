@@ -1,0 +1,978 @@
+{
+ "supplier": "angelo",
+ "label": "Angelo",
+ "version": "2026-10-01",
+ "src": "Angelo Decor, price list 01.10.2026 (EUR, ex VAT, ex transport)",
+ "rows": [
+  {
+   "code": "2802",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 510,
+   "composition": "100%P",
+   "roll_buy": 15.2,
+   "cut_buy": null,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "C11",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 9.8,
+   "cut_buy": 15.7,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2880",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 365,
+   "composition": "100%P",
+   "roll_buy": 8.0,
+   "cut_buy": null,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2880",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "weight_gsm": 365,
+   "composition": "100%P",
+   "roll_buy": 9.4,
+   "cut_buy": 15.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2852",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 390,
+   "composition": "100%P",
+   "roll_buy": 8.2,
+   "cut_buy": 13.1,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2852A/B Digital Print",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 390,
+   "composition": "100%P",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1979",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 375,
+   "composition": "100%P",
+   "roll_buy": 7.4,
+   "cut_buy": 11.8,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1979",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 375,
+   "composition": "100%P",
+   "roll_buy": 8.6,
+   "cut_buy": 13.8,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2832",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 430,
+   "composition": "100%P",
+   "roll_buy": 8.9,
+   "cut_buy": 14.2,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2881",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "weight_gsm": 390,
+   "composition": "100%P",
+   "roll_buy": 9.6,
+   "cut_buy": 16.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2869",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 430,
+   "composition": "100%P",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2869",
+   "kind": "Портьеры",
+   "width_cm": 334,
+   "weight_gsm": 430,
+   "composition": "100%P",
+   "roll_buy": 12.5,
+   "cut_buy": 20.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2876",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 530,
+   "composition": "100%P",
+   "roll_buy": 12.0,
+   "cut_buy": 19.2,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1906",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 6.0,
+   "cut_buy": 9.6,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1906",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 6.6,
+   "cut_buy": 10.6,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1880",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 375,
+   "composition": "10%L90%P",
+   "roll_buy": 10.0,
+   "cut_buy": 16.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1880",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 375,
+   "composition": "10%L90%P",
+   "roll_buy": 12.3,
+   "cut_buy": 19.7,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "1880A/B Digital Print",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 375,
+   "composition": "10%L90%P",
+   "roll_buy": 14.2,
+   "cut_buy": 22.7,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2804",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 400,
+   "composition": "100%P",
+   "roll_buy": 8.6,
+   "cut_buy": null,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2906",
+   "kind": "Портьеры",
+   "width_cm": 340,
+   "weight_gsm": 375,
+   "composition": "100%P",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2893",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "weight_gsm": 450,
+   "composition": "100%P",
+   "roll_buy": 12.0,
+   "cut_buy": 19.2,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "60",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 220,
+   "composition": "100%P",
+   "roll_buy": 5.2,
+   "cut_buy": 8.3,
+   "group": "DIMOUT /HDP"
+  },
+  {
+   "code": "2034",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 430,
+   "composition": "3%linen, 97%Poly",
+   "roll_buy": 11.8,
+   "cut_buy": 18.9,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2034",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 430,
+   "composition": "3%linen, 97%Poly",
+   "roll_buy": 12.4,
+   "cut_buy": 19.8,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2061",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 510,
+   "composition": "75%Poly, 25% Viscose",
+   "roll_buy": 13.6,
+   "cut_buy": 21.8,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2068",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 430,
+   "composition": "100%Poly",
+   "roll_buy": 12.6,
+   "cut_buy": 20.2,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2068",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 430,
+   "composition": "100%Poly",
+   "roll_buy": 12.8,
+   "cut_buy": 20.5,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "HJ803",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 480,
+   "composition": "87%Poly, 13% Viscose",
+   "roll_buy": 12.2,
+   "cut_buy": 19.5,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "HJ803",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 480,
+   "composition": "87%Poly, 13% Viscose",
+   "roll_buy": 12.6,
+   "cut_buy": 20.2,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "HJ806",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 420,
+   "composition": "100%Poly",
+   "roll_buy": 11.8,
+   "cut_buy": 18.9,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "HJ806",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 420,
+   "composition": "100%Poly",
+   "roll_buy": 12.6,
+   "cut_buy": 20.2,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "HJ863",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 390,
+   "composition": "100%Poly",
+   "roll_buy": 10.0,
+   "cut_buy": 16.0,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "3005",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 370,
+   "composition": "100%Poly",
+   "roll_buy": 11.8,
+   "cut_buy": 18.9,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2088",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "weight_gsm": 320,
+   "composition": "100%Poly",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2083",
+   "kind": "Портьеры",
+   "width_cm": 280,
+   "weight_gsm": 390,
+   "composition": "100%Poly",
+   "roll_buy": 11.4,
+   "cut_buy": 18.2,
+   "group": "DCORATIVE"
+  },
+  {
+   "code": "2910",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 460,
+   "composition": "100%P",
+   "roll_buy": 12.0,
+   "cut_buy": 19.2,
+   "group": "99%BLACKOUT"
+  },
+  {
+   "code": "2905",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 480,
+   "composition": "100%P",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "99%BLACKOUT"
+  },
+  {
+   "code": "2911",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 440,
+   "composition": "100%P",
+   "roll_buy": 9.5,
+   "cut_buy": 15.2,
+   "group": "99%BLACKOUT"
+  },
+  {
+   "code": "2915",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 320,
+   "composition": "100%P",
+   "roll_buy": 8.0,
+   "cut_buy": null,
+   "group": "99%BLACKOUT"
+  },
+  {
+   "code": "2011",
+   "kind": "Плотные (BO)",
+   "width_cm": 300,
+   "weight_gsm": 135,
+   "composition": "100%P",
+   "roll_buy": 6.4,
+   "cut_buy": 10.3,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "3009",
+   "kind": "Плотные (BO)",
+   "width_cm": 305,
+   "weight_gsm": 265,
+   "composition": "100%P",
+   "roll_buy": 9.4,
+   "cut_buy": 15.0,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1052",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 250,
+   "composition": "100%P",
+   "roll_buy": 9.9,
+   "cut_buy": 15.8,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1059",
+   "kind": "Плотные (BO)",
+   "width_cm": 300,
+   "weight_gsm": 250,
+   "composition": "100%P",
+   "roll_buy": 12.2,
+   "cut_buy": 19.5,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "T633",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 265,
+   "composition": "100%P",
+   "roll_buy": 8.0,
+   "cut_buy": 11.8,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1035",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 265,
+   "composition": "100%P",
+   "roll_buy": 8.0,
+   "cut_buy": 11.8,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1056",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 9.3,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1056",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 11.2,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1056 col. 00 (White)",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 360,
+   "composition": "100%P",
+   "roll_buy": 13.1,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1000",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 265,
+   "composition": "100%P",
+   "roll_buy": 8.0,
+   "cut_buy": 11.8,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1001",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 9.3,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1001",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 300,
+   "composition": "100%P",
+   "roll_buy": 11.2,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1001 col. 01 (White)",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "weight_gsm": 360,
+   "composition": "100%P",
+   "roll_buy": 13.1,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1041",
+   "kind": "Плотные (BO)",
+   "width_cm": 280,
+   "weight_gsm": 310,
+   "composition": "100%P",
+   "roll_buy": 10.0,
+   "cut_buy": 16.0,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1041",
+   "kind": "Плотные (BO)",
+   "width_cm": 300,
+   "weight_gsm": 310,
+   "composition": "100%P",
+   "roll_buy": 10.6,
+   "cut_buy": 17.0,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1044",
+   "kind": "Плотные (BO)",
+   "width_cm": 330,
+   "weight_gsm": 320,
+   "composition": "100%P",
+   "roll_buy": 12.0,
+   "cut_buy": 19.2,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1044 (White)",
+   "kind": "Плотные (BO)",
+   "width_cm": 330,
+   "weight_gsm": 320,
+   "composition": "100%P",
+   "roll_buy": 13.3,
+   "cut_buy": null,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "1005",
+   "kind": "Плотные (BO)",
+   "width_cm": 300,
+   "weight_gsm": 160,
+   "composition": "100%P",
+   "roll_buy": 8.4,
+   "cut_buy": 13.5,
+   "group": "100%BLACKOUT /HDP"
+  },
+  {
+   "code": "27010",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 1.8,
+   "cut_buy": 3.0,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "VUAL white",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 1.8,
+   "cut_buy": 3.0,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "VUAL -NEW",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.4,
+   "cut_buy": 3.9,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "DOLLY",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.1,
+   "cut_buy": 3.4,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "JBNJ12",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "MH1",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.6,
+   "cut_buy": 5.8,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "JBNA104",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.6,
+   "cut_buy": 5.8,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "JBNA111",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.7,
+   "cut_buy": 7.5,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "JBNJ5",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.2,
+   "cut_buy": 6.3,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "JBNJ10",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.0,
+   "cut_buy": 6.4,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH19",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH18",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH17",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH16",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH Letter",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "XH Cloud",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.9,
+   "cut_buy": 4.6,
+   "group": "VUAL – BOOK-1"
+  },
+  {
+   "code": "76",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 2.5,
+   "cut_buy": 4.0,
+   "group": "VUAL – BOOK-2"
+  },
+  {
+   "code": "JW708",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.1,
+   "cut_buy": 5.0,
+   "group": "VUAL – BOOK-2"
+  },
+  {
+   "code": "703",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 1.9,
+   "cut_buy": 3.0,
+   "group": "VUAL – BOOK-2"
+  },
+  {
+   "code": "B01",
+   "kind": "Тюль",
+   "width_cm": 300,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.8,
+   "cut_buy": 6.1,
+   "group": "VUAL – BOOK-2"
+  },
+  {
+   "code": "CS2009-48-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2010-68-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2010-69-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2012-50-360",
+   "kind": "Тюль",
+   "width_cm": 360,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 5.0,
+   "cut_buy": 8.0,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-29-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.2,
+   "cut_buy": 6.7,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-32-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 6.8,
+   "cut_buy": 10.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-38-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 5.2,
+   "cut_buy": 8.3,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2012-75-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.6,
+   "cut_buy": 5.8,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-01-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.0,
+   "cut_buy": 6.4,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-27-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.0,
+   "cut_buy": 6.4,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-40-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.6,
+   "cut_buy": 7.4,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2018-68-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.8,
+   "cut_buy": 6.1,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2018-69-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.2,
+   "cut_buy": 6.7,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2012-01-360",
+   "kind": "Тюль",
+   "width_cm": 360,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 5.4,
+   "cut_buy": 8.6,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "WM3001-02-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "WM3001-07-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "WM3001-08-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 3.7,
+   "cut_buy": 5.9,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "WM2008-22-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.1,
+   "cut_buy": 6.6,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "WM2008-23-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.1,
+   "cut_buy": 6.6,
+   "group": "VUAL – BOOK PREMIUM"
+  },
+  {
+   "code": "CS2019-17-320",
+   "kind": "Тюль",
+   "width_cm": 320,
+   "weight_gsm": null,
+   "composition": "100%P",
+   "roll_buy": 4.9,
+   "cut_buy": 7.8,
+   "group": "VUAL – BOOK PREMIUM"
+  }
+ ]
+}

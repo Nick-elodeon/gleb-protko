@@ -17,7 +17,7 @@ import { newExtra } from "./blank";
 import { zoneForPlace } from "./rules";
 import type { EstimateResult } from "./calc";
 import { EstimateDoc, PositionInput, type BlockKind, type CatalogItem, type EstimateRules, type LineKey } from "./types";
-import type { BlindType, CurtainRole, Opening, SmartItem, SmartPosition } from "./smart/types";
+import type { BlindItem, BlindType, CurtainRole, Opening, SmartItem, SmartPosition } from "./smart/types";
 import type { AssistantChange } from "./assistant-types";
 import { denseTarget, DENSE_KINDS, namedDense, rowKind, type AttachKind } from "./attach";
 
@@ -97,6 +97,11 @@ const opSetMontage = z.object({
   pos: pos.optional(), priceEur: eurN.nullable().optional().meta({ description: "Цена монтажа позиции, €; null — по правилам" }),
   existingCornice: z.boolean().optional().meta({ description: "Позиция: вешаем на существующий карниз" }), addEur: eurN.optional().meta({ description: "Позиция: доплата к монтажу, €" }),
 });
+const opSetBlindChoice = z.object({
+  op: z.literal("setBlindChoice"), pos, item,
+  field: z.string().min(1).max(80).meta({ description: "Поле выбора жалюзи, как в facts.blind_cards[].fields[].field («монтаж», «управление», «цвет системы») или «цвет» для ткани; короткие слова и опечатки ок" }),
+  value: z.string().min(1).max(120).meta({ description: "Вариант этого поля, как сказал человек или как в списке options («B», «в проем», «SONA SNB 004 ivory»). Короткое слово/буква рядом с названием поля — это вариант (Б → B). Сервер сам найдёт его в каталоге; если вариантов несколько — спросит кнопками" }),
+});
 const opSetDelivery = z.object({
   op: z.literal("setDelivery"), mode: z.enum(["company", "client"]).optional().meta({ description: "company — доставляем мы, client — клиент заберёт сам" }),
   place: z.string().max(120).optional(), zone: z.string().max(40).optional(), priceEur: eurN.nullable().optional(),
@@ -115,7 +120,7 @@ const marks = { extra: z.boolean().optional().meta({ description: "true — эт
 /** What the model may answer with. */
 export const ModelOp = z.discriminatedUnion("op", [
   opFromDescription.extend(marks), opSetPosition.extend(marks), opRemovePosition.extend(marks), opCopyPosition.extend(marks), opAddItem.extend(marks),
-  opSetItem.extend(marks), opRemoveItem.extend(marks), opSetLine.extend(marks), opRemoveLine.extend(marks), opAddLine.extend(marks),
+  opSetItem.extend(marks), opSetBlindChoice.extend(marks), opRemoveItem.extend(marks), opSetLine.extend(marks), opRemoveLine.extend(marks), opAddLine.extend(marks),
   opSetMontage.extend(marks), opSetDelivery.extend(marks), opSetDiscount.extend(marks), opSetNotes.extend(marks),
 ]);
 export type ModelOp = z.infer<typeof ModelOp>;
@@ -129,7 +134,8 @@ export type AddPositionsOp = {
   /** The model was not available: the description was read by the simple parser (why, shown with the proposal). */
   note?: string | null;
 };
-type Pinned = { pid?: string; itemType?: string; blockKind?: string; /** addLine: the id of the block the line goes into (lining / trim). */ attachBlock?: string };
+type Pinned = { pid?: string; itemType?: string; blockKind?: string; /** addLine: the id of the block the line goes into (lining / trim). */ attachBlock?: string;
+  /** setBlindChoice: the catalog field / option the words were resolved to (server, `pinChoices`) and the value before. */ fieldId?: string; optionId?: string; before?: string | null };
 /** The client fields (the model gives them as top-level answer fields: those are the only ones its masked words are restored in). */
 export type SetClientOp = z.infer<typeof opSetClient>;
 /** What is stored and applied. */
@@ -165,7 +171,7 @@ export function pinOps(doc: EstimateDoc, ops: Exclude<ModelOp, { op: "fromDescri
     const p = doc.positions[op.pos - 1];
     if (!p) throw new OpError(t("estimates.assistant.err.pos", { n: op.pos }));
     const out: StoredOp = { ...op, pid: p.id } as StoredOp;
-    if (op.op === "setItem" || op.op === "removeItem") {
+    if (op.op === "setItem" || op.op === "removeItem" || op.op === "setBlindChoice") {
       const it = itemsOf(p)[op.item - 1];
       if (!it) throw new OpError(t("estimates.assistant.err.item", { n: op.item, pos: op.pos }));
       (out as Pinned).itemType = it.type;
@@ -199,6 +205,8 @@ export type ApplyEnv = {
   catalog: readonly CatalogItem[];
   /** Supplier blinds of a refilled input: re-priced for a new size (`before`) and looked up when said in words (server only). */
   blinds?: (input: SmartPosition, before: Opening[] | null) => Promise<void>;
+  /** One choice of a supplier-linked blind changed (монтаж, управление, цвет…): the supplier's price asked again (server only). */
+  blindChoice?: (it: BlindItem, fieldId: string, optionId: string) => Promise<void>;
 };
 
 // ------------------------------------------------------------------ lining / trim go INSIDE the curtain's block
@@ -365,8 +373,24 @@ async function applyOne(doc: EstimateDoc, op: StoredOp, env: ApplyEnv): Promise<
             if (b?.lines.fabric.sv) { b.lines.fabric.name = b.lines.fabric.sv.name; b.lines.fabric.price = b.lines.fabric.sv.price; }
           }
           setItemFields(it, op.set);
+          // a price said for a supplier-linked blind: the refill keeps the OLD price of the same link (the editor's hand price), so the line takes it first
+          if (it.type === "blind" && it.supplier && typeof op.set.priceEur === "number") {
+            const l = it.supplier;
+            const row = p.extras.find((e) => e.supplier && e.supplier.supplier === l.supplier && e.supplier.product === l.product && JSON.stringify(e.supplier.choices) === JSON.stringify(l.choices) && e.supplier.w === l.w && e.supplier.h === l.h);
+            if (row) { row.price = cents(op.set.priceEur); row.needs = null; }
+          }
         }
       }
+      await refill(doc, i, sized.input, p.smart?.input ? sized.before : null, env);
+      return;
+    }
+    case "setBlindChoice": {
+      const i = indexOf(doc, op.pid);
+      const p = doc.positions[i];
+      const sized = smartPositionWithSize(p);
+      const it = sized.input.items[op.item - 1];
+      if (!it || it.type !== "blind" || !it.supplier || !op.fieldId || !op.optionId || !env.blindChoice) throw new OpError("item");
+      await env.blindChoice(it, op.fieldId, op.optionId);
       await refill(doc, i, sized.input, p.smart?.input ? sized.before : null, env);
       return;
     }
@@ -529,7 +553,7 @@ const F = {
   note: () => t("estimates.assistant.f.note"),
 };
 
-function posLabel(p: PositionInput, n: number): string {
+export function posLabel(p: PositionInput, n: number): string {
   const w = t("estimates.assistant.w.pos", { n });
   return p.room.trim() ? `${w} · ${p.room.trim()}` : w;
 }

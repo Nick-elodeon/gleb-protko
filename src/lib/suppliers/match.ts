@@ -59,15 +59,15 @@ export type BlindMatch = {
 
 /** «SIMPLE 162 charcoal [59.18 m2]» → «SIMPLE 162 charcoal» (stock / group tails off). */
 export const colourLabel = (s: string) => s.replace(/\s*\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
-const tokens = (s: string) => colourLabel(s).toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\d]+/u).filter(Boolean);
-const isNum = (t: string) => /^\d+$/.test(t);
+export const tokens = (s: string) => colourLabel(s).toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\d]+/u).filter(Boolean);
+export const isNum = (t: string) => /^\d+$/.test(t);
 /** A said word matches a word of the catalog: equal, or a prefix of 4+ letters («charc» → «charcoal»), numbers exactly. */
-const same = (said: string, cat: string) => said === cat || (!isNum(said) && !isNum(cat) && said.length >= 4 && cat.startsWith(said));
+export const same = (said: string, cat: string) => said === cat || (!isNum(said) && !isNum(cat) && said.length >= 4 && cat.startsWith(said));
 
 /** Words that say what the text is, not which colour («ткань», «цвет», «audums», «blinds»). */
-const NOISE = new Set(["ткань", "ткани", "тканью", "цвет", "цвета", "цветом", "материал", "audums", "auduma", "audumu", "krāsa", "krāsā", "fabric", "colour", "color", "жалюзи", "плиссе", "плисе", "рулонные", "žalūzijas", "žalūzija", "plisē", "plise", "plisse", "rullo", "и", "с", "в", "un", "ar"]);
+export const NOISE = new Set(["ткань", "ткани", "тканью", "цвет", "цвета", "цветом", "материал", "audums", "auduma", "audumu", "krāsa", "krāsā", "fabric", "colour", "color", "жалюзи", "плиссе", "плисе", "рулонные", "žalūzijas", "žalūzija", "plisē", "plise", "plisse", "rullo", "и", "с", "в", "un", "ar"]);
 
-function colourHits(row: CatalogRow): ColourHit[] {
+export function colourHits(row: CatalogRow): ColourHit[] {
   const v = productView(row as SupplierProduct);
   const out: ColourHit[] = [];
   const seen = new Set<string>();

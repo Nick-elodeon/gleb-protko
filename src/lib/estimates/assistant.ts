@@ -32,6 +32,7 @@ import { calcEstimate } from "./calc";
 import { clonePosition } from "./blank";
 import { parseToDoc, reasonText, textNumbers } from "./parse";
 import { contextFor, getEstimate, saveEstimate, StaleEstimate } from "./service";
+import { catalogFacts, choiceChanges, applyBlindChoice, pinChoices, priceNotes, type ChoiceAsk } from "./assistant-catalog";
 import { applyOps, compactDoc, diffDocs, itemsOf, ModelOp, OpError, opNumbers, pinOps, usedPosition, type AddPositionsOp, type ApplyEnv, type StoredOp } from "./assistant-ops";
 import { ASSISTANT_HISTORY, ASSISTANT_MAX_IMAGES, ASSISTANT_MAX_TEXT, type AssistantChange, type AssistantHistoryItem, type AssistantImage, type AssistantKind, type AssistantProposal, type MethodProposal, type NumberProposal } from "./assistant-types";
 import type { CatalogItem, EstimateDoc, EstimateRules } from "./types";
@@ -62,6 +63,10 @@ export const AssistantOutput = z.object({
   clientAddress: z.string().max(240).default("").meta({ title: "Адрес клиента", description: "Только если сказано" }),
   rule: z.string().max(300).nullable().default(null).meta({ title: "Общее правило", description: "Только если просьба — общее правило для всех смет («MV всегда считай без запаса»), а не разовая правка этой сметы: короткое правило по-русски, до 200 знаков, без имён, адресов, телефонов. Иначе null" }),
   questions: z.array(z.string().max(240)).max(4).default([]).meta({ title: "Вопросы", description: "Только если разумного варианта нет совсем; неоднозначное делай самым вероятным способом с check у правки" }),
+  choices: z.array(z.object({
+    question: z.string().min(3).max(240).meta({ description: "Вопрос короткой фразой («Какой вариант монтажа G?»)" }),
+    options: z.array(z.string().min(1).max(80)).min(2).max(8).meta({ description: "Готовые варианты ТОЛЬКО из каталога (facts.blind_cards / catalog_candidates), как они там написаны" }),
+  })).max(3).default([]).meta({ title: "Вопросы с вариантами", description: "Если после поиска в каталоге реально неоднозначно: вопрос с кнопками-вариантами из каталога. Вместо открытого вопроса в questions" }),
   kind: z.enum(["edit", "lesson", "number", "method", "cannot"]).default("edit").meta({ title: "Что это за замечание", description: "edit — правка только этой сметы; lesson — как понимать описание (rule); number — одно число для новых смет (number); method — способ расчёта (method); cannot — способ расчёта, который нельзя записать формулой из facts.methods (cannot)" }),
   method: z.object({
     key: z.string().max(60).meta({ description: "Ключ правила расчёта из facts.methods" }),
@@ -92,6 +97,9 @@ export const ASSISTANT_RULES = [
   "Если просьба неоднозначна (какое окно? какая ткань? куда добавить?) — не останавливайся с вопросом: сделай самый вероятный вариант и у этой правки заполни check — одной фразой, что проверить («взял окно 1 — гостиная, там тюль»). questions — только если разумного варианта нет совсем (тогда правок может не быть). summary — одна строка: что будет сделано.",
   "Правку, о которой в просьбе не просили (делаешь заодно, потому что иначе смета будет неверной), помечай extra: true — человек увидит её отдельно под «Заодно». Лишнего не делай.",
   "Каждое замечание отнеси к одному виду kind: edit — разовая правка этой сметы (ops); lesson — как понимать описание (ops + rule); number — неверно одно число-коэффициент, которое должно стать правилом для новых смет (запас, крючков на метр, цена работы): ops для этой сметы + number (key из facts.coefficients, новое значение); method — неверен СПОСОБ расчёта (как считаются метры ткани, отрезы бархата, швы, проходы, лента, крючки, римская, монтаж, доставка, цена поставщика): method — key правила из facts.methods, formula — вся новая формула словами этого правила, was/now — было → стало словами, why; ops при этом не нужны (код сам пересчитает); cannot — способ расчёта, который нельзя выразить формулой из слов facts.methods (нужна доработка программы): cannot — что доработать. Формулу и число ты только ПРЕДЛАГАЕШЬ — применяет человек.",
+  "• ЖАЛЮЗИ ПОСТАВЩИКОВ — каталог. facts.blind_cards — карточка каждой жалюзи сметы: система, поля выбора (fields: field → options, current — что выбрано; «монтаж», «управление», «цвет системы»…), ткань (fabric: current, matching — цвета каталога по словам просьбы / families — семейства тканей). facts.catalog_candidates — найденное сервером по словам просьбы и истории чата: система, цвет и цена sellEur, посчитанная кодом по формуле поставщика (не со слов человека); catalog_search.not_in_catalog_words — слова просьбы, которых нет в каталоге. Сменить выбор у привязанной жалюзи (монтаж, управление, цвет ткани, цвет системы…) — setBlindChoice (pos, item, field, value): сервер сам найдёт поле и вариант и пересчитает цену у поставщика; у жалюзи без привязки к каталогу или другая ткань/система — setItem fabric / system.",
+  "• Никогда не отвечай «нет данных», «не хватает данных», «это опечатка?», «уточните», пока не проверил facts.blind_cards, catalog_candidates и facts.history. Букву или короткое слово рядом с названием поля — это вариант этого поля («монтаж на раму Б» → setBlindChoice field «монтаж», value «Б» → вариант B из options; «в проём» → тот вариант монтажа, где есть «в проем»). Если слова просьбы нашлись в каталоге — делай, не спрашивай. Если после поиска реально несколько равных вариантов (в каталоге нет слова из просьбы, есть похожие цвета; у поля G(белый) и G(чёрный)) — не открытый вопрос, а choices: вопрос + options из каталога, как написаны. Не подставляй похожий цвет вместо названного («ivory» → «cream» нельзя): назвал цвет, которого нет в каталоге, — спроси choices с реальными цветами этой ткани.",
+  "• Цена жалюзи: считает каталог по формуле поставщика (catalog_candidates[].sellEur, blind_cards[].sellEur), а не человек. Если человек назвал цену жалюзи — применяй её setItem priceEur как ручную, а в summary или check покажи обе: «вы назвали X €, по каталогу Y €» и объясни расхождение (система, цвет, размер, наценка); не принимай название цены за подтверждение, что каталог неверен. Не придумывай цены: только из просьбы и facts.",
   "facts.learned_rules — правила владельца из прошлых правок, соблюдай их. facts.examples — прошлые описания и как владелец оформил смету. facts.history — предыдущие сообщения этого чата (контекст: «нет, во второе окно» относится к прошлой просьбе). Если в facts есть repair — исправь именно это.",
 ].join("\n");
 
@@ -125,7 +133,7 @@ export function numberIssues(out: AssistantOutput, ctx: Pick<ContextPack, "facts
   if (ctx.images?.length) return [];
   const text = (ctx.untrusted ?? []).map((u) => u.text).join("\n");
   const known = [...textNumbers(text), ...textNumbers(text).filter((v) => v >= 100).map((v) => v / 1000),
-    ...textNumbers(JSON.stringify({ e: ctx.facts.estimate ?? null, o: ctx.facts.other_estimates ?? null }))];
+    ...textNumbers(JSON.stringify({ e: ctx.facts.estimate ?? null, o: ctx.facts.other_estimates ?? null, c: ctx.facts.catalog_candidates ?? null, b: ctx.facts.blind_cards ?? null }))];
   const has = (v: number) => v === 0 || known.some((n) => Math.abs(n - v) < 0.006);
   const issues: string[] = [];
   for (const x of opNumbers(out.ops)) if (!has(x.v)) issues.push(`${x.what} = ${x.v}: этого числа нет в просьбе`);
@@ -231,10 +239,12 @@ async function assistantFacts(e: Estimate, text: string, ctx: { rules: EstimateR
   const r = calcEstimate(e.doc, ctx.rules, ctx.catalog);
   const hints = await import("./learn").then((m) => m.parserHints(text, e.id)).catch((err) => { console.error("[estimate-assistant] hints", (err as Error).message); return null; });
   const history = await db().select({ text: A().text, proposal: A().proposal, status: A().status }).from(A()).where(eq(A().estimateId, e.id)).orderBy(desc(A().createdAt)).limit(6);
+  const blindFacts = await catalogFacts(e.doc, text, ctx.rules, { history: history.map((h) => h.text).reverse() });
   return {
     lessonIds: hints?.ids ?? [],
     facts: {
       estimate: { number: e.number, ...compactDoc(e.doc, r) },
+      ...blindFacts,
       fabrics: ctx.catalog.filter((c) => c.kind === "fabric").map((c) => c.name).slice(0, 120),
       cornices: [...new Set(ctx.catalog.filter((c) => c.kind === "rail").map((c) => c.name))].slice(0, 40),
       delivery_zones: ctx.rules.delivery.map((z) => ({ key: z.key, label: z.label, places: z.places.slice(0, 12) })),
@@ -279,6 +289,7 @@ export function applyEnv(rules: EstimateRules, catalog: readonly CatalogItem[]):
   return {
     rules, catalog,
     // as «Подобрать строки»: a supplier blind priced for the old size is re-priced, a blind said in words is looked up and priced
+    blindChoice: (it, fieldId, optionId) => applyBlindChoice(it, fieldId, optionId, { rules }),
     blinds: async (input, before) => {
       const m = await import("../suppliers/blinds").catch(() => null);
       if (!m) return;
@@ -289,9 +300,12 @@ export function applyEnv(rules: EstimateRules, catalog: readonly CatalogItem[]):
 }
 
 /** The model's answer → stored ops: numbers pinned to ids, the description parsed, copies made, the client fields. */
-async function resolve(e: Estimate, out: AssistantOutput, ctx: { rules: EstimateRules; catalog: readonly CatalogItem[]; userId: string | null; others: Estimate[]; lessonIds: string[] }): Promise<StoredOp[]> {
+async function resolve(e: Estimate, out: AssistantOutput, ctx: { rules: EstimateRules; catalog: readonly CatalogItem[]; userId: string | null; others: Estimate[]; lessonIds: string[]; asks?: ChoiceAsk[] }): Promise<StoredOp[]> {
   const plain = out.ops.filter((o): o is Exclude<ModelOp, { op: "fromDescription" } | { op: "copyPosition" }> => o.op !== "fromDescription" && o.op !== "copyPosition");
-  const ops: StoredOp[] = pinOps(e.doc, plain);
+  // a choice of a catalog field is looked up here (ambiguous → a question with buttons); a price the person said is shown beside the catalog's
+  const pinned = await pinChoices(e.doc, pinOps(e.doc, plain));
+  ctx.asks = pinned.asks;
+  const ops: StoredOp[] = await priceNotes(e.doc, pinned.ops, ctx.rules);
   for (const o of out.ops) {
     if (o.op !== "copyPosition") continue;
     const src = ctx.others.find((x) => x.number === o.estimate);
@@ -351,7 +365,7 @@ export async function proposeAssistant(id: string, req: { text: string; images: 
   const run = (repair?: string) => runAgent<AssistantInput, AssistantOutput>("estimate_assistant", entity, { ...input, ...(repair ? { repair } : {}) }, userActor(userId), { business: "homestory", noManualStep: true });
 
   const env = applyEnv(rules, catalog);
-  const rctx = { rules, catalog, userId, others, lessonIds };
+  const rctx: { rules: EstimateRules; catalog: readonly CatalogItem[]; userId: string | null; others: Estimate[]; lessonIds: string[]; asks?: ChoiceAsk[] } = { rules, catalog, userId, others, lessonIds };
   const attempt = async (o: AssistantOutput) => { const ops = await resolve(e, o, rctx); return { ops, after: await applyOps(e.doc, ops, env) }; };
   let out: AssistantOutput | null = null;
   let done: { ops: StoredOp[]; after: EstimateDoc };
@@ -380,14 +394,16 @@ export async function proposeAssistant(id: string, req: { text: string; images: 
   }
   const { ops, after } = done;
   const ra = calcEstimate(e.doc, rules, catalog), rb = calcEstimate(after, rules, catalog);
-  const changes = await markExtras(e.doc, ops, env, diffDocs(e.doc, after, ra, rb), (d) => calcEstimate(d, rules, catalog), ra);
+  const changes = [...await markExtras(e.doc, ops, env, diffDocs(e.doc, after, ra, rb), (d) => calcEstimate(d, rules, catalog), ra), ...choiceChanges(e.doc, ops)];
   const checks = [...new Set(ops.map((o) => ("check" in o && typeof o.check === "string" ? o.check.replace(/\s+/g, " ").trim() : "")).filter(Boolean))].slice(0, 4);
   const fill = ops.find((o): o is AddPositionsOp => o.op === "addPositions" && !!o.source);
   const summary = (out?.summary.trim() || (fill ? t("estimates.assistant.filled", { n: fill.positions.length }) : changes.length ? t("estimates.assistant.changed", { n: changes.length }) : t("estimates.assistant.nothing"))).replace(/\s+/g, " ").slice(0, 300);
   const rule = out?.rule?.replace(/\s+/g, " ").trim() || null;
+  const askChoices = [...(out?.choices ?? []), ...(rctx.asks ?? [])].map((c) => ({ question: c.question.trim(), options: [...new Set(c.options.map((x) => x.trim()).filter(Boolean))] })).filter((c) => c.question && c.options.length >= 2).slice(0, 3);
   const proposal: Omit<AssistantProposal, "id"> = {
     summary, changes, totalBefore: ra.totalWithDiscount, totalAfter: rb.totalWithDiscount, rule: rule && rule.length >= 4 ? { text: rule.slice(0, 300) } : null,
-    questions: (out?.questions ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 4), ...(checks.length ? { checks } : {}), rev: e.rev, status: "proposed", at: new Date().toISOString(), note: fill?.note ?? null,
+    questions: (out?.questions ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 4),
+    ...(askChoices.length ? { choices: askChoices } : {}), ...(checks.length ? { checks } : {}), rev: e.rev, status: "proposed", at: new Date().toISOString(), note: fill?.note ?? null,
   };
   Object.assign(proposal, await classify(e, out, req.text, { rules, userId, userName }));
   const [row] = await db().insert(A()).values({ estimateId: id, createdBy: userId, text: req.text, images: req.images, ops: ops as unknown[], proposal: proposal as unknown as Record<string, unknown>, rev: e.rev }).returning();

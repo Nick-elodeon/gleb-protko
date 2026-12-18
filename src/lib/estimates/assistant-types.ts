@@ -41,6 +41,8 @@ export type AssistantProposal = {
   rule: { text: string } | null;
   /** What the assistant needs to know to do it (shown under the proposal; the person answers with a new message). */
   questions: string[];
+  /** Questions with ready variants from the supplier catalog (buttons: a click sends the answer as the next message). Absent — none. */
+  choices?: { question: string; options: string[] }[];
   /**
    * An ambiguous request was done in its most likely way; each text says what to check («Проверьте: взял окно 1 — гостиная»). The
    * proposal is still applied with one click. Absent in proposals made before 16.12.

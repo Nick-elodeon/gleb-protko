@@ -234,7 +234,7 @@ export function AssistantPanel({ estimateId, empty, onClose, getRev, flush, onAp
             {mine("q", h.text, h.images)}
             <ProposalCard p={h.proposal} status={h.status} busy={acting === h.proposal.id} remember={remember[h.proposal.id] ?? false}
               onRemember={(v) => setRemember((x) => ({ ...x, [h.proposal.id]: v }))} onApply={() => void apply(h.proposal)} onDismiss={() => void dismiss(h.proposal)}
-              canRules={canRules} defaults={defaults[h.proposal.id] ?? false} onDefaults={(v) => setDefaults((x) => ({ ...x, [h.proposal.id]: v }))} onMethod={(scope) => void method(h.proposal, scope)}
+              canRules={canRules} defaults={defaults[h.proposal.id] ?? false} onDefaults={(v) => setDefaults((x) => ({ ...x, [h.proposal.id]: v }))} onMethod={(scope) => void method(h.proposal, scope)} onPick={(tx) => void send({ text: tx, ids: [] })}
               onUndo={h.status === "applied" && last === h.proposal.id ? () => { if (onUndoApply()) setLast(null); else toast.show({ text: t("estimates.asst.undoLate"), tone: "neutral" }); } : undefined} />
           </div>
         ))}
@@ -261,12 +261,13 @@ export function groupChanges(changes: AssistantChange[]): [string, AssistantChan
  * reading, the changes by window («Tills · пошив: 62,36 → 64,14 €», the «metres × price» behind «подробнее ▸»), what it does on the way
  * under «Заодно:», and [Применить] [Не надо] always in view (sticky). Status: «Ждёт подтверждения» / «Применено · Отменить» / «Отклонено».
  */
-export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss, onUndo, canRules = false, defaults = false, onDefaults, onMethod }: {
+export function ProposalCard({ p, status = "proposed", busy, remember, onRemember, onApply, onDismiss, onUndo, canRules = false, defaults = false, onDefaults, onMethod, onPick }: {
   p: AssistantProposal; status?: AssistantProposalStatus; busy: boolean; remember: boolean; onRemember: (v: boolean) => void; onApply: () => void; onDismiss: () => void;
   /** «Отменить» of the last applied proposal (one undo step for the whole apply). */ onUndo?: () => void;
   /** Owner / estimator: may make a method / a number a rule for all new estimates. */ canRules?: boolean;
   defaults?: boolean; onDefaults?: (v: boolean) => void;
   /** A method proposal: «Применить для всех новых смет» / «Только эта смета». */ onMethod?: (scope: "all" | "this") => void;
+  /** A variant button of a question with catalog choices: the answer goes as the next message. */ onPick?: (text: string) => void;
 }) {
   const [more, setMore] = useState(false);
   const done = status !== "proposed";
@@ -322,6 +323,17 @@ export function ProposalCard({ p, status = "proposed", busy, remember, onRemembe
         {p.questions.length > 0 && (
           <ul className="mt-2 list-disc space-y-0.5 pl-4 text-ink-2">{p.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
         )}
+        {p.choices?.map((c, i) => (
+          <div key={i} className="mt-2" data-choices="">
+            <p className="text-ink-2">{c.question}</p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {c.options.map((o) => (
+                <button key={o} type="button" disabled={done || busy || !onPick} onClick={() => onPick?.(`${c.question.replace(/\?\s*$/, "")}: ${o}`)}
+                  className="rounded-lg border border-line bg-white px-2.5 py-1 text-small text-ink hover:bg-stone disabled:opacity-50">{o}</button>
+              ))}
+            </div>
+          </div>
+        ))}
         {p.rule && !done && (
           <label className="mt-2.5 flex items-start gap-2 text-small text-ink-2">
             <input type="checkbox" className="mt-0.5" checked={remember} onChange={(e) => onRemember(e.target.checked)} />

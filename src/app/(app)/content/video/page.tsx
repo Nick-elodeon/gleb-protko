@@ -9,6 +9,7 @@ import { listProjects, projectDefaults, stylePackFor } from "@/lib/video-editor/
 import { EmptyState } from "@/components/ui/empty-state";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { VideoStart } from "./start";
+import { VideoScreen } from "./video-screen";
 import { ArchiveButton } from "./archive-button";
 import { getBrand } from "@/lib/posts";
 import { recentVideoMaterials } from "@/lib/video-editor/from-materials";
@@ -18,7 +19,7 @@ import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string; biz?: string; lang?: string; capLang?: string; speechLang?: string; brief?: string; archived?: string; mode?: string }> }) {
+export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string; biz?: string; lang?: string; capLang?: string; speechLang?: string; brief?: string; archived?: string; mode?: string; old?: string }> }) {
   const sp = await searchParams;
   const s = await guardNav("content");
   const flags = await loadFeatureFlags();
@@ -28,26 +29,31 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   // «Архив» (P2-14): archived projects are listed on their own tab and can be put back
   const archived = sp.archived === "1";
   const projects = (await listProjects(s, { business: scope === "all" ? null : scope, includeArchived: archived })).filter((p) => (p.status === "archived") === archived);
-  const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, { ...(await projectDefaults(b)), label: (await stylePackFor(b)).pack.label }] as const)));
-  const writable = new Set(businesses);
-  // The speech language follows the brand (the first of its languages), not a fixed «lv».
+  // The ONE screen «Видео» is the page. A link with content from Студия / Материалы (`?asset=…&brief=…`) or `?old=1` still opens the
+  // earlier start screen (prefilled), which hands over to the editor as before.
+  const linked = sp.old === "1" || !!(sp.asset || sp.brief || sp.capLang || sp.speechLang || sp.lang);
   const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));
-  const materials = businesses.length ? await recentVideoMaterials(s, 300) : [];
-  // the clip that talks is preselected as the main one (words the server already recognised); unknown = by length
-  const speech = await speechWordCounts(materials.map((m) => m.assetId)).catch(() => new Map<string, number>());
+  const defaults = linked ? Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, { ...(await projectDefaults(b)), label: (await stylePackFor(b)).pack.label }] as const))) : {};
+  const writable = new Set(businesses);
+  const materials = linked && businesses.length ? await recentVideoMaterials(s, 300) : [];
+  const speech = linked ? await speechWordCounts(materials.map((m) => m.assetId)).catch(() => new Map<string, number>()) : new Map<string, number>();
   return (
     <div className="space-y-5">
-      {businesses.length > 0 ? (
+      {businesses.length > 0 && !linked ? (
+        <VideoScreen businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preferred={sp.mode === "captions" || sp.mode === "montage" ? sp.mode : null} />
+      ) : businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString(), speechWords: speech.get(m.assetId), ...(m.lost ? { lost: true } : {}) }))}
           pre={{ assets: (sp.asset ?? "").split(",").filter(Boolean), biz: sp.biz, capLang: captionLangFromLink(sp), speechLang: speechLangFromLink(sp), brief: sp.brief, mode: sp.mode === "captions" || sp.mode === "montage" ? sp.mode : undefined }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}
-      <p className="text-sm text-muted" data-testid="video-intro">
-        Монтаж ролика: речь в текст, вырезы, титры, музыка
-        <InfoTip text={t("montage.start.wp1.whereVideo")} label="Куда идёт видео" />
-      </p>
+      {linked && (
+        <p className="text-sm text-muted" data-testid="video-intro">
+          Монтаж ролика: речь в текст, вырезы, титры, музыка
+          <InfoTip text={t("montage.start.wp1.whereVideo")} label="Куда идёт видео" />
+        </p>
+      )}
       <Link href="/content/video/music" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="video-music">
         <span><span className="block font-bold">Музыка</span><span className="block text-sm text-muted">Библиотека треков бизнеса и основной трек для новых роликов</span></span>
         <span className="btn-ghost shrink-0">Открыть</span>

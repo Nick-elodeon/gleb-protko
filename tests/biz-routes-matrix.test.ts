@@ -258,6 +258,8 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/genre POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/edl POST": none("видео-проект: сервисы `@/lib/montage` принимают сессию и сверяют предприятие проекта (tests/video-*.test.ts)"),
   "video/projects/[id]/export POST": none("видео-проект: сервис сверяет предприятие проекта"),
+  "video/job POST": none("задача «Видео»: права content.write по предприятию материала и pool.read проверяются в самой задаче (video-job.ts), до постановки в очередь"),
+  "video/publish POST": none("окно «Выложить»: startPublish сверяет предприятие (assertBiz) и право content.write по нему; видео — любой ролик, пост пишется в это предприятие; публикация — только отдельным approve поста"),
   "video/projects/[id]/link POST": none("видео-проект: сервис сверяет предприятие проекта и поста"),
   "video/projects/[id]/plan POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id] PATCH": none("видео-проект: сервис сверяет предприятие проекта"),

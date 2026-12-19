@@ -112,19 +112,18 @@ describe("P2-11: errors are human", () => {
   });
 });
 
-describe("P1-17 / P2-9: «+ Создать» has the video, the section tab is «Монтаж»", () => {
-  it("both menus offer montage and captions to the new-video start", () => {
+describe("«+ Создать» has ONE «Видео» entry, the section tab says «Видео»", () => {
+  it("both menus offer exactly one video entry (titles or montage are chosen on the screen itself)", () => {
     for (const list of [CREATE_ACTIONS, CREATE_ACTIONS_V2]) {
-      const hrefs = list.map((a) => a.href);
-      expect(hrefs).toContain("/content/video?mode=montage");
-      expect(hrefs).toContain("/content/video?mode=captions");
-      expect(list.find((a) => a.href === "/content/video?mode=captions")!.label).toBe("Видео: только титры");
-      expect(list.find((a) => a.href === "/content/video?mode=montage")!.more).toBeFalsy();
+      const vids = list.filter((a) => a.href.startsWith("/content/video"));
+      expect(vids.map((a) => a.href)).toEqual(["/content/video"]);
+      expect(vids[0].label).toBe("Видео");
+      expect(vids[0].more).toBeFalsy();
     }
     expect(CREATE_ACTIONS_V2[0].href).toBe("/content/studio?from=upload");
   });
-  it("video entries need the content.video flag and the right to write content", () => {
-    const v = CREATE_ACTIONS_V2.find((a) => a.href === "/content/video?mode=montage")!;
+  it("the video entry needs the content.video flag and the right to write content", () => {
+    const v = CREATE_ACTIONS_V2.find((a) => a.href === "/content/video")!;
     expect(createAllowed(v, "all", { flags: ["content.video"], actions: ["content.write"] })).toBe(true);
     expect(createAllowed(v, "all", { flags: [], actions: ["content.write"] })).toBe(false);
     expect(createAllowed(v, "all", { flags: ["content.video"], actions: [] })).toBe(false);
@@ -137,7 +136,7 @@ describe("P1-17 / P2-9: «+ Создать» has the video, the section tab is �
     expect(returnLabel("/content/plan?view=calendar")).toBe("План");
     expect(returnLabel("/content/calendar")).toBe("Календарь");
   });
-  it("the tab says «Монтаж», not a second «Видео»", () => {
-    expect(CONTENT_TABS.find((t) => t.href === "/content/video")!.label).toBe("Монтаж");
+  it("the tab says «Видео»", () => {
+    expect(CONTENT_TABS.find((t) => t.href === "/content/video")!.label).toBe("Видео");
   });
 });

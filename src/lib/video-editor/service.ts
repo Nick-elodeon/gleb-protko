@@ -304,6 +304,12 @@ async function transcriptOf(projectId: string, version: number): Promise<string>
   return d?.ok ? d.doc.words.map((w) => w.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : "";
 }
 
+/** What is said in the project's current version (for the caption of «Выложить» on the video screen); the person must see the project. */
+export async function projectTranscript(s: Session, projectId: string): Promise<string> {
+  const p = await getProject(s, projectId);
+  return transcriptOf(p.id, p.currentVersion);
+}
+
 /**
  * A new Reels post made from the editor gets its caption and hashtags from the speech of the video when the AI is connected;
  * otherwise (or on any failure) the draft stays empty for the person to fill. Never throws: the link must not depend on the AI.

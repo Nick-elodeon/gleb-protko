@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz, BIZ } from "@/lib/scope";
-import { seesMoney } from "@/lib/auth/can";
+import { can, seesMoney } from "@/lib/auth/can";
 import { fmt, dayLabel } from "@/lib/format";
 import { Icon } from "@/components/ui";
 import { CommandBar } from "@/components/command-bar";
@@ -47,6 +47,7 @@ import { t as tl } from "@/i18n";
 import { initLocale } from "@/i18n/server";
 import { HomeBoard, HomeComposer } from "@/components/today/content-home";
 import { homeContentProps } from "@/lib/content/home-props";
+import { VideoHomeCard } from "@/components/today/video-card";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +75,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     return <CloseDayScreen plan={dto} />;
   }
 
+  // «Видео» is the key feature: its card sits on the home of everybody who may make videos (flag content.video)
+  const videoCard = (await loadFeatureFlags())["content.video"] === true && biz.some((b) => can(session, "content.write", { business: b })) ? <VideoHomeCard /> : null;
+
   const header = (
     <header>
       <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
@@ -99,7 +103,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     const closeBiz = session.businesses.includes("homestory") ? "homestory" : "polar";
     // SMM: the content home (SA «Главная»: composer, «Ваша работа», two lists) above the day.
     const home = session.job === "smm" ? await homeContentProps(session, scope) : null;
-    if (home) return <div className="page-wide space-y-6">{header}{home.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}<HomeBoard key={home.board.scope} {...home.board} /><div className="max-w-xl"><MyDayView day={d} closeHref={null} /></div></div>;
+    if (home) return <div className="page-wide space-y-6">{header}{videoCard}{home.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}<HomeBoard key={home.board.scope} {...home.board} /><div className="max-w-xl"><MyDayView day={d} closeHref={null} /></div></div>;
     return <div className="page-wide max-w-xl space-y-4">{header}<MyDayView day={d} closeHref={session.job === "smm" ? null : `/?close=day&biz=${closeBiz}`} /></div>;
   }
 
@@ -146,6 +150,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={feedGroupParam(sp.f)}
         />
         {/* round 6: «Ждут вас» first — «Что создаём?» comes after what waits for the owner */}
+        {videoCard}
         {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         {home && <HomeBoard key={home.board.scope} {...home.board} />}
       </div>
@@ -160,6 +165,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   return (
     <div className="page-wide space-y-6">
       {header}
+      {videoCard}
       {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
       {home && <HomeBoard key={home.board.scope} {...home.board} />}

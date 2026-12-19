@@ -110,9 +110,8 @@ export const CREATE_ACTIONS: Action[] = [
   { href: "/crm/deals?new=1", get label() { return tl("nav.navConfig.sdelka"); }, icon: "deal" },
   { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
   { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
-  // P1-17: a video from the phone — montage or only captions — opens the new-video start with that path chosen
-  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
-  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
+  // ONE entry «Видео»: титры или монтаж выбираются на самом экране
+  { href: "/content/video", get label() { return tl("video.nav.video"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("video.nav.createHint"); } },
   // owner 13.12: a carousel — pick photos, say what to do, one button — the ONE carousel screen
   { href: "/content/carousel/new", get label() { return tl("content.carBrief.createCarousel"); }, icon: "carousel", flag: "content.plan", action: "content.write", get hint() { return tl("content.carBrief.createCarouselHint"); } },
   { href: "/content/studio?new=1", get label() { return tl("nav.navConfig.postIliStoris"); }, icon: "image", more: true },
@@ -155,7 +154,7 @@ export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
   { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
   { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
-  { href: "/content/video", get label() { return tl("content.wp4.nav.montage"); }, flag: "content.video" },
+  { href: "/content/video", get label() { return tl("video.nav.video"); }, flag: "content.video" },
   // owner 14.12: «+ Новый пост» is a visible button at the right end of the row (the all-formats creation screen, formerly «Новый пост (все форматы)» under «Ещё»)
   { href: "/content/studio", get label() { return tl("nav.navConfig.newPost"); }, cta: true },
   { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue", more: true },
@@ -262,8 +261,7 @@ export const isInMoreV2 = (more: V2Item[], path: string) => more.some((it) => is
 export const CREATE_ACTIONS_V2: Action[] = [
   { href: "/content/studio?from=upload", get label() { return tl("nav.navConfig.postIzFoto"); }, icon: "image" },
   { href: "/content/carousel/new", get label() { return tl("content.carBrief.createCarousel"); }, icon: "carousel", flag: "content.plan", action: "content.write", get hint() { return tl("content.carBrief.createCarouselHint"); } },
-  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
-  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
+  { href: "/content/video", get label() { return tl("video.nav.video"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("video.nav.createHint"); } },
   { href: "/tasks?new=1", get label() { return tl("nav.navConfig.zadacha"); }, icon: "task" },
   { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
   { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat" },
@@ -292,7 +290,7 @@ export const ALL_SECTIONS: AllSection[] = [
     { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
     { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" }, { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
     { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" }, { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue" },
-    { href: "/content/video", get label() { return tl("content.wp4.nav.montage"); }, flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
+    { href: "/content/video", get label() { return tl("video.nav.video"); }, flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
   { id: "ads", get title() { return tl("common.common.reklama"); }, needs: "ads", rows: [
     { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); } }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, needs: "lab" },
     { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); } }, { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); } },

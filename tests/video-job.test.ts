@@ -11,7 +11,7 @@ import { useTestEnv, resetDb } from "./setup-db";
 useTestEnv();
 process.env.WHISPER_NO_DB_LOCK = "1";
 
-const fm = { started: 0, polls: 0, busy: 0, fail: false };
+const fm = { started: 0, polls: 0, busy: 0, fail: false, assetId: "a-1", projectId: "p-1", version: 1 };
 vi.mock("@/lib/video-editor/from-materials", async () => { const { HttpError } = await import("@/lib/auth"); return {
   preflightMainOriginal: vi.fn(async () => undefined),
   startFromMaterials: vi.fn(() => {
@@ -22,7 +22,7 @@ vi.mock("@/lib/video-editor/from-materials", async () => { const { HttpError } =
     fm.polls++;
     if (fm.fail) return { status: "error", startedAt: 0, message: "ИИ недоступен", elapsedSec: 1 };
     if (fm.polls < 2) return { status: "running", stage: "choose", progress: 0.5, startedAt: 0, elapsedSec: 1 };
-    return { status: "done", startedAt: 0, elapsedSec: 3, result: { assetId: "a-1", projectId: "p-1", url: "/content/video/p-1", seconds: 30, words: 40, summary: "ok" } };
+    return { status: "done", startedAt: 0, elapsedSec: 3, result: { assetId: fm.assetId, projectId: fm.projectId, version: fm.version, url: "/content/video/p-1", seconds: 30, words: 40, summary: "ok" } };
   }),
 }; });
 
@@ -93,7 +93,7 @@ beforeEach(async () => {
   await D().insert(S().users).values([{ id: OWNER, email: "j@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }] as never);
   await flags.setFeatureFlag("content.video", true);
   heard.words = WORDS; heard.calls = 0; heard.failed = undefined; heard.wait = 0;
-  fm.started = 0; fm.polls = 0; fm.busy = 0; fm.fail = false;
+  fm.started = 0; fm.polls = 0; fm.busy = 0; fm.fail = false; fm.assetId = "a-1"; fm.projectId = "p-1"; fm.version = 1;
 });
 
 describe("captions: готовый ролик 9:16 с вшитыми титрами → в пул", () => {
@@ -195,7 +195,9 @@ describe("montage: существующая сборка за той же зад
     const j = await vj.startVideoJob(owner(), input);
     const st = await done(j.jobId, 30_000);
     expect(st.status, st.error).toBe("done");
-    expect(st.result).toMatchObject({ assetId: "a-1", projectId: "p-1", url: "/content/video/p-1", seconds: 30, words: 40 });
+    // nothing to burn (no words in the project): the build's draft is handed over with a note, never failed
+    expect(st.result).toMatchObject({ assetId: "a-1", projectId: "p-1", url: "/content/video/p-1", seconds: 30, words: 40, captioned: false });
+    expect(st.result!.note).toMatch(/без титров/);
     expect(fm.started).toBe(1);
   }, 40_000);
   it("сервер занят другой сборкой: ждём и запускаем, не падаем", async () => {
@@ -211,4 +213,62 @@ describe("montage: существующая сборка за той же зад
     expect(st.status).toBe("failed");
     expect(st.error).toBe("ИИ недоступен");
   }, 40_000);
+});
+
+describe("montage: готовый MP4 с вшитыми титрами", () => {
+  const input = { mode: "montage" as const, business: "polar" as const, materialIds: ["00000000-0000-4000-8000-000000000001"], language: "lv" as const, request: "собери ролик", aiConsent: true, speechConsent: true };
+  const words = WORDS.map(({ text, start, end }) => ({ text, start, end }));
+  async function draft() {
+    const a = await material();
+    await D().update(S().materialItems).set({ title: "Сборка: Лёд" }).where(eq(S().materialItems.id, a.materialId));
+    fm.assetId = a.id;
+    return a;
+  }
+  it("монтаж → титры (слова берутся из проекта, не распознаются заново) → новый материал «Монтаж: …»; проценты 70–100 на титрах", async () => {
+    const a = await draft();
+    const [p] = await D().insert(S().videoProjects).values({ business: "polar", title: "t", currentVersion: 1 } as never).returning();
+    await D().insert(S().videoVersions).values({ projectId: p.id, version: 1, doc: { words: WORDS } } as never);
+    fm.projectId = p.id;
+    const seen: number[] = [];
+    const j = await vj.startVideoJob(owner(), { ...input, request: "по словам из проекта" });
+    for (;;) { const st = vj.videoJobState(j.jobId, OWNER)!; if (st.stage === "captions" && st.status === "working") seen.push(st.percent); if (st.status !== "queued" && st.status !== "working") break; await new Promise((r) => setTimeout(r, 20)); }
+    const st = vj.videoJobState(j.jobId, OWNER)!;
+    expect(st.status, st.error).toBe("done");
+    expect(seen.every((x) => x >= 70 && x <= 99)).toBe(true);
+    const r = st.result!;
+    expect(r.captioned).toBe(true);
+    expect(r.assetId).not.toBe(a.id);
+    expect(r.words).toBe(WORDS.length);
+    expect(heard.calls).toBe(0);
+    const [m] = await D().select().from(S().materialItems).where(eq(S().materialItems.id, r.materialId!));
+    expect(m.title).toBe("Монтаж: Лёд"); expect(m.state).toBe("ready"); expect(m.business).toBe("polar");
+    const asset = (await assets.getAsset(r.assetId))!;
+    const { objectToFile } = await import("@/lib/storage");
+    const file = await objectToFile(asset.storageKey, "/tmp");
+    expect(asset.width).toBe(1080); expect(asset.height).toBe(1920);
+    expect(bright(file, 1.2, [0.66, 0.8])).toBeGreaterThan(0.004);
+    expect(bright(file, 0.1, [0.66, 0.8])).toBe(0);
+    expect(m.id).not.toBe((await D().select().from(S().materialItems).where(eq(S().materialItems.assetId, a.id)))[0].id);
+  }, 120_000);
+  it("нет речи в монтаже → отдаём монтаж без титров, done + note, нового материала нет", async () => {
+    const a = await draft();
+    const j = await vj.startVideoJob(owner(), { ...input, request: "тишина" }, { montageWords: async () => [] });
+    const st = await done(j.jobId, 30_000);
+    expect(st.status).toBe("done");
+    expect(st.result).toMatchObject({ assetId: a.id, captioned: false });
+    expect(st.result!.note).toMatch(/без титров/);
+    expect(await D().select().from(S().materialItems).where(eq(S().materialItems.title, "Монтаж: Лёд"))).toHaveLength(0);
+  }, 40_000);
+  it("«без титров» (captions:false) — не жжём; жжение упало — тоже done без титров", async () => {
+    const a = await draft();
+    const j = await vj.startVideoJob(owner(), { ...input, request: "без титров", captions: false }, { montageWords: async () => { throw new Error("must not be read"); } });
+    expect((await done(j.jobId, 30_000)).result).toMatchObject({ assetId: a.id, captioned: false });
+    fm.polls = 0;
+    // a source file the burner cannot read → the montage is still handed over
+    await D().update(S().assets).set({ storageKey: "pool/none/missing.mp4" }).where(eq(S().assets.id, a.id));
+    const k = await vj.startVideoJob(owner(), { ...input, request: "битый файл" }, { montageWords: async () => words });
+    const st = await done(k.jobId, 30_000);
+    expect(st.status).toBe("done");
+    expect(st.result).toMatchObject({ assetId: a.id, captioned: false });
+  }, 80_000);
 });

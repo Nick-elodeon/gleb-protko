@@ -2,8 +2,9 @@
  * «Видео» — ONE server task for a finished reel (owner 19.12: «не надо нагружать телеграм, всё в сервисе»; no browser, no editor):
  *   mode `captions` — a pool video → speech on our server (whisper.cpp / the brand's engines, `recogniseMainOnServer`) → ASS → ffmpeg burns
  *                      the captions in → 1080×1920 30 fps MP4 with the sound normalised → a NEW pool material of the same business;
- *   mode `montage`  — the existing build (from-materials.ts, not rewritten): the task starts it, follows its stage/percent and hands its
- *                      result (pool draft + project) back in the same shape.
+ *   mode `montage`  — the existing build (from-materials.ts, not rewritten): the task starts it and follows it (0–70 %), then burns the
+ *                      build's own words into its result (70–100 %, no second recognition) → a NEW pool material «Монтаж: …». No speech /
+ *                      «без титров» / a failed burn → the build's draft is handed over without captions (`captioned:false` + `note`), never failed.
  * Status: queued → working → done | failed, with `stage` and `percent` for a progress bar. Storage of state: in the server's memory, exactly
  * like from-materials (a restart loses only the status; the result already sits in the pool). The result lies in the pool, never in a post
  * (a post is made by the existing «Выложить» step from that material).
@@ -30,7 +31,7 @@ import { burnCaptions } from "./burn-captions";
 type Lang = "lv" | "ru" | "en";
 export type VideoJobMode = "captions" | "montage";
 export type VideoJobStatus = "queued" | "working" | "done" | "failed";
-export type VideoJobStage = "queued" | "prepare" | "speech" | "choose" | "render" | "save" | "plaques";
+export type VideoJobStage = "queued" | "prepare" | "speech" | "choose" | "render" | "save" | "plaques" | "captions";
 
 export type CaptionsInput = { mode: "captions"; business: Business; materialId: string;
   /** the language people speak in the video; absent = whisper detects it */
@@ -42,8 +43,10 @@ export type VideoJobInput = CaptionsInput | MontageInput;
 
 export type VideoJobResult = {
   assetId: string; url: string; seconds: number; words: number;
-  /** captions: the new pool material */ materialId?: string; cards?: number;
-  /** montage: the project in the editor and what the build said */ projectId?: string; summary?: string };
+  /** the new pool material (captions: «Титры: …», montage: «Монтаж: …») */ materialId?: string; cards?: number;
+  /** montage: true when the captions are in the picture; false = the montage is handed over without them, `note` says why */ captioned?: boolean; note?: string;
+  /** montage: the project in the editor and what the build said */ projectId?: string; summary?: string;
+  /** montage: the ready MP4 with the captions burned in (a new pool material «Монтаж: …»); absent = the draft of the build, no captions (see the note) */ };
 
 export type VideoJobView = { id: string; mode: VideoJobMode; status: VideoJobStatus; stage: VideoJobStage; percent: number; note?: string;
   /** place in the line while `queued` (1 = next) */ position?: number; elapsedSec: number; result?: VideoJobResult; error?: string };
@@ -57,7 +60,8 @@ export function jobPercent(mode: VideoJobMode, stage: VideoJobStage, part = 0): 
   const p = Math.min(1, Math.max(0, part || 0));
   const bands: Record<VideoJobMode, Partial<Record<VideoJobStage, [number, number]>>> = {
     captions: { queued: [0, 0], prepare: [0, 5], speech: [5, 55], render: [55, 95], save: [95, 99] },
-    montage: { queued: [0, 0], prepare: [0, 12], speech: [12, 40], choose: [40, 58], render: [58, 84], save: [84, 94], plaques: [94, 99] },
+    // the build is 0–70 %, burning the captions into its result 70–100 %
+    montage: { queued: [0, 0], prepare: [0, 8], speech: [8, 28], choose: [28, 40], render: [40, 58], save: [58, 66], plaques: [66, 70], captions: [70, 99] },
   };
   const [a, b] = bands[mode][stage] ?? [0, 0];
   return Math.round(a + (b - a) * p);
@@ -122,10 +126,13 @@ export function openVideoJob(userId: string): string | null {
 // ------------------------------------------------------------------ start
 
 export type VideoJobDeps = {
+  /** words of a finished montage on ITS timeline (the build already recognised them); default: the project version the build saved */
+  montageWords?: (r: { projectId: string; version: number }) => Promise<CapWordLike[]>;
   /** words of a 16 kHz mono sound; default: the server engines (stored words → whisper.cpp / the brand's cloud engine) */
   recognise?: (c: { pcm: Float32Array; assetId: string; materialId: string }, o: { business: Business; language: Lang | undefined; userId: string; signal: AbortSignal; onProgress: (p: number) => void }) => Promise<{ words: Word[]; failed?: string }>;
 };
 
+type CapWordLike = { text: string; start: number; end: number };
 type PoolVideo = { m: typeof schema.materialItems.$inferSelect; a: typeof schema.assets.$inferSelect };
 
 async function poolVideo(s: Session, materialId: string): Promise<PoolVideo> {
@@ -166,7 +173,7 @@ export async function startVideoJob(s: Session, input: VideoJobInput, deps: Vide
     if (input.request.trim().length < 3 && !input.keepWhole) throw new HttpError(400, "Напишите, что смонтировать (хотя бы несколько слов).");
     const fm = await import("./from-materials");
     await fm.preflightMainOriginal(s, { materialIds: input.materialIds, mainId: input.mainId, keepWhole: input.keepWhole });
-    run = (j) => runMontage(s, input, j);
+    run = (j) => runMontage(s, input, j, deps);
   }
   const id = randomUUID();
   const ac = new AbortController();
@@ -240,7 +247,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const MONTAGE_POLL_MS = 2000;
 export const MONTAGE_BUSY_WAIT_MS = 5000;
 
-async function runMontage(s: Session, input: MontageInput, j: Job): Promise<void> {
+async function runMontage(s: Session, input: MontageInput, j: Job, deps: VideoJobDeps): Promise<void> {
   const id = j.id, signal = j.ac.signal;
   const fm = await import("./from-materials");
   const fmInput = { business: input.business, materialIds: input.materialIds, language: input.language, request: input.request, aiConsent: input.aiConsent, speechConsent: input.speechConsent,
@@ -262,13 +269,51 @@ async function runMontage(s: Session, input: MontageInput, j: Job): Promise<void
     const st = fm.fromMaterialsState(fmId, s.userId);
     if (!st) throw new HttpError(500, "Сборка потерялась (сервер перезапускался?). Запустите ещё раз.");
     if (st.status === "error") throw new HttpError(500, st.message);
-    if (st.status === "done") {
-      const r = st.result;
-      finish(id, { status: "done", stage: "save", percent: 100, note: undefined,
-        result: { assetId: r.assetId, projectId: r.projectId, url: r.url, seconds: r.seconds, words: r.words, summary: r.summary } });
-      return;
-    }
+    if (st.status === "done") { await captionMontage(s, input, j, st.result, deps); return; }
     set(id, { stage: st.stage, percent: jobPercent("montage", st.stage, st.progress ?? 0), note: st.note });
     await sleep(MONTAGE_POLL_MS);
   }
+}
+
+/**
+ * The montage is done: burn its captions in (words already recognised by the build — never recognised again) and hand over a NEW pool
+ * material «Монтаж: …». No words / «без титров» / the burn failed → the build's own draft is handed over as it is, with a note (never failed).
+ */
+async function captionMontage(s: Session, input: MontageInput, j: Job, r: import("./from-materials").FromMaterialsResult, deps: VideoJobDeps): Promise<void> {
+  const id = j.id, signal = j.ac.signal;
+  const plain = (note: string) => finish(id, { status: "done", stage: "captions", percent: 100, note,
+    result: { assetId: r.assetId, projectId: r.projectId, url: r.url, seconds: r.seconds, words: r.words, summary: r.summary, captioned: false, note } });
+  if (input.captions === false) return plain("Титры отключены — монтаж без титров.");
+  set(id, { stage: "captions", percent: jobPercent("montage", "captions", 0), note: undefined });
+  const dir = await mkdtemp(path.join(tmpdir(), "vidjob-"));
+  try {
+    const words = await (deps.montageWords ?? montageWordsOf)({ projectId: r.projectId, version: r.version }).catch(() => []);
+    if (!words.length) return plain("В монтаже не нашлось речи — отдаём без титров.");
+    const a = await db().select().from(schema.assets).where(eq(schema.assets.id, r.assetId)).then((x) => x[0]);
+    if (!a) return plain("Файл монтажа не найден — отдаём как есть.");
+    const file = await objectToFile(a.storageKey, dir);
+    const out = path.join(dir, "montage-captioned.mp4");
+    let burned: Awaited<ReturnType<typeof burnCaptions>>;
+    try { burned = await burnCaptions({ src: file, out, words, signal, maxBytes: VIDEO_LIMITS.maxBytes, onProgress: (p) => set(id, { stage: "captions", percent: jobPercent("montage", "captions", p) }) }); }
+    catch (e) { if (signal.aborted) throw e; console.error("[video-job] captions of the montage:", (e as Error)?.message ?? e); return plain("Титры не вышли — отдаём монтаж без титров."); }
+    const buf = await readFile(out);
+    if (buf.length > VIDEO_LIMITS.maxBytes) return plain("Ролик с титрами вышел слишком большим — отдаём монтаж без титров.");
+    const src = await db().select().from(schema.materialItems).where(eq(schema.materialItems.assetId, a.id)).then((x) => x[0]);
+    const business = src?.business ?? input.business;
+    const asset = await storeSystemAsset({ buf, mime: "video/mp4", name: `${(a.originalName ?? "montazh").replace(/\.[^.]+$/u, "").slice(0, 40)}-titry.mp4`, source: "system", userId: s.userId, business });
+    await db().update(schema.materialItems).set({
+      state: "ready", orientation: "vertical", title: `Монтаж: ${(src?.title ?? "ролик").replace(/^Сборка:\s*/u, "")}`.slice(0, 120), description: "Готовый монтаж 9:16 с вшитыми титрами.",
+      ...(src && src.peopleState !== "unknown" ? { peopleState: src.peopleState, peopleSource: src.peopleSource } : {}),
+      ...(src ? { rights: src.rights, authorKind: src.authorKind, authorLabel: src.authorLabel } : {}),
+    }).where(eq(schema.materialItems.id, asset.materialId));
+    finish(id, { status: "done", stage: "captions", percent: 100, note: undefined,
+      result: { assetId: asset.id, materialId: asset.materialId, projectId: r.projectId, url: `/api/pool/${asset.materialId}/original`, seconds: +burned.duration.toFixed(2), words: words.length, cards: burned.cards, summary: r.summary, captioned: true } });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+/** Default: the words of the project version the build saved (output timeline). */
+async function montageWordsOf(r: { projectId: string; version: number }): Promise<CapWordLike[]> {
+  const [v] = await db().select({ doc: schema.videoVersions.doc }).from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, r.projectId), eq(schema.videoVersions.version, r.version)));
+  const ws = (v?.doc as { words?: Array<{ text?: unknown; start?: unknown; end?: unknown }> } | undefined)?.words ?? [];
+  return ws.filter((w) => typeof w.text === "string" && typeof w.start === "number" && typeof w.end === "number").map((w) => ({ text: w.text as string, start: w.start as number, end: w.end as number }));
 }

@@ -53,13 +53,13 @@ describe("P2-10 recognition details in plain words", () => {
       "server: polar, speech ru, 14.0 s; VAD speech …", "using server (whisper.cpp): 31 words, not recognised 9.1–11.0",
       "device VAD: 2 window(s) 0.4–7.9 · skipped 1.0 s of 14.0 s",
     ]);
-    expect(lines).toEqual(["Речь в ролике: около 12 с.", "Речь распознал сервер панели: 31 слов.", "Не распознано: 0:09–0:11. Впишите эти слова на вкладке «Текст» или повторите."]);
+    expect(lines).toEqual(["Речь в ролике: около 12 с.", "Речь распознали мы: 31 слов.", "Не распознано: 0:09–0:11. Впишите эти слова на вкладке «Текст» или повторите."]);
     expect(lines.join(" ")).not.toMatch(/whisper|VAD|guard|device|server|gemini/iu);
   });
   it("failures and the background job", () => {
     expect(speechLogSummary(["no sound track"])).toEqual(["В видео нет звуковой дорожки."]);
     expect(speechLogSummary(["server: unavailable — 502", "device: failed — WEBGPU_REQUIRED: x"])).toEqual(["Сервер распознавания не ответил.", "На этом компьютере распознать не получилось."]);
-    expect(speechLogSummary(["result: 40 words from gemini; coverage 100%", "translated 9 cards ru → lv, version 4"])).toEqual(["Речь распознал сервер панели: 40 слов.", "Титры переведены: LV."]);
+    expect(speechLogSummary(["result: 40 words from gemini; coverage 100%", "translated 9 cards ru → lv, version 4"])).toEqual(["Речь распознали мы: 40 слов.", "Титры переведены: LV."]);
     expect(speechLogSummary(["server: still running — not waiting longer here"])[0]).toContain("вкладку можно закрыть");
   });
   it("the editor shows only the summary", () => {
@@ -102,7 +102,7 @@ describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
     expect(readFileSync("src/app/api/video/projects/[id]/versions/route.ts", "utf8")).toContain("await assertNewInserts(project.business, prev, b.doc);");
   });
   it("M3: leaving while a file uploads asks first", () => {
-    expect(editor).toContain('if (dropUp && !window.confirm(tl("montage.editor.wp2.drop.leaveConfirm"');
+    expect(editor).toContain('if (dropUp && !(await ask({ title: tl("common.confirm.dropLeave.title")');
   });
   it("F3: an automatic montage never recognises a guessed speech language — the card waits for one press", () => {
     expect(editor).toContain("const [langGate, setLangGate] = useState(() => autoClaude && !doc.claude && canWrite && !speechOk);");

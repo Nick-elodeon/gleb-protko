@@ -6,6 +6,8 @@ import clsx from "clsx";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
 import { TechFold, AskExecutor } from "@/components/ui/tech-fold";
 import { useStepUp } from "@/components/security/step-up";
+import { useConfirm } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 import type { BindingPreview } from "@/lib/ads/binding";
 import type { CredView } from "./meta-connection-panel";
 import { DateInput } from "@/components/ui/date-input";
@@ -27,7 +29,7 @@ const API = "/api/integrations/google-ads";
 export function GoogleConnectionPanel({ credential, accounts, ops, today, script }: { credential: CredView; accounts: GAccView[]; ops: OpsView; today: string;
   /** data comes from the Google Ads script (no key): then Google IS connected, read only; the key below is an optional extra */
   script?: { lastAt: string | null; fresh: boolean } }) {
-  const router = useRouter(); const toast = useToast(); const { guard, dialog } = useStepUp(); const [pending, start] = useTransition();
+  const router = useRouter(); const toast = useToast(); const { guard, dialog } = useStepUp(); const { ask, dialog: askDialog } = useConfirm(); const [pending, start] = useTransition();
   const [secretText, setSecretText] = useState(""); const [login, setLogin] = useState(""); const [ids, setIds] = useState(""); const [tier, setTier] = useState<"explorer" | "basic">("explorer");
   const [devToken, setDevToken] = useState(""); const [prod, setProd] = useState(false); const [warnings, setWarnings] = useState<string[]>([]);
   const live = credential && credential.status === "active";
@@ -46,6 +48,7 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today, script
 
   return (
     <div className="space-y-5">
+      {askDialog}
       <section className="card space-y-3 p-4" aria-labelledby="g-status">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="g-status" className="text-lg font-semibold">Google Ads</h2>
@@ -65,7 +68,7 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today, script
         {credential && live && (
           <div className="flex flex-wrap gap-2">
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Доступ проверен")}>Проверить доступ</button>
-            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Google Ads? Ключ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Google Ads отключён, ключ удалён", true); }}>Отключить</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={async () => { if (await ask({ title: t("common.confirm.googleOff.title"), text: t("common.confirm.googleOff.text"), ok: t("common.confirm.googleOff.ok"), no: t("common.confirm.googleOff.no"), danger: true })) simple({ action: "disconnect" }, "Google Ads отключён, ключ удалён", true); }}>Отключить</button>
           </div>
         )}
         {credential && <TechFold><p className="text-muted">Операций за сутки: {ops.used.toLocaleString("ru-RU")} из {ops.limit.toLocaleString("ru-RU")} ({String(ops.pct).replace(".", ",")} %), уровень {ops.tier === "basic" ? "расширенный" : "базовый"}.</p></TechFold>}

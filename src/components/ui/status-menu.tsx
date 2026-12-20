@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/api-client";
 import { useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import { Icon } from "../ui";
@@ -25,7 +26,7 @@ export function StatusMenu<V extends string>({ value, options, onSelect, disable
   const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
   const pick = async (o: StatusOption<V>) => {
     if (o.value === value) return close();
-    try { setErr(null); close(); await onSelect(o.value); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сменить статус"); }
+    try { setErr(null); close(); await onSelect(o.value); } catch (e) { setErr(errorMessage(e, "Не удалось сменить статус")); }
   };
 
   return (

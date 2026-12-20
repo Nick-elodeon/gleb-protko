@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { useSearchParams } from "next/navigation";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
@@ -64,7 +64,7 @@ export function TrendsView({ businesses, canWrite, canLab, scope = "all" }: { bu
 
   const load = useCallback(async () => {
     setData(null); setErr(null);
-    try { setData({ tab, biz, data: await api<Record<string, unknown>>(`/api/content/trends?business=${biz}&tab=${tab}`) }); } catch (e) { setErr(e instanceof Error ? e.message : "Не загрузилось"); }
+    try { setData({ tab, biz, data: await api<Record<string, unknown>>(`/api/content/trends?business=${biz}&tab=${tab}`) }); } catch (e) { setErr(errorMessage(e, "Не загрузилось")); }
   }, [biz, tab]);
   useEffect(() => { void load(); }, [load]);
 

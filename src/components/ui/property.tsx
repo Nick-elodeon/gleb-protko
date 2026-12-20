@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/api-client";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Avatar, Icon, Money } from "../ui";
@@ -124,7 +125,7 @@ function BoolEditor({ p }: { p: Extract<PropertyRowProps, { kind: "bool" }> }) {
   return (
     <span>
       <button type="button" role="switch" aria-checked={p.value} aria-label={p.label} disabled={busy}
-        onClick={async () => { setBusy(true); setErr(null); try { await p.onSave(!p.value); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сохранить"); } finally { setBusy(false); } }}
+        onClick={async () => { setBusy(true); setErr(null); try { await p.onSave(!p.value); } catch (e) { setErr(errorMessage(e, "Не удалось сохранить")); } finally { setBusy(false); } }}
         className={clsx("relative inline-flex h-6 w-10 items-center rounded-full transition-colors duration-fast max-sm:h-7 max-sm:w-12", p.value ? "bg-primary" : "bg-stone-3")}>
         <span className={clsx("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform duration-fast", p.value ? "translate-x-[18px] max-sm:translate-x-[24px]" : "translate-x-0.5")} />
       </button>
@@ -149,7 +150,7 @@ function DateEditor({ p }: { p: Extract<PropertyRowProps, { kind: "date" | "date
   const save = async (v: string | null) => {
     if ((v ?? null) === (p.value ?? null)) { setEditing(false); btn.current?.focus(); return; }
     setBusy(true); setErr(null);
-    try { await p.onSave(v); setEditing(false); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сохранить"); } finally { setBusy(false); }
+    try { await p.onSave(v); setEditing(false); } catch (e) { setErr(errorMessage(e, "Не удалось сохранить")); } finally { setBusy(false); }
   };
   const quick = (n: number) => {
     const today = (toRigaLocalInput(new Date()) || "").split("T")[0];
@@ -236,7 +237,7 @@ function PickEditor({ p }: { p: Extract<PropertyRowProps, { kind: "select" | "us
         className="-mx-1.5 rounded-chip px-1.5 py-0.5 text-left transition-colors duration-fast hover:bg-surface-sunken">{shownValue(p)}</button>
       {err && <span role="alert" className="block text-small text-bad-text">{err}</span>}
       {open && <OptionPopover label={p.label} options={p.options} selected={p.value ? [p.value] : []} allowClear={p.clearable}
-        onClose={close} onPick={async (v) => { close(); setErr(null); if (v === p.value) return; try { await p.onSave(v); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сохранить"); } }} />}
+        onClose={close} onPick={async (v) => { close(); setErr(null); if (v === p.value) return; try { await p.onSave(v); } catch (e) { setErr(errorMessage(e, "Не удалось сохранить")); } }} />}
     </span>
   );
 }
@@ -246,7 +247,7 @@ function MultiEditor({ p }: { p: Extract<PropertyRowProps, { kind: "users" | "ta
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
-  const save = async (next: string[]) => { setErr(null); try { await p.onSave(next); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сохранить"); } };
+  const save = async (next: string[]) => { setErr(null); try { await p.onSave(next); } catch (e) { setErr(errorMessage(e, "Не удалось сохранить")); } };
   const toggle = (v: string) => save(p.value.includes(v) ? p.value.filter((x) => x !== v) : [...p.value, v]);
   const hasOptions = !!p.options?.length;
   return (

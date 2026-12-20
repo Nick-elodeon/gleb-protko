@@ -384,6 +384,8 @@
   "content.photoPost.vashiFotoSpokoynyyKrupnyy": "Ваши фото, спокойный крупный текст бренда",
   "content.photoPost.vyZagruziliFotoS": "Вы загрузили {length} фото с телефона: собрать карусель в стиле бренда.",
   "content.photoPost.vybranDrugoyFormatIz": "Выбран другой формат из тех же фото",
+  "content.planBoard.editHint": "Нажмите, чтобы изменить",
+  "content.planBoard.notSet": "Не задано",
   "content.planBoard.biznes": "Бизнес",
   "content.planBoard.brendZapolnenNePolnostyu": "Расскажите о бренде — идеи будут точнее",
   "content.planBoard.chernovik": "черновик",

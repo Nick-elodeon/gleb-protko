@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage, ApiError } from "@/lib/api-client";
-import { ConfirmDialog } from "@/components/ui/confirm";
+import { ConfirmDialog, useConfirm } from "@/components/ui/confirm";
 import { fmtWhen } from "@/components/content/post-when";
 import { planCheck, planSpec, stickerOf } from "@/components/content/series/when-picker";
 import { PublishWhenDialog } from "@/components/content/series/publish-when-dialog";
@@ -112,6 +112,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [publishOpen, setPublishOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [nowOpen, setNowOpen] = useState(false);
+  const { ask, dialog: askDialog } = useConfirm();
   const [redoOpen, setRedoOpen] = useState(false);
   // «Текст поста» (caption + hashtags) edited here: part of the unsaved changes (round 2 data loss — «Одобрить» used to approve the old text)
   const [cap, setCap] = useState<{ caption: string; tags: string } | null>(null);
@@ -352,6 +353,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
   return (
     <article className="space-y-4" data-testid="carousel-panel" data-mode={editing ? "edit" : "review"} data-canvas={format}>
+      {askDialog}
       {/* header: brand + status, title, version picker, «⋯» */}
       <header className="card sticky top-14 z-30 flex flex-wrap items-center gap-3 px-4 py-2.5">
         <div className="min-w-[min(280px,100%)] flex-1">
@@ -374,7 +376,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             {(close) => (
               <div role="radiogroup" aria-label={t("content.cw.versionPicker")} className="grid gap-0.5">
                 {d.versions.map((v) => (
-                  <button key={v.version} type="button" role="radio" aria-checked={(viewVersion ?? p.currentVersion) === v.version} onClick={() => { close(); if (!dirty.length || window.confirm(t("content.cw.leaveAsk"))) { setViewVersion(v.version === p.currentVersion ? null : v.version); setIndex(0); } }}
+                  <button key={v.version} type="button" role="radio" aria-checked={(viewVersion ?? p.currentVersion) === v.version} onClick={async () => { close(); if (!dirty.length || await ask({ title: t("common.confirm.leaveSlides.title"), text: t("common.confirm.leaveSlides.text"), ok: t("common.confirm.leaveSlides.ok"), no: t("common.confirm.leaveSlides.no") })) { setViewVersion(v.version === p.currentVersion ? null : v.version); setIndex(0); } }}
                     className={clsx("flex min-h-[44px] w-full flex-col items-start rounded-xl px-3 py-1.5 text-left text-sm hover:bg-stone-2", (viewVersion ?? p.currentVersion) === v.version && "bg-primary/10")}>
                     <b>v{v.version}{v.version === p.currentVersion ? ` · ${t("content.cw.current")}` : ""}</b>
                     <span className="w-full truncate text-xs text-muted">{versionSourceLabel(v.source)} · {v.instruction ? versionNoteLabel(v.instruction) : v.headline}</span>

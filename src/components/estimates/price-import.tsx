@@ -10,7 +10,7 @@ import clsx from "clsx";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS } from "@/lib/estimates/types";
@@ -64,7 +64,7 @@ export function PriceImport({ items, canCost, onItems }: { items: CatalogRow[]; 
       setPhase({ s: "review", read: r });
     } catch (e) {
       if (ctl.signal.aborted) { setPhase({ s: "idle" }); return; }
-      setPhase({ s: "error", text: e instanceof Error ? e.message : t("estprice.err.aiFailed") });
+      setPhase({ s: "error", text: errorMessage(e, t("estprice.err.aiFailed")) });
     }
   }, []);
 

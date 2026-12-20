@@ -48,14 +48,16 @@ import { initLocale } from "@/i18n/server";
 import { HomeBoard, HomeComposer } from "@/components/today/content-home";
 import { homeContentProps } from "@/lib/content/home-props";
 import { VideoHomeCard } from "@/components/today/video-card";
+import { NextActionBlock } from "@/components/home/next-action-block";
+import { pickNextAction } from "@/lib/home/next-action";
 
 export const dynamic = "force-dynamic";
 
 /** Phone-only quick actions «Звонок / Запись|Заказ / Оплата»: the same row in the old header and in the v2 home of owner/manager. */
-function QuickActions({ biz }: { biz: Business[] }) {
+function QuickActions({ biz, quiet = false }: { biz: Business[]; /** v2: the one btn-primary of the first screen is «Сделать сейчас» */ quiet?: boolean }) {
   return (
     <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
-      <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
+      <Link href="/inbox/new" className={`${quiet ? "btn-ghost" : "btn-primary"} min-h-[56px] flex-col gap-0.5 text-small`}><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
       {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
         : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
       <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
@@ -90,6 +92,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   // «Видео» is the key feature: its card sits on the home of everybody who may make videos (flag content.video)
   const videoCard = (await loadFeatureFlags())["content.video"] === true && biz.some((b) => can(session, "content.write", { business: b })) ? <VideoHomeCard /> : null;
 
+  const videoCardQuiet = videoCard ? <VideoHomeCard quiet /> : null;
   const header = (
     <header>
       <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
@@ -134,6 +137,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     const waiting = await mineSummary(session, { business: single, hideUnmet: true }).then((r) => ({ total: r.total, groups: r.groups })).catch(() => undefined);
     // менеджер HomeStory: «Мои заявки сегодня» над лентой (П9, 03-spec §3.2); деньги в этом блоке не показываем
     const myLeads = session.role === "manager" && session.job === "manager" && session.businesses.includes("homestory") ? await myLeadsToday(session.userId, session.businesses.filter((b) => b === "homestory")) : null;
+    const nextAction = pickNextAction(feed.cards, waiting?.total);
     const ai: AiNow = !st || !st.connected ? { kind: "off" } : st.paused ? { kind: "paused" } : !st.ready ? { kind: "exhausted", limit: eurC(st.monthlyCents) } : { kind: "ok" };
     // `?open=<id>`: полная карточка в панели справа, в том числе уже решённая (старые ссылки из Telegram приходят сюда с `/decisions`)
     let openView: ApprovalView | null = null;
@@ -147,16 +151,17 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <header>
           <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
-          <QuickActions biz={biz} />
+          <QuickActions biz={biz} quiet />
         </header>
+        {(nextAction.kind === "decision" || videoCard) && <NextActionBlock action={nextAction} />}
+        {/* the video card is the key feature: right under «Сделать сейчас» (when the feed is empty the block itself is the upload step) */}
+        {nextAction.kind === "decision" && videoCardQuiet}
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} waiting={waiting} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
           agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={feedGroupParam(sp.f)}
         />
-        {/* round 6: «Ждут вас» first — «Что создаём?» comes after what waits for the owner */}
-        {videoCard}
         {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         {home && <HomeBoard key={home.board.scope} {...home.board} />}
       </div>

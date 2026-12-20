@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { Icon, BizDot, Avatar } from "./ui";
 import { Dialog } from "./ui/dialog";
 import { useToast } from "./ui/toast";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { DecisionsQuick } from "@/app/(app)/decisions/_components/quick";
 import {
   NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
@@ -317,7 +317,7 @@ export function CommandPalette({ open, onClose, scope, v2Allowed, gate }: { open
       } catch (e) {
         if ((e as { name?: string }).name === "AbortError") return;
         setFound([]); setLoading(false);
-        setFailed(e instanceof Error ? e.message : tl("nav.nav.poiskNedostupen"));
+        setFailed(errorMessage(e, tl("nav.nav.poiskNedostupen")));
       }
     }, 160);
     return () => { clearTimeout(t); ctl.abort(); };

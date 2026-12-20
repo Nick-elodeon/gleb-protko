@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
+import { useConfirm } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 import { layoutToSvg, elementBox, imageCrop, canvasOf, type SlideLayout, type LayoutElement } from "@/lib/content-core/carousel-layout";
 import { lintSlideLayouts } from "@/lib/content-core/slide-lint";
 import { contrastRatio } from "@/lib/content-core/carousel-theme";
@@ -40,6 +42,7 @@ export function LayerEditor({ postId }: { postId: string }) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const { ask, dialog } = useConfirm();
   const [msg, setMsg] = useState<string | null>(null);
   const [exact, setExact] = useState<string | null>(null);
   const [cmp, setCmp] = useState<number | null>(null);
@@ -168,7 +171,7 @@ export function LayerEditor({ postId }: { postId: string }) {
       const res = await fetch(`/api/content/editor/${postId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "preview", slide: si + 1, layout }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Не удалось показать");
       setExact(URL.createObjectURL(await res.blob()));
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
   async function act(body: Record<string, unknown>, ok: string, after = true) {
@@ -187,7 +190,7 @@ export function LayerEditor({ postId }: { postId: string }) {
       if (j.errors?.length) setErr(j.errors.map((x: { name: string; error: string }) => `${x.name}: ${x.error}`).join(" "));
       const list = await api<{ photos: View["photos"] }>(`/api/content/editor/photos?business=${v.post.business}`);
       setV({ ...v, photos: list.photos, imageUrls: { ...v.imageUrls, ...Object.fromEntries(list.photos.map((p) => [p.id.replace(/-/gu, ""), p.url])) } });
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
 
@@ -227,6 +230,7 @@ export function LayerEditor({ postId }: { postId: string }) {
 
   return (
     <div className="space-y-3" data-testid="layer-editor" onKeyDown={onKey}>
+      {dialog}
       <style>{faces(v)}</style>
       <div className="flex flex-wrap items-center gap-2">
         <a href={`/content/posts/${postId}`} className={btn}>← К посту</a>
@@ -371,7 +375,7 @@ export function LayerEditor({ postId }: { postId: string }) {
               <div className="rounded-lg border border-line p-3 text-sm" data-testid="regen">
                 <b>Новая картинка этого слайда</b>
                 <p className="mt-1 text-muted">{v.regen?.can ? `Текст и макет не изменятся. Одна картинка от ИИ: осталось на пост ${v.regen.perPostLeft ?? "без лимита"}, на сегодня ${v.regen.todayLeft}.` : v.regen?.reason ?? "Проверяю…"}</p>
-                <button className={clsx(btn, "mt-2")} disabled={!v.regen?.can || busy || locked || anyDirty} onClick={() => confirm("Создать новую картинку для этого слайда? Это расход на один вызов ИИ.") && act({ action: "regenerate", slide: si + 1 }, "Новая картинка готова, текст не менялся.")}>Создать новую картинку</button>
+                <button className={clsx(btn, "mt-2")} disabled={!v.regen?.can || busy || locked || anyDirty} onClick={async () => (await ask({ title: t("common.confirm.newPicture.title"), text: t("common.confirm.newPicture.text"), ok: t("common.confirm.newPicture.ok"), no: t("common.confirm.newPicture.no") })) && act({ action: "regenerate", slide: si + 1 }, "Новая картинка готова, текст не менялся.")}>Создать новую картинку</button>
                 {anyDirty && <p className="mt-1 text-xs text-muted">Сначала сохраните правки.</p>}
               </div>
             </div>
@@ -385,7 +389,7 @@ export function LayerEditor({ postId }: { postId: string }) {
                   <div className="min-w-0 flex-1 text-sm"><b>Версия {x.version}</b> · {SRC[x.source] ?? x.source}<div className="truncate text-xs text-muted">{x.instruction ?? ""}</div></div>
                   {x.version !== v.version && <>
                     <button className={clsx(btn, cmp === x.version && "border-primary")} onClick={() => setCmp(cmp === x.version ? null : x.version)}>Сравнить</button>
-                    <button className={btn} disabled={busy || locked || anyDirty} onClick={() => confirm(`Вернуться к версии ${x.version}? Это создаст новую версию, история останется.`) && act({ action: "restore", version: x.version }, `Возврат к версии ${x.version}: создана новая версия.`)}>Вернуть</button>
+                    <button className={btn} disabled={busy || locked || anyDirty} onClick={async () => (await ask({ title: t("common.confirm.restore.title", { n: x.version }), text: t("common.confirm.restore.text"), ok: t("common.confirm.restore.ok"), no: t("common.confirm.restore.no") })) && act({ action: "restore", version: x.version }, `Возврат к версии ${x.version}: создана новая версия.`)}>Вернуть</button>
                   </>}
                 </li>
               ))}

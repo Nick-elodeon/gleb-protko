@@ -6,21 +6,26 @@ import { api, ApiError } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { Dialog } from "@/components/ui/dialog";
 import { useSubmit } from "@/components/crm/use-submit";
+import { useConfirm, type AskSpec } from "@/components/ui/confirm";
 import { t } from "@/i18n";
 
 type Cls = { className?: string };
 
 /** Кнопка одного POST-запроса: тост с итогом и обновление страницы. */
-export function PostButton({ url, body, label, okText, className, confirm }: { url: string; body?: unknown; label: string; okText: (r: never) => string; confirm?: string } & Cls) {
+export function PostButton({ url, body, label, okText, className, confirm }: { url: string; body?: unknown; label: string; okText: (r: never) => string; confirm?: AskSpec } & Cls) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
+  const { ask, dialog } = useConfirm();
   return (
+    <>
+    {dialog}
     <button type="button" disabled={busy} className={clsx("min-h-[44px]", className ?? "btn-ghost")}
       onClick={() => run(async () => {
-        if (confirm && !window.confirm(confirm)) return;
+        if (confirm && !(await ask(confirm))) return;
         try { const r = await api(url, { method: "POST", body: body ?? {} }); toast.ok(okText(r as never)); router.refresh(); } catch (e) { toast.error(e); }
       })}>{busy ? "…" : label}</button>
+    </>
   );
 }
 

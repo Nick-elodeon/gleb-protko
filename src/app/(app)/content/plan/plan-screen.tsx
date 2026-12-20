@@ -180,6 +180,13 @@ export function PlanScreen({ brands, canCreate, canWrite, canApprove, today, now
           proposal={isProposal(edit) ? { canDecide, onTake: () => void take(edit), onDrop: () => void drop(edit), decisionsHref: "/decisions?kind=content.plan" } : null}
           onAct={async (body, ok) => {
             if (body.action === "drop" && isProposal(edit)) { await drop(edit); return null; }
+            if (body.action === "update") {
+              // an in-place edit: the window stays open, the idea is refreshed from the answer, the error goes to the field (it throws)
+              const r = await api<{ idea?: IdeaView }>("/api/content/plan", { method: "POST", body: { ...body, id: edit.id } });
+              if (r.idea) setEdit(r.idea);
+              void reload();
+              return r;
+            }
             const r = await post<{ postId?: string; idea?: IdeaView }>(String(body.action), { ...body, id: edit.id });
             if (r) { if (ok) toast.ok(ok); closeIdea(); await reload(); if (r.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); }
             return r;

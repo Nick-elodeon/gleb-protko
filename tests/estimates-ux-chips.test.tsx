@@ -168,6 +168,8 @@ describe("13. «−50 %» on tulle", () => {
     const btn = all("[data-group-discount] button")[0];
     expect(btn.textContent).toBe("−50 % всем найденным (2)");
     await click(btn);
+    expect(calls.list.filter((c) => c.body?.op === "update")).toHaveLength(0); // nothing until the dialog is confirmed
+    await click(document.querySelector<HTMLElement>('[data-testid="confirm-ok"]')!);
     const ups = calls.list.filter((c) => c.body?.op === "update");
     expect(ups.map((c) => c.body!.id).sort()).toEqual([rows[0].id, rows[1].id]);
     expect(ups.every((c) => (c.body!.data as { discount: number }).discount === 50)).toBe(true);

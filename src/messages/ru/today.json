@@ -299,5 +299,18 @@
   "today.todayFeed.zapomniliPraviloVklyucheno": "Запомнили: правило включено",
   "today.todayFeed.zhdetVas": "Ждут вас",
   "today.todayFeed.zhdetVas2": "Ждут вас · ",
-  "today.ownerToday.iiPredlozhilZaSutki": "ИИ предложил за сутки: {n}"
+  "today.ownerToday.iiPredlozhilZaSutki": "ИИ предложил за сутки: {n}",
+  "today.next.title": "Сделать сейчас",
+  "today.next.approvePost": "Одобрить пост",
+  "today.next.approvePlan": "Одобрить план",
+  "today.next.reply": "Ответить",
+  "today.next.quote": "Проверить и отправить",
+  "today.next.campaign": "Проверить рассылку",
+  "today.next.task": "Открыть задачу",
+  "today.next.payment": "Принять оплату",
+  "today.next.decide": "Открыть и решить",
+  "today.next.more": "Ещё дел: {n}",
+  "today.next.videoTitle": "Загрузить видео",
+  "today.next.videoText": "Бросьте файл — получите ролик с титрами",
+  "today.next.videoOpen": "Загрузить видео"
 }

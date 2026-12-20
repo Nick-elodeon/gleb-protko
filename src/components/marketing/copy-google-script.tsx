@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { errorMessage } from "@/lib/api-client";
 
 /** «Скопировать скрипт»: кладёт в буфер готовый скрипт (адрес и ключ уже внутри) — в Google Ads остаётся вставить. Ключ на экран не выводится. */
 export function CopyGoogleScript() {
@@ -19,7 +20,7 @@ export function CopyGoogleScript() {
       }
       setState("ok");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Не получилось");
+      setErr(errorMessage(e, "Не получилось"));
       setState("err");
     }
   };

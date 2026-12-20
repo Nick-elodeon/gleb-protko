@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/api-client";
 /**
  * Timeline tools and the selection inspector (07.12 screen parity with Social Assist):
  *  — `TimelineToolbar`: the add buttons in the timeline header (SA `tools`: graphics, zoom, no captions; panel adds own material,
@@ -511,7 +512,7 @@ function BrollFrom({ ed, card, onBack, onPick, uploaded }: { ed: Ed; card: Card;
       if (!res.ok || !j.assetId) throw new Error(j.error || tl("montage.ins.clipFailed"));
       const r = rangeAt(at, ed.proj.duration, j.len ?? len);
       onPick({ id: newId("ins"), assetId: j.assetId, kind: "video", name: (j.name ?? card.title ?? tl("montage.ins.video")).slice(0, 200), start: r.start, end: r.end, from: j.from ?? 0, ...(j.srcDur ? { srcDur: j.srcDur } : {}), fade: true });
-    } catch (e) { setError(e instanceof Error ? e.message : tl("montage.ins.clipFailed")); } finally { setBusy(false); }
+    } catch (e) { setError(errorMessage(e, tl("montage.ins.clipFailed"))); } finally { setBusy(false); }
   };
   return (
     <div className="rounded-xl border border-line bg-white p-3 shadow-pop" role="dialog" aria-modal="true" aria-label={tl("montage.ins.fromTitle")} data-testid="broll-from">

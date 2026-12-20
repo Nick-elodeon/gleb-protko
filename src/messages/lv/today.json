@@ -299,5 +299,18 @@
   "today.todayFeed.zapomniliPraviloVklyucheno": "Atcerējāmies: noteikums ieslēgts",
   "today.todayFeed.zhdetVas": "Gaida jūs",
   "today.todayFeed.zhdetVas2": "Gaida jūs · ",
-  "today.ownerToday.iiPredlozhilZaSutki": "MI diennaktī ieteica: {n}"
+  "today.ownerToday.iiPredlozhilZaSutki": "MI diennaktī ieteica: {n}",
+  "today.next.title": "Darīt tagad",
+  "today.next.approvePost": "Apstiprināt ierakstu",
+  "today.next.approvePlan": "Apstiprināt plānu",
+  "today.next.reply": "Atbildēt",
+  "today.next.quote": "Pārbaudīt un nosūtīt",
+  "today.next.campaign": "Pārbaudīt izsūtīšanu",
+  "today.next.task": "Atvērt uzdevumu",
+  "today.next.payment": "Pieņemt maksājumu",
+  "today.next.decide": "Atvērt un izlemt",
+  "today.next.more": "Vēl darāmo lietu: {n}",
+  "today.next.videoTitle": "Augšupielādēt video",
+  "today.next.videoText": "Iemetiet failu — saņemiet klipu ar titriem",
+  "today.next.videoOpen": "Augšupielādēt video"
 }

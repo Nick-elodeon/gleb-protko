@@ -12,6 +12,7 @@ import { api as request } from "@/lib/api-client";
 import { useSubmit } from "@/components/crm/use-submit";
 import type { WeekHours } from "@/lib/db/schema";
 import { t as tl } from "@/i18n";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Biz = "polar" | "homestory";
 export type RoutingForm = {
@@ -33,13 +34,14 @@ function AiReplyBlock({ business, mode: initMode, info }: { business: Biz; mode:
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
+  const { ask, dialog } = useConfirm();
   const [mode, setMode] = useState(initMode);
   const r = info.readiness;
   const choose = (m: (typeof MODES)[number]) => run(async () => {
     if (m === mode) return;
     let force = false;
     if (m === "auto" && !r.ready) {
-      if (!window.confirm(tl("aireply.settings.forceConfirm", { total: r.total, min: r.min, pct: Math.round(r.okShare * 100) }))) return;
+      if (!(await ask({ title: tl("common.confirm.aiForce.title"), text: tl("common.confirm.aiForce.text", { total: r.total, min: r.min, pct: Math.round(r.okShare * 100) }), ok: tl("common.confirm.aiForce.ok"), no: tl("common.confirm.aiForce.no") }))) return;
       force = true;
     }
     try {
@@ -50,6 +52,7 @@ function AiReplyBlock({ business, mode: initMode, info }: { business: Biz; mode:
   const ok = pct(r.sent + r.light, r.total);
   return (
     <div className="space-y-3 rounded-xl border border-line p-3" data-ai-reply-settings={business}>
+      {dialog}
       <div>
         <h3 className="text-sm font-semibold"><span aria-hidden className="text-ai">✦ </span>{tl("aireply.settings.title")}</h3>
         <p className="text-small text-muted">{tl("aireply.settings.hint")}</p>

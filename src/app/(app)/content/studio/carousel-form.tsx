@@ -83,7 +83,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, re
         stream.getTracks().forEach((t) => t.stop());
         const fd = new FormData(); fd.append("business", business); fd.append("file", new File(chunks, "voice.webm", { type: r.mimeType || "audio/webm" }));
         try { const res = await fetch("/api/content/voice", { method: "POST", body: fd }); const j = await res.json(); if (!res.ok) throw new Error(j.error); setRequest((x) => `${x}${x ? "\n" : ""}${j.text}`); }
-        catch (e) { setError((e as Error).message || tl("content.carouselForm.neUdalosRaspoznatZapis")); }
+        catch (e) { setError(errorMessage(e, tl("content.carouselForm.neUdalosRaspoznatZapis"))); }
       };
       r.start(); setRec(r);
     } catch { setError(tl("content.carouselForm.netDostupaKMikrofonu")); }

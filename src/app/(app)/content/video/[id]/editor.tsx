@@ -65,6 +65,7 @@ import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-edito
 import { fitInsertsToCuts, insertAlpha } from "@/lib/video-editor/broll";
 import { useMusicPreview } from "@/lib/video-editor/client/music-preview";
 import { t as tl } from "@/i18n";
+import { useConfirm } from "@/components/ui/confirm";
 
 /** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
 function useStyleFonts(fontFamily: string) {
@@ -1069,11 +1070,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, []);
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
+  const { ask, dialog: askDialog } = useConfirm();
   // P0-5: back to where the person came from (`?returnTo=`), else the post of this project, else the Library «Видео»
   const [back] = useState(() => editorBack(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("returnTo"), project.postId));
   const leave = async (to = back.href) => {
     // a file is still uploading / being cut: leaving stops it (M3) — asked first; the part already in «Материалы» stays there
-    if (dropUp && !window.confirm(tl("montage.editor.wp2.drop.leaveConfirm", { name: dropUp.name }))) return;
+    if (dropUp && !(await ask({ title: tl("common.confirm.dropLeave.title"), text: tl("common.confirm.dropLeave.text", { name: dropUp.name }), ok: tl("common.confirm.dropLeave.ok"), no: tl("common.confirm.dropLeave.no") }))) return;
     setLeaving(true);
     // unsaved edits are stored as a version first (autosave would do it in 20 s; the way out must not lose them)
     if (canWrite && dirty) { const v = await save({ source: "edit", note: tl("montage.ed.savedOnLeave") }); if (v === null) { setLeaving(false); return; } }
@@ -1176,6 +1178,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       onDragOver={(e) => { if (Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropOver(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOver(false); }}
       onDrop={(e) => void onEditorDrop(e)}>
+      {askDialog}
       {dropOver && <div className="ed-drop" data-testid="ed-drop" aria-hidden="true">{fileState === "ready" ? tl("montage.editor.wp2.drop.over") : tl("montage.ed.dropAttach")}</div>}
       <div className="ed" data-mode="edit" data-layout="sa-edit" data-capbar={capOnly || wantDownload || langGate ? "" : undefined} data-typing={typing ? "" : undefined}
         onFocusCapture={(e) => setTyping(isTextField(e.target) && !(e.target as Element).closest(".ed-top"))} onBlurCapture={() => setTyping(false)}>

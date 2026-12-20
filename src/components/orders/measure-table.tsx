@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/api-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -64,7 +65,7 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
       }
       if (r.warn) toast.show({ text: r.message ?? "", tone: "info" }); else toast.ok(r.message ?? t("common.common.sohraneno"));
       router.refresh();
-    } catch (e) { setFailed(e instanceof Error ? e.message : t("orders.measureTable.netSvyaziSServerom")); }
+    } catch (e) { setFailed(errorMessage(e, t("orders.measureTable.netSvyaziSServerom"))); }
     finally { lock.current = false; setBusy(false); }
   };
 

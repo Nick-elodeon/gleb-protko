@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStepUp } from "./step-up";
+import { useConfirm } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 
 type State = { enabled: boolean; enabledAt: string | null; pending: boolean; backupLeft: number; unreadable: boolean };
 type Res = { ok: boolean; error?: string; stepUp?: boolean; secret?: string; uri?: string; qr?: string; backupCodes?: string[] };
@@ -18,6 +20,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { timeZon
 export function TwoFactorSettings({ state }: { state: State }) {
   const router = useRouter();
   const { guard, dialog } = useStepUp();
+  const { ask, dialog: askDialog } = useConfirm();
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -37,7 +40,7 @@ export function TwoFactorSettings({ state }: { state: State }) {
     setSetup(null); setCodes(r.backupCodes ?? []); setMsg({ ok: true, text: "Двухфакторный вход включён" }); router.refresh();
   }); };
   const disable = () => run(async () => {
-    if (!window.confirm("Выключить двухфакторный вход? Для входа снова будет нужен только пароль.")) return;
+    if (!(await ask({ title: t("common.confirm.twoFaOff.title"), text: t("common.confirm.twoFaOff.text"), ok: t("common.confirm.twoFaOff.ok"), no: t("common.confirm.twoFaOff.no"), danger: true }))) return;
     const r = await guard(() => call({ action: "disable" }), (x) => !!x.stepUp);
     if (!r.ok) return setMsg({ ok: false, text: r.error ?? "Не получилось выключить" });
     setCodes(null); setMsg({ ok: true, text: "Двухфакторный вход выключен" }); router.refresh();
@@ -50,6 +53,7 @@ export function TwoFactorSettings({ state }: { state: State }) {
 
   return (
     <div className="card space-y-4 p-4 text-sm">
+      {askDialog}
       {state.enabled ? (
         <>
           <div className="flex flex-wrap items-center gap-3">

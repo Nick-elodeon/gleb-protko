@@ -18,6 +18,7 @@ import { ChangedMark, PriceFx, RollCutCells, SupplierPanel, noSellPrice, type Ru
 import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { TULLE_HALF } from "@/lib/estimates/ux-chips";
 import { t } from "@/i18n";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Tab = "fabric" | "tape" | "service" | "tkalns" | "roman" | "rates" | "montage" | "delivery";
 const eur = (c: number | null | undefined) => (c === null || c === undefined ? "—" : fmtMoney(c, { decimals: "always" }));
@@ -33,6 +34,7 @@ const SERVICE_LABEL = (k: string) => ({ service: t("estimates.prices.kService"),
 
 export function PriceScreen({ initialItems, initialRules, initialSupplierRules = {}, canWrite, canCost }: { initialItems: CatalogRow[]; initialRules: EstimateRules; initialSupplierRules?: Rules; canWrite: boolean; canCost: boolean }) {
   const toast = useToast();
+  const { ask: askYes, dialog } = useConfirm();
   const [items, setItems] = useState(initialItems);
   const [rules, setRules] = useState(initialRules);
   const [supRules, setSupRules] = useState<Rules>(initialSupplierRules);
@@ -68,7 +70,8 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
   /** «−50 % всем найденным» / «без скидки»: the steady discount of every fabric the search shows (a group: «peri», «tull»…). */
   const groupDiscount = async (d: number) => {
     const list = rows.filter((x) => x.active && (num(x.data.discount) ?? 0) !== d);
-    if (!list.length || !window.confirm(d ? t("estux.group.halfConfirm", { n: list.length, d: TULLE_HALF }) : t("estux.group.noneConfirm", { n: list.length }))) return;
+    if (!list.length) return;
+    if (!(await (d ? askYes({ title: t("common.confirm.halfDiscount.title"), text: t("common.confirm.halfDiscount.text", { n: list.length, d: TULLE_HALF }), ok: t("common.confirm.halfDiscount.ok"), no: t("common.confirm.halfDiscount.no") }) : askYes({ title: t("common.confirm.noDiscount.title"), text: t("common.confirm.noDiscount.text", { n: list.length }), ok: t("common.confirm.noDiscount.ok"), no: t("common.confirm.noDiscount.no") })))) return;
     try {
       const done = await Promise.all(list.map((x) => api<{ item: CatalogRow }>("/api/estimates/catalog", { method: "POST", body: { op: "update", id: x.id, data: { discount: d } } })));
       const byId = new Map(done.map((r) => [r.item.id, r.item]));
@@ -106,12 +109,13 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
   const supLabel = (k: string) => supRules[k]?.label ?? k.charAt(0).toUpperCase() + k.slice(1);
   const catalogTab = ["fabric", "tape", "service", "tkalns", "roman"].includes(tab);
   const removeBtn = (x: CatalogRow) => ro ? null : x.active
-    ? <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} title={t("estimates.ui.remove")} onClick={() => { if (window.confirm(t("estimates.prices.removeConfirm", { name: x.name }))) void patch(x.id, { active: false }); }}>✕</button>
+    ? <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} title={t("estimates.ui.remove")} onClick={async () => { if (await askYes({ title: t("common.confirm.priceRemove.title"), text: t("common.confirm.priceRemove.text", { name: x.name }), ok: t("common.confirm.priceRemove.ok"), no: t("common.confirm.priceRemove.no"), danger: true })) void patch(x.id, { active: false }); }}>✕</button>
     : <button type="button" className="btn-quiet px-1" onClick={() => void patch(x.id, { active: true })}>{t("estimates.prices.restore")}</button>;
   const Th = ({ children, r }: { children?: React.ReactNode; r?: boolean }) => <th className={clsx("px-2 py-1 font-semibold", r && "text-right")}>{children}</th>;
 
   return (
     <div className="space-y-3">
+      {dialog}
       <div className="card border-ok/30 bg-ok/5 p-3 text-small">{t("estimates.prices.historyNote")}</div>
       <div className="flex flex-wrap gap-1.5">
         {TABS.map(([k, label]) => (
@@ -298,7 +302,7 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
                   <td className="w-64 px-2 py-1"><TextCell label={t("estimates.prices.zone")} disabled={ro} value={z.label} onChange={(v) => editRules((x) => { x.delivery[i].label = v || z.label; })} /></td>
                   <td className="px-2"><TextCell label={t("estimates.prices.places")} disabled={ro} value={z.places.join(", ")} onChange={(v) => editRules((x) => { x.delivery[i].places = v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 80); })} /></td>
                   <td className="w-28 px-2">{rateRow(`delivery:${z.key}`) ? <RatePrice code={`delivery:${z.key}`} label={t("estimates.prices.price")} v={z.price ?? 0} on={() => undefined} /> : <NumCell label={t("estimates.prices.price")} money disabled={ro} value={z.price} onChange={(v) => editRules((x) => { x.delivery[i].price = v; })} />}</td>
-                  <td className="w-12 px-2 text-center">{!ro && rules.delivery.length > 1 && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={() => { if (window.confirm(t("estimates.prices.removeConfirm", { name: z.label }))) editRules((x) => { x.delivery.splice(i, 1); }); }}>✕</button>}</td>
+                  <td className="w-12 px-2 text-center">{!ro && rules.delivery.length > 1 && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={async () => { if (await askYes({ title: t("common.confirm.priceRemove.title"), text: t("common.confirm.priceRemove.text", { name: z.label }), ok: t("common.confirm.priceRemove.ok"), no: t("common.confirm.priceRemove.no"), danger: true })) editRules((x) => { x.delivery.splice(i, 1); }); }}>✕</button>}</td>
                 </tr>
               ))}
             </tbody>

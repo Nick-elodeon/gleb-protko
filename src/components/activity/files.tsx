@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Icon } from "../ui";
 import { useToast } from "../ui/toast";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { tagPreset, type AttachmentDTO, type TagCount } from "@/lib/activity/types";
 import { enqueue, removeQueued, retryQueued, setQueuedTag, useUploads, type UploadItem } from "./upload-queue";
 import { Lightbox } from "./lightbox";
@@ -48,7 +48,7 @@ export function EntityFiles({ type, id, tags, preset, checklistItemId, compact, 
       if (my !== seq.current) return;
       setData(d);
       setErr(null);
-    } catch (e) { if (my === seq.current) setErr(e instanceof Error ? e.message : "Не удалось загрузить файлы"); }
+    } catch (e) { if (my === seq.current) setErr(errorMessage(e, "Не удалось загрузить файлы")); }
   }, [type, id, preset]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => onActivityChanged({ type, id }, () => void load()), [type, id, load]);

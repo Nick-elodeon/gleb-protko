@@ -54,7 +54,7 @@ export function PhotoToPost({ businesses, defaultBusiness, businessFixed = true,
         const u = await uploadFile(list[i]!, business, (pct) => setRows((r) => r.map((x, k) => (k === i ? { ...x, pct } : x))));
         if (u.assetId) ids.push(u.assetId);
         setRows((r) => r.map((x, k) => (k === i ? { ...x, pct: 100, state: "done", assetId: u.assetId } : x)));
-      } catch (e) { setRows((r) => r.map((x, k) => (k === i ? { ...x, state: "err", error: (e as Error).message } : x))); }
+      } catch (e) { setRows((r) => r.map((x, k) => (k === i ? { ...x, state: "err", error: errorMessage(e) } : x))); }
     }
     setBusy(false);
     if (ids.length) { setBusy(true); await start(ids); setBusy(false); }

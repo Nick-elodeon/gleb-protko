@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { t } from "@/i18n";
 import { addDaysYmd, labelYmd } from "@/lib/content/d/pure";
 import { useLocale } from "@/i18n/provider";
@@ -122,7 +122,7 @@ export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrit
       const r = await api<{ run: RunView }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks: draft.weeks, ...(from ? { from } : {}), trial: draft.trial && draft.weeks > 1, goal: goal || undefined, networks: draft.networks, language: draft.language, ...(draft.audience.trim() ? { audienceNotes: draft.audience.trim() } : {}), ...(draft.ideaCount ? { ideaCount: draft.ideaCount } : {}) } });
       setRun(r.run); setChecked(true);
       timer.current = setTimeout(() => void poll(), 1500);
-    } catch (e) { setError(e instanceof Error && e.message ? e.message : t("content.planStudio.uncertain")); toast.error(e); }
+    } catch (e) { setError(errorMessage(e, t("content.planStudio.uncertain"))); toast.error(e); }
     finally { setStarting(false); }
   }
   // Ctrl/Cmd+Enter in the goal field starts the plan

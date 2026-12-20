@@ -43,6 +43,7 @@ import { ASSISTANT_MAX_IMAGES } from "@/lib/estimates/assistant-types";
 import { atEdge, focusCell, gridTarget } from "./grid";
 import { Floating, type MenuItem } from "./popover";
 import { t } from "@/i18n";
+import { useConfirm } from "@/components/ui/confirm";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 type View = { id: string; number: number; status: EstimateStatus; rev: number; orderId: string | null; orderNumber: number | null; quoteId: string | null; contactId?: string | null; doc: EstimateDoc; updatedAt: string };
@@ -264,8 +265,9 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
 
   // ---------------------------------------------------------------- «Пересчитать по тексту заново» (the assistant panel offers it)
   const [learned, setLearned] = useState<Learned>(learned0);
+  const { ask, dialog: askDialog } = useConfirm();
   const reparse = async () => {
-    if (!window.confirm(t("estimates.learn.reparseConfirm"))) return;
+    if (!(await ask({ title: t("common.confirm.reparse.title"), text: t("common.confirm.reparse.text"), ok: t("common.confirm.reparse.ok"), no: t("common.confirm.reparse.no") }))) return;
     await flush();
     try {
       const res = await api<{ estimate: Saved; learned: Learned }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "reparse", rev: revRef.current } });
@@ -699,6 +701,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
         onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); },
         onDrop: (e: React.DragEvent) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDragOver(false); toAssistant(e.dataTransfer.files, false); } },
       } : {})}>
+      {askDialog}
       {dragOver && <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-ink/30" data-drop-overlay=""><span className="rounded-2xl bg-white px-6 py-4 text-body font-semibold shadow-pop">{t("estimates.photo.dropAny")}</span></div>}
       <datalist id="est-fabrics">{fabrics.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>
       <datalist id="est-tapes">{tapes.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>

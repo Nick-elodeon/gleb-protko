@@ -6,6 +6,8 @@ import clsx from "clsx";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
 import { TechFold, AskExecutor } from "@/components/ui/tech-fold";
 import { useStepUp } from "@/components/security/step-up";
+import { useConfirm } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 import type { AdBindingRule, AdAccount } from "@/lib/db/schema";
 import type { BindingPreview } from "@/lib/ads/binding";
 import { DateInput } from "@/components/ui/date-input";
@@ -29,6 +31,7 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
   const router = useRouter();
   const toast = useToast();
   const { guard, dialog } = useStepUp();
+  const { ask, dialog: askDialog } = useConfirm();
   const [pending, start] = useTransition();
   const [token, setToken] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -58,6 +61,7 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
 
   return (
     <div className="space-y-5">
+      {askDialog}
       <section className="card space-y-3 p-4" aria-labelledby="meta-status">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="meta-status" className="text-lg font-semibold">Meta Ads (Facebook и Instagram)</h2>
@@ -74,7 +78,7 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
         {credential && live && (
           <div className="flex flex-wrap gap-2">
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Доступ проверен")}>Проверить доступ</button>
-            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Meta? Доступ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Meta отключена, доступ удалён", true); }}>Отключить</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={async () => { if (await ask({ title: t("common.confirm.metaOff.title"), text: t("common.confirm.metaOff.text"), ok: t("common.confirm.metaOff.ok"), no: t("common.confirm.metaOff.no"), danger: true })) simple({ action: "disconnect" }, "Meta отключена, доступ удалён", true); }}>Отключить</button>
           </div>
         )}
       </section>

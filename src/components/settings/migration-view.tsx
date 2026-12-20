@@ -8,6 +8,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { t, intlLocale } from "@/i18n";
+import { useConfirm } from "@/components/ui/confirm";
 import type { MigrationState, PlanStep, RouteStatus, StepStatus } from "@/lib/import/bitrix/migration";
 import type { RunView } from "@/lib/import/bitrix/export";
 import type { WebhookView } from "@/lib/import/bitrix/webhook";
@@ -70,8 +71,9 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
     const r = (await hookCall({ action: "check" })) as { ok: boolean; message: string; view: WebhookView };
     setHook(r.view); setMsg({ tone: r.ok ? "ok" : "bad", text: r.message });
   });
+  const { ask, dialog: askDialog } = useConfirm();
   const disconnect = () => act("disconnect", async () => {
-    if (!window.confirm(t("migration.hook.confirmOff"))) return;
+    if (!(await ask({ title: t("common.confirm.hookOff.title"), text: t("common.confirm.hookOff.text"), ok: t("common.confirm.hookOff.ok"), no: t("common.confirm.hookOff.no"), danger: true }))) return;
     await hookCall({ action: "disconnect" }); setHook({ ...hook, connected: false, masked: null, host: null, scopes: [], missing: [] });
   });
   const start = (mode: "full" | "delta") => act(`start-${mode}`, async () => {
@@ -100,6 +102,7 @@ export function MigrationView({ state, webhook: hook0, run: run0, sinceDefault, 
 
   return (
     <div className="space-y-5">
+      {askDialog}
       <div className="flex flex-wrap items-center gap-2" data-migration-head>
         <p className="text-sm text-ink-2">{d ? (d.total ? t("migration.head.day", { day: d.day, total: d.total }) : t("migration.head.dayOpen", { day: d.day })) : t("migration.head.idle")} · {t("migration.head.readonly")}</p>
         <StatusPill tone={state.live.mail ? "done" : "waiting"}>{state.live.mail ? t("migration.chip.mailHere") : t("migration.chip.mailWait")}</StatusPill>

@@ -8,7 +8,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Icon } from "../ui";
 import { useToast } from "../ui/toast";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import type { ActivityFilter, ActivityItem, ActivityPage, AttachmentDTO, ChangeItem, CommentItem } from "@/lib/activity/types";
 import { Composer, MentionInput, type MentionValue } from "./composer";
 import { Lightbox } from "./lightbox";
@@ -43,7 +43,7 @@ export function EntityActivity({ type, id, compact, defaultFilter = "all", compo
       const p = await api<ActivityPage>(`${base}?filter=${f}`);
       if (my !== seq.current) return; // a newer request (another chip) wins
       setItems(p.items); setCursor(p.nextCursor); setHas(p.has); setCanComment(p.canComment); setErr(null);
-    } catch (e) { if (my === seq.current) setErr(e instanceof Error ? e.message : "Не удалось загрузить активность"); }
+    } catch (e) { if (my === seq.current) setErr(errorMessage(e, "Не удалось загрузить активность")); }
   }, [base, filter]);
 
   useEffect(() => { setItems(null); void load(filter); }, [filter, load]);
@@ -62,7 +62,7 @@ export function EntityActivity({ type, id, compact, defaultFilter = "all", compo
       const p = await api<ActivityPage>(`${base}?filter=${filter}&cursor=${encodeURIComponent(cursor)}`);
       if (my !== seq.current) return;
       setItems((l) => [...(l ?? []), ...p.items]); setCursor(p.nextCursor);
-    } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось загрузить"); } finally { setMore(false); }
+    } catch (e) { setErr(errorMessage(e, "Не удалось загрузить")); } finally { setMore(false); }
   }
 
   const chronological = useMemo(() => [...(items ?? [])].reverse(), [items]);

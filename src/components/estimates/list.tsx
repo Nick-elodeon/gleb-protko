@@ -35,7 +35,7 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
 
   // autofocus only with a mouse/keyboard: on a phone it would pop the keyboard up and cover the list
   useEffect(() => {
-    if (typeof window !== "undefined" && !window.matchMedia("(pointer: coarse)").matches) area.current?.focus();
+    if (typeof window !== "undefined" && !(typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches)) area.current?.focus();
   }, []);
 
   useEffect(() => {

@@ -18,6 +18,8 @@ import { IdeaInsight } from "@/components/content/ie/idea-insight";
 import { enumLabel } from "@/lib/content/ie/labels";
 import { ideaMenuKeys, ideaMenuLabel, ideaMakeLabel, makeFormatsFor, IDEA_MAKE_FORMATS } from "@/lib/content/idea-menu";
 import { RepeatDialog } from "@/components/content/cal/repeat-dialog";
+import { errorMessage } from "@/lib/api-client";
+import { labelYmd } from "@/lib/content/d/pure";
 
 export const BIZ_NAME: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 
@@ -41,38 +43,34 @@ function postLabel(st: string | null | undefined, t: (k: string) => string): str
 export type ProposalActions = { canDecide: boolean; onTake: () => void; onDrop: () => void; decisionsHref: string };
 
 export function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, onAct, onAnalyse, proposal }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onReload: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void; proposal?: ProposalActions | null }) {
-  const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
-  const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
+  const [request, setRequest] = useState("");
   // A Threads post is edited in the Threads week: here it is read-only.
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
-  const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
+  // owner rule: a simple edit happens IN PLACE — click the text, it becomes an input, Enter/blur saves (see InlineField); no «Сохранить»
+  const editable = canWrite && !used;
+  const save = async (patch: Record<string, unknown>) => { const r = await onAct({ action: "update", ...patch }); if (!r) throw new Error(); };
+  const [moveTick, setMoveTick] = useState(0);
   // «⋯» opens one of these below the idea (they need a field: the language of the Threads post, the new idea's request)
   // the calendar's «⋯» lands here with `more=threads|replace` (the same items, done in this window)
   const [more, setMore] = useState<"threads" | "replace" | null>(() => { try { const q = new URLSearchParams(window.location.search); const m = q.get("more") ?? (q.get("make") === "threads" ? "threads" : null); return m === "threads" || m === "replace" ? m : null; } catch { return null; } });
   const [repeatOpen, setRepeatOpen] = useState(false);
-  const dateInput = useRef<HTMLInputElement>(null);
   // «Сделать пост Threads» is offered only for an idea that is meant for Threads too (its channels), never for every idea
   const threadsOn = !!it.ie?.channels.some((c) => c.network === "threads");
   return (
     <Dialog open onClose={onClose} focusTitle title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${proposal ? t("content.proposals.word") : IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
         <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>
-        {dirty && <button className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
       </> : <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>}>
       <div className="space-y-3 text-sm">
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.tema")}</span><input className="input" value={title} maxLength={200} disabled={!canWrite || used} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.pervayaFraza")}</span><textarea className="input min-h-20" value={hook} maxLength={400} disabled={!canWrite || used} onChange={(e) => setHook(e.target.value)} /></label>
-        {businesses.length > 1 && <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.biznes")}</span>
-          <select className="input" value={biz} disabled={!canWrite || used} onChange={(e) => setBiz(e.target.value as Biz | "")}>
-            {!it.business && <option value="">{t("content.planBoard.vyberiteBiznes")}</option>}
-            {businesses.map((b) => <option key={b} value={b}>{BIZ_NAME[b]}</option>)}
-          </select></label>}
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input ref={dateInput} type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
+        <InlineField kind="line" label={t("content.planBoard.tema")} value={it.title} editable={editable} maxLength={200} required onSave={(v) => save({ title: v })} testid="idea-title" />
+        <InlineField kind="area" label={t("content.planBoard.pervayaFraza")} value={it.hook} editable={editable} maxLength={400} onSave={(v) => save({ hook: v })} testid="idea-hook" />
+        {businesses.length > 1 && <BizSwitch label={t("content.planBoard.biznes")} value={it.business ?? ""} businesses={businesses} editable={editable} onPick={(b) => save({ business: b })} />}
+        <InlineField kind="date" label={t("content.planBoard.den")} value={it.date ?? ""} editable={editable} onSave={(v) => save({ date: v || null })} testid="idea-date" openTick={moveTick} />
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
-        {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
+        {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} busy={busy} onAnalyse={onAnalyse} />}
         {it.threads && <ThreadsBlock th={it.threads} date={it.date} />}
-        {proposal && <ProposalBlock p={proposal} dirty={dirty} busy={!!busy} />}
-        {!proposal && !it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} dirty={dirty} />}
+        {proposal && <ProposalBlock p={proposal} busy={!!busy} />}
+        {!proposal && !it.threads && it.business && <RealiseBlock it={it} canWrite={canWrite} />}
         {canWrite && !it.threads && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
             {/* round 4: the SAME list as the calendar's «⋯» (idea-menu.ts): Перенести · Повторить · Сделать как… · Разобрать заново · Заменить ·
@@ -83,12 +81,12 @@ export function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, 
                 .filter((key) => !proposal || key === "analyse" || key === "replace" || key === "move").flatMap((key): IdeaMoreItem[] => {
                 const label = ideaMenuLabel(key, { analysed: !!it.ie, inLab: !!it.labItemId });
                 switch (key) {
-                  case "move": return [{ key, label, onClick: () => { dateInput.current?.focus(); try { dateInput.current?.showPicker?.(); } catch { /* not every browser */ } } }];
-                  case "repeat": return [{ key, label, onClick: () => setRepeatOpen(true), disabled: dirty }];
+                  case "move": return [{ key, label, onClick: () => setMoveTick((n) => n + 1) }];
+                  case "repeat": return [{ key, label, onClick: () => setRepeatOpen(true) }];
                   case "make": return makeFormatsFor(IDEA_MAKE_FORMATS, it.format).map((f, n) => f === "threads"
                     ? { key: `make-${f}`, label: ideaMakeLabel(f), onClick: () => setMore("threads"), group: n === 0 ? label : undefined }
                     : { key: `make-${f}`, label: ideaMakeLabel(f), href: realiseHref(it.id, f), group: n === 0 ? label : undefined });
-                  case "analyse": return [{ key, label, onClick: onAnalyse, disabled: !!busy || dirty || !!it.ieQueued }];
+                  case "analyse": return [{ key, label, onClick: onAnalyse, disabled: !!busy || !!it.ieQueued }];
                   case "threads": return [{ key, label, onClick: () => setMore("threads") }];
                   case "replace": return [{ key, label, onClick: () => setMore("replace") }];
                   case "lab": return [{ key, label, onClick: () => void onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto")), disabled: !!busy }];
@@ -116,14 +114,84 @@ export function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, 
   );
 }
 
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
+/**
+ * Owner rule: a simple edit is IN PLACE. The value is plain text; a click (or Enter on it) turns it into an input; Enter or leaving the
+ * field saves — only when the value changed; Escape puts the old value back. A tiny «Сохранено» appears next to the label after a save,
+ * the server's own error text if it failed (the input stays open so nothing typed is lost).
+ */
+function InlineField({ kind, label, value, editable, maxLength, required, onSave, testid, openTick }: { kind: "line" | "area" | "date"; label: string; value: string; editable: boolean; maxLength?: number; required?: boolean; onSave: (v: string) => Promise<void>; testid: string; openTick?: number }) {
+  const [editing, setEditing] = useState(false), [draft, setDraft] = useState(value), [state, setState] = useState<"idle" | "saving" | "saved">("idle"), [err, setErr] = useState("");
+  const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null), skip = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const lastTick = useRef(openTick ?? 0);
+  useEffect(() => { if (openTick && openTick !== lastTick.current && editable) { lastTick.current = openTick; setDraft(value); setEditing(true); } }, [openTick, editable, value]);
+  useLayoutEffect(() => {
+    if (!editing || !el.current) return;
+    el.current.focus();
+    if (kind === "date") { try { el.current.showPicker?.(); } catch { /* not every browser */ } }
+    else if (kind === "area") { el.current.style.height = "auto"; el.current.style.height = `${el.current.scrollHeight}px`; }
+  }, [editing, kind]);
+  const start = () => { if (!editable) return; setDraft(value); setErr(""); setState("idle"); skip.current = false; setEditing(true); };
+  const commit = async () => {
+    if (skip.current) return;
+    skip.current = true;
+    const v = kind === "date" ? draft : draft.trim();
+    if (v === value || (required && !v)) { setEditing(false); setDraft(value); return; }
+    setState("saving"); setErr("");
+    try { await onSave(v); setEditing(false); setState("saved"); clearTimeout(timer.current); timer.current = setTimeout(() => setState("idle"), 2500); }
+    catch (e) { setState("idle"); setErr(errorMessage(e)); skip.current = false; }
+  };
+  const cancel = () => { skip.current = true; setEditing(false); setDraft(value); setErr(""); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); cancel(); }
+    else if (e.key === "Enter" && !(kind === "area" && e.shiftKey)) { e.preventDefault(); void commit(); }
+  };
+  const shown = kind === "date" ? (value ? labelYmd(value) : "") : value;
+  return (
+    <div className="block" data-testid={testid}>
+      <div className="mb-1 flex items-baseline gap-2"><span className="font-semibold">{label}</span>
+        {state === "saved" && <span role="status" className="text-micro text-muted" data-testid={`${testid}-saved`}>{t("content.common.sohraneno")}</span>}
+        {state === "saving" && <span role="status" className="text-micro text-muted">…</span>}
+      </div>
+      {editing ? (kind === "area"
+        ? <textarea ref={el} className="input min-h-20 resize-none" aria-label={label} value={draft} maxLength={maxLength} aria-invalid={!!err || undefined} onChange={(e) => { setDraft(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }} onKeyDown={onKey} onBlur={() => void commit()} />
+        : <input ref={el} type={kind === "date" ? "date" : "text"} className="input min-h-[44px]" aria-label={label} value={draft} maxLength={maxLength} aria-invalid={!!err || undefined} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => void commit()} />)
+        : editable
+          ? <button type="button" onClick={start} className={clsx("block min-h-[44px] w-full whitespace-pre-line rounded-xl px-3 py-2 text-left hover:bg-stone-2", FOCUS, !shown && "text-muted")} data-testid={`${testid}-edit`} title={t("content.planBoard.editHint")}>{shown || t("content.planBoard.notSet")}</button>
+          : <p className={clsx("min-h-[44px] whitespace-pre-line px-3 py-2", !shown && "text-muted")}>{shown || t("content.planBoard.notSet")}</p>}
+      {err && <p role="alert" className="mt-1 text-micro text-bad-text" data-testid={`${testid}-error`}>{err}</p>}
+    </div>
+  );
+}
+
+/** «Бизнес»: a segmented control — a pick saves at once. */
+function BizSwitch({ label, value, businesses, editable, onPick }: { label: string; value: Biz | ""; businesses: Biz[]; editable: boolean; onPick: (b: Biz) => Promise<void> }) {
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const pick = async (b: Biz) => { if (b === value || busy) return; setBusy(true); setErr(""); try { await onPick(b); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); } };
+  return (
+    <div data-testid="idea-business">
+      <span className="mb-1 block font-semibold" id="idea-biz-label">{label}</span>
+      <div role="radiogroup" aria-labelledby="idea-biz-label" className="inline-flex rounded-xl border border-line p-0.5">
+        {businesses.map((b) => (
+          <button key={b} type="button" role="radio" aria-checked={b === value} disabled={!editable || busy} onClick={() => void pick(b)}
+            className={clsx("min-h-[44px] rounded-[10px] px-4 text-sm disabled:opacity-60", FOCUS, b === value ? "bg-stone-2 font-semibold" : "hover:bg-stone-2")}>{BIZ_NAME[b]}</button>
+        ))}
+      </div>
+      {err && <p role="alert" className="mt-1 text-micro text-bad-text">{err}</p>}
+    </div>
+  );
+}
+
 /** Round 8: a proposal of an open plan in its window — one primary «Взять в план», a quiet «Убрать»; not in the calendar until taken. */
-function ProposalBlock({ p, dirty, busy }: { p: ProposalActions; dirty: boolean; busy: boolean }) {
+function ProposalBlock({ p, busy }: { p: ProposalActions; busy: boolean }) {
   return (
     <div className="space-y-2 border-t border-line pt-3" data-testid="idea-proposal">
       <p className="text-sm text-muted">{t("content.proposals.dialogNote")}</p>
       {p.canDecide ? (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={clsx(dirty ? "btn-ghost" : "btn-primary", "min-h-[44px] px-4")} disabled={busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={p.onTake} data-testid="idea-take">{t("content.proposals.take")}</button>
+          <button type="button" className="btn-primary min-h-[44px] px-4" disabled={busy} onClick={p.onTake} data-testid="idea-take">{t("content.proposals.take")}</button>
           <button type="button" className="btn-quiet min-h-[44px] px-3" disabled={busy} onClick={p.onDrop} data-testid="idea-drop">{t("content.proposals.drop")}</button>
         </div>
       ) : <Link href={p.decisionsHref} className="btn-ghost inline-flex min-h-[44px] px-4">{t("content.planBoard.otkrytVResheniyah")}</Link>}
@@ -135,7 +203,7 @@ function ProposalBlock({ p, dirty, busy }: { p: ProposalActions; dirty: boolean;
  * «Реализовать» in the idea's window (owner 12.12): ONE primary button to the realise screen (format, text, business, language set there);
  * once something is made, its state and «Открыть» instead — never a second draft from the same idea.
  */
-function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean; dirty: boolean }) {
+function RealiseBlock({ it, canWrite }: { it: IdeaView; canWrite: boolean }) {
   const st = it.realise;
   const status = st?.status ?? (it.postId ? "ready" : "idle");
   return (
@@ -146,9 +214,7 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
       <div className="flex flex-wrap gap-2">
         {(status === "ready" || status === "published") && (st?.openHref ?? it.postId) && <Link className="btn-ghost min-h-[44px] px-4" href={st?.openHref ?? `/content/posts/${it.postId}`} data-testid="idea-open-draft">{t("content.realise.openDraft")}</Link>}
         {status === "working" && <Link className="btn-ghost min-h-[44px] px-4" href={realiseHref(it.id)}>{t("content.realise.showProgress")}</Link>}
-        {canWrite && (status === "idle" || status === "failed") && (dirty
-          ? <button type="button" className="btn-ghost min-h-[44px] px-4" disabled title={t("content.ieAnalyse.saveFirst")}>{t("content.realise.cta")}</button>
-          : <Link className="btn-primary min-h-[44px] px-4" href={realiseHref(it.id)} data-testid="idea-realise-btn">{status === "failed" ? t("content.realise.makeAgain") : t("content.realise.cta")}</Link>)}
+        {canWrite && (status === "idle" || status === "failed") && <Link className="btn-primary min-h-[44px] px-4" href={realiseHref(it.id)} data-testid="idea-realise-btn">{status === "failed" ? t("content.realise.makeAgain") : t("content.realise.cta")}</Link>}
       </div>
       {canWrite && status === "idle" && <p className="text-xs text-muted">{t("content.realise.ctaHint")}</p>}
     </div>
@@ -156,9 +222,9 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
 }
 
 /** A6: the analysis of the idea in its window — the scores with «?», or the button that makes them (and the state while it runs). */
-function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; dirty: boolean; busy: string | null; onAnalyse: () => void }) {
+function IdeaAnalysisBlock({ it, canWrite, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; busy: string | null; onAnalyse: () => void }) {
   const button = () => (
-    <button type="button" className="btn-ghost px-3" disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
+    <button type="button" className="btn-ghost px-3" disabled={!!busy} onClick={onAnalyse}>
       {busy === "analyse" ? "…" : t("content.ieAnalyse.button")}
     </button>
   );

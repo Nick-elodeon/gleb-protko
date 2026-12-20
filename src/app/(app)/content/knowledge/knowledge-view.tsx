@@ -81,7 +81,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
       setLogos((l) => [j.logo, ...l]);
       setKit((k) => ({ ...k, logoAssetId: j.logo.id }));
       setMsg(tl("content.knowledgeView.logotipZagruzhenIVybran"));
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
   const q = `?business=${p.business}`;

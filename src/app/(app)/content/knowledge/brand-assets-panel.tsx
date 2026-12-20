@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
+import { useConfirm } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 
 type Font = { id: string; family: string; weight: number; italic: boolean; alias: string; scripts?: string[]; missing?: string[]; fileName?: string };
 type Photo = { id: string; title: string; hasPeople: boolean; aiAllowed: boolean; url: string };
@@ -16,6 +18,7 @@ export function BrandAssetsPanel({ kind, business, owner }: { kind: "fonts" | "p
   const [busy, setBusy] = useState(false);
   const [license, setLicense] = useState(false);
   const [people, setPeople] = useState(false);
+  const { ask, dialog } = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -36,7 +39,7 @@ export function BrandAssetsPanel({ kind, business, owner }: { kind: "fonts" | "p
       else if (!res.ok) throw new Error(j.error ?? "Не удалось загрузить");
       if (res.ok) setMsg(kind === "fonts" ? ((j.warnings as string[] | undefined)?.join(" ") || "Шрифт добавлен.") : "Фото добавлено.");
       await load();
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
   async function call(m: "PATCH" | "DELETE", url: string, body?: unknown, ok?: string) {
@@ -44,16 +47,16 @@ export function BrandAssetsPanel({ kind, business, owner }: { kind: "fonts" | "p
     try { await api(url, { method: m, ...(body ? { body } : {}) }); if (ok) setMsg(ok); await load(); } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
-  function toggleAi(p: Photo) {
+  async function toggleAi(p: Photo) {
     if (p.aiAllowed) return call("PATCH", "/api/content/editor/photos", { action: "ai", id: p.id, business, allowed: false }, "ИИ больше не видит это фото.");
-    if (!confirm("Разрешить ИИ видеть это фото? Оно будет отправлено модели как часть запроса на создание картинки. Это можно отключить в любой момент.")) return;
-    const peopleConsent = p.hasPeople ? confirm("На фото люди. Подтверждаете, что у вас есть согласие этих людей на показ фото ИИ?") : undefined;
-    if (p.hasPeople && !peopleConsent) return;
+    if (!(await ask({ title: t("common.confirm.photoAi.title"), text: t("common.confirm.photoAi.text"), ok: t("common.confirm.photoAi.ok"), no: t("common.confirm.photoAi.no") }))) return;
+    if (p.hasPeople && !(await ask({ title: t("common.confirm.people.title"), text: t("common.confirm.people.text"), ok: t("common.confirm.people.ok"), no: t("common.confirm.people.no") }))) return;
     return call("PATCH", "/api/content/editor/photos", { action: "ai", id: p.id, business, allowed: true, confirm: true, ...(p.hasPeople ? { peopleConsent: true } : {}) }, "Фото доступно ИИ.");
   }
 
   return (
     <div className="space-y-4">
+      {dialog}
       {err && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm">{err}</p>}
       {msg && <p role="status" className="rounded-lg border border-ok/30 bg-ok/5 px-3 py-2 text-sm">{msg}</p>}
       {kind === "fonts" && (
@@ -69,7 +72,7 @@ export function BrandAssetsPanel({ kind, business, owner }: { kind: "fonts" | "p
             {fonts?.brand.length ? <ul className="space-y-2">{fonts.brand.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-2 text-sm">
                 <span><b>{f.family}</b> · {f.weight >= 600 ? "жирный" : "обычный"}{f.italic ? " курсив" : ""}</span>
-                <button className={btn} disabled={busy} onClick={() => confirm("Удалить шрифт? Слайды, где он использован, будут показаны шрифтом по умолчанию.") && call("DELETE", `/api/content/editor/fonts?business=${business}&id=${f.id}`, undefined, "Шрифт удалён.")}>Удалить</button>
+                <button className={btn} disabled={busy} onClick={async () => (await ask({ title: t("common.confirm.fontDel.title"), text: t("common.confirm.fontDel.text"), ok: t("common.confirm.fontDel.ok"), no: t("common.confirm.fontDel.no"), danger: true })) && call("DELETE", `/api/content/editor/fonts?business=${business}&id=${f.id}`, undefined, "Шрифт удалён.")}>Удалить</button>
               </li>))}</ul> : <p className="text-sm text-muted">Своих шрифтов пока нет.</p>}
             <h3 className="pt-2 text-sm font-bold">Бесплатные шрифты (уже подключены)</h3>
             <p className="text-sm text-muted">{fonts?.bundled.map((f) => f.family).join(", ") ?? "…"}. Все поддерживают кириллицу и латышский.</p>
@@ -92,7 +95,7 @@ export function BrandAssetsPanel({ kind, business, owner }: { kind: "fonts" | "p
                 <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="h-5 w-5" checked={p.hasPeople} disabled={busy} onChange={(e) => call("PATCH", "/api/content/editor/photos", { action: "people", id: p.id, business, hasPeople: e.target.checked })} />Люди на фото</label>
                 {owner ? <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" className="h-5 w-5" checked={p.aiAllowed} disabled={busy} onChange={() => toggleAi(p)} />Можно показывать ИИ</label>
                   : <p className="text-xs text-muted">{p.aiAllowed ? "ИИ разрешён владельцем" : "ИИ не видит это фото"}</p>}
-                <button className={clsx(btn, "w-full text-xs")} disabled={busy} onClick={() => confirm("Удалить фото?") && call("DELETE", `/api/content/editor/photos?business=${business}&id=${p.id}`, undefined, "Фото удалено.")}>Удалить</button>
+                <button className={clsx(btn, "w-full text-xs")} disabled={busy} onClick={async () => (await ask({ title: t("common.confirm.photoDel.title"), ok: t("common.confirm.photoDel.ok"), no: t("common.confirm.photoDel.no"), danger: true })) && call("DELETE", `/api/content/editor/photos?business=${business}&id=${p.id}`, undefined, "Фото удалено.")}>Удалить</button>
               </li>))}
             {photos && !photos.length && <li className="col-span-full text-sm text-muted">Фото пока нет.</li>}
           </ul>

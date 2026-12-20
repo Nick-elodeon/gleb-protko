@@ -1,0 +1,260 @@
+{
+ "supplier": "fabriella",
+ "label": "Fabriella",
+ "version": "2026-12",
+ "src": "Fabriella, stock service price list (EUR/m, without shipping; roll = рулон, cut = срез)",
+ "rule": {
+  "coef": 4
+ },
+ "rows": [
+  {
+   "code": "alice",
+   "name": "Fabriella Alice",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 9.5,
+   "cut_buy": 11.9,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "aren",
+   "name": "Fabriella Aren",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 8.3,
+   "cut_buy": 10.4,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "ava",
+   "name": "Fabriella Ava",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 11.0,
+   "cut_buy": 13.8,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "cindy",
+   "name": "Fabriella Cindy",
+   "kind": "Портьеры",
+   "width_cm": 315,
+   "composition": "100% PES",
+   "roll_buy": 7.7,
+   "cut_buy": 9.7,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "clara",
+   "name": "Fabriella Clara",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 12.1,
+   "cut_buy": 15.2,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "daria",
+   "name": "Fabriella Daria",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 10.0,
+   "cut_buy": 12.5,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "emily",
+   "name": "Fabriella Emily",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 10.1,
+   "cut_buy": 12.7,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "elowen",
+   "name": "Fabriella Elowen",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 8.8,
+   "cut_buy": 11.0,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "isla",
+   "name": "Fabriella Isla",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 10.4,
+   "cut_buy": 13.1,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "liora",
+   "name": "Fabriella Liora",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 7.1,
+   "cut_buy": 8.9,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "line",
+   "name": "Fabriella Line",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 6.2,
+   "cut_buy": 7.8,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "lona",
+   "name": "Fabriella Lona",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 9.2,
+   "cut_buy": 11.6,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "lumi",
+   "name": "Fabriella Lumi",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 14.0,
+   "cut_buy": 17.6,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "lava",
+   "name": "Fabriella Lava",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 11.8,
+   "cut_buy": 14.8,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "masai",
+   "name": "Fabriella Masai",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 11.3,
+   "cut_buy": 14.2,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "nora",
+   "name": "Fabriella Nora",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 13.0,
+   "cut_buy": 16.3,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "pearl",
+   "name": "Fabriella Pearl",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 12.1,
+   "cut_buy": 15.2,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "reston",
+   "name": "Fabriella Reston",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 6.2,
+   "cut_buy": 7.8,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "sara",
+   "name": "Fabriella Sara",
+   "kind": "Портьеры",
+   "width_cm": 340,
+   "composition": "100% PES",
+   "roll_buy": 9.7,
+   "cut_buy": 12.1,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "serenety",
+   "name": "Fabriella Serenety",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 8.5,
+   "cut_buy": 10.6,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "sophia",
+   "name": "Fabriella Sophia",
+   "kind": "Портьеры",
+   "width_cm": 305,
+   "composition": "100% PES",
+   "roll_buy": 9.5,
+   "cut_buy": 11.9,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "tina",
+   "name": "Fabriella Tina",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 11.2,
+   "cut_buy": 15.2,
+   "group": "Fabriella (stock service)",
+   "note": "срок поставки: N/A (нет в наличии по листу)"
+  },
+  {
+   "code": "zoe",
+   "name": "Fabriella Zoe",
+   "kind": "Портьеры",
+   "width_cm": 340,
+   "composition": "100% PES",
+   "roll_buy": 11.3,
+   "cut_buy": 14.2,
+   "group": "Fabriella (stock service)"
+  },
+  {
+   "code": "lupus",
+   "name": "Fabriella Lupus",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 13.5,
+   "cut_buy": 16.0,
+   "group": "Fabriella (stock service)"
+  }
+ ]
+}

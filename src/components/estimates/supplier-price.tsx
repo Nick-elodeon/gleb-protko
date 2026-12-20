@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
-import { formulaFor, formulaProblem, priceRow, type PlanRow, type SupplierRule } from "@/lib/estimates/supplier-price/price";
+import { DEFAULT_SUPPLIER_RULE, formulaFor, formulaProblem, priceRow, type PlanRow, type SupplierRule } from "@/lib/estimates/supplier-price/price";
 import { wordsFormula } from "@/lib/estimates/formulas/display";
 import { NumCell } from "./fields";
 import { t } from "@/i18n";
@@ -48,7 +48,7 @@ export function SupplierPanel({ items, rules, canWrite, onRules, onItems }: { it
 
 function RuleDialog({ supplier, items, rule, name, onClose, onApplied }: { supplier: string; items: CatalogRow[]; rule?: SupplierRule; name: string; onClose: () => void; onApplied: (r: Rules) => void }) {
   const toast = useToast();
-  const [text, setText] = useState(rule ? wordsFormula(rule.text) : "");
+  const [text, setText] = useState(wordsFormula((rule ?? DEFAULT_SUPPLIER_RULE).text));
   const [coef, setCoef] = useState(String(rule?.coef ?? 3).replace(".", ","));
   const [pv, setPv] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);

@@ -61,7 +61,7 @@ describe("seed", () => {
     expect(rx).toHaveLength(380);
     expect(rx.filter((x) => x.data.discontinued === true)).toHaveLength(240);
     expect(new Set(rx.map((x) => x.code)).size).toBe(380);
-    expect(await S.loadSupplierRules()).toEqual({ angelo: { text: "закупка × коэффициент", coef: 3, label: "Angelo" }, ridex: { text: "закупка × коэффициент", coef: 3, label: "Ridex" } });
+    expect(await S.loadSupplierRules()).toEqual({ angelo: { text: "закупка × коэффициент", coef: 3, label: "Angelo" }, ridex: { text: "закупка × коэффициент", coef: 3, label: "Ridex" }, dessi: { text: "закупка × коэффициент", coef: 4, label: "Dessi" }, fabriella: { text: "закупка × коэффициент", coef: 4, label: "Fabriella" }, artdekor: { text: "закупка × коэффициент", coef: 3, label: "Art Dekor" } });
     expect(await svc.ensureCatalogSeeded(true)).toBe(0);
     expect(await angelo()).toHaveLength(97);
   });

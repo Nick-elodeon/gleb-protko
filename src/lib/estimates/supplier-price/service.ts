@@ -30,13 +30,15 @@ export async function loadSupplierRules(): Promise<Record<string, SupplierRule>>
 export async function ensureSupplierSeeds(): Promise<number> {
   let n = 0;
   for (const f of SUPPLIER_SEEDS) {
-    await db().insert(schema.estimateRules).values({ key: KEY + f.supplier, rules: { ...DEFAULT_SUPPLIER_RULE, label: f.label }, note: `supplier seed ${f.version}` }).onConflictDoNothing({ target: schema.estimateRules.key });
+    // rule === null: no sell rule yet (the owner sets it in the catalog); otherwise «закупка × коэффициент» (3 unless the file says)
+    if (f.rule !== null) await db().insert(schema.estimateRules).values({ key: KEY + f.supplier, rules: { ...DEFAULT_SUPPLIER_RULE, coef: f.rule?.coef ?? DEFAULT_SUPPLIER_RULE.coef, label: f.label }, note: `supplier seed ${f.version}` }).onConflictDoNothing({ target: schema.estimateRules.key });
     const [stored] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, KEY + f.supplier));
-    const rule = ruleOf(stored?.rules);
+    const rule = stored ? ruleOf(stored.rules) : null;
     const rows = supplierRows(f).map((r) => {
-      const p = priceRow(r.data, null, rule.text, rule.coef);
+      const p = rule ? priceRow(r.data, null, rule.text, rule.coef) : null;
       const buy = (r.data.cutBuyCents ?? r.data.rollBuyCents) as number | null;
-      return { kind: r.kind, code: r.code, name: r.name, unit: r.unit, priceCents: p.price, costCents: buy, data: { ...r.data, ...sellData(p) }, sort: r.sort, origin: "seed" };
+      // a hand sell price of the file (r.sellCents) wins over the rule; no rule and no hand price = the row has no sell price yet
+      return { kind: r.kind, code: r.code, name: r.name, unit: r.unit, priceCents: r.sellCents ?? p?.price ?? null, costCents: buy, data: { ...r.data, ...(p && r.sellCents === undefined ? sellData(p) : {}) }, sort: r.sort, origin: "seed" };
     });
     for (let k = 0; k < rows.length; k += 200) {
       const ins = await db().insert(schema.estimateCatalog).values(rows.slice(k, k + 200)).onConflictDoNothing({ target: schema.estimateCatalog.code }).returning({ id: schema.estimateCatalog.id });

@@ -1,0 +1,4882 @@
+{
+ "supplier": "artdekor",
+ "label": "Art Dekor",
+ "version": "2026-04-09",
+ "src": "ART DEKOR (Dekoma, Adwin) CENU LAPA 2026, 09.04.2026, bez PVN; cut = «Par 1 m», roll = «No 40 m»; на фото нет части страниц (I–K, часть L, M, O, P, R, S, T–V)",
+ "rule": {
+  "coef": 3
+ },
+ "rows": [
+  {
+   "code": "abbi",
+   "name": "Art Dekor ABBI",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "abel",
+   "name": "Art Dekor ABEL",
+   "kind": "Портьеры",
+   "roll_buy": 11.6,
+   "cut_buy": 12.9,
+   "group": "AdWin",
+   "width_cm": 180
+  },
+  {
+   "code": "abel",
+   "name": "Art Dekor ABEL",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "abi",
+   "name": "Art Dekor Abi",
+   "kind": "Портьеры",
+   "roll_buy": 22.7,
+   "cut_buy": 24.9,
+   "group": "Abi",
+   "width_cm": 330
+  },
+  {
+   "code": "abilty tumble",
+   "name": "Art Dekor Abilty Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 28.0,
+   "cut_buy": 30.8,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "achiever",
+   "name": "Art Dekor Achiever",
+   "kind": "Портьеры",
+   "roll_buy": 26.1,
+   "cut_buy": 28.7,
+   "group": "Lounge",
+   "width_cm": 140
+  },
+  {
+   "code": "adara",
+   "name": "Art Dekor Adara",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 16.0,
+   "group": "Adara",
+   "width_cm": 345
+  },
+  {
+   "code": "adele",
+   "name": "Art Dekor Adele",
+   "kind": "Портьеры",
+   "roll_buy": 38.6,
+   "cut_buy": 42.5,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "adelle fr",
+   "name": "Art Dekor ADELLE FR",
+   "kind": "Портьеры",
+   "roll_buy": 14.7,
+   "cut_buy": 16.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "adriatic",
+   "name": "Art Dekor ADRIATIC",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 36.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "affinity",
+   "name": "Art Dekor Affinity",
+   "kind": "Портьеры",
+   "roll_buy": 23.8,
+   "cut_buy": 26.1,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "affinity metallic",
+   "name": "Art Dekor Affinity Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 26.4,
+   "cut_buy": 29.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "agaro",
+   "name": "Art Dekor Agaro",
+   "kind": "Портьеры",
+   "roll_buy": 12.2,
+   "cut_buy": 13.4,
+   "group": "Agaro",
+   "width_cm": 140
+  },
+  {
+   "code": "agnello",
+   "name": "Art Dekor Agnello",
+   "kind": "Портьеры",
+   "roll_buy": 22.5,
+   "cut_buy": 24.7,
+   "group": "Agnello",
+   "width_cm": 143
+  },
+  {
+   "code": "agnes",
+   "name": "Art Dekor AGNES",
+   "kind": "Портьеры",
+   "roll_buy": 22.6,
+   "cut_buy": 25.1,
+   "group": "AdWin",
+   "width_cm": 280
+  },
+  {
+   "code": "akin",
+   "name": "Art Dekor Akin",
+   "kind": "Портьеры",
+   "roll_buy": 24.3,
+   "cut_buy": 26.7,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "akin metallic",
+   "name": "Art Dekor Akin Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 25.8,
+   "cut_buy": 28.3,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "akropol",
+   "name": "Art Dekor Akropol",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.5,
+   "group": "Akropol IQ Fabrics",
+   "width_cm": 140
+  },
+  {
+   "code": "alan",
+   "name": "Art Dekor Alan",
+   "kind": "Портьеры",
+   "roll_buy": 24.2,
+   "cut_buy": 26.6,
+   "group": "Sona",
+   "width_cm": 320
+  },
+  {
+   "code": "alaska",
+   "name": "Art Dekor ALASKA",
+   "kind": "Портьеры",
+   "roll_buy": 26.6,
+   "cut_buy": 29.3,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "alba",
+   "name": "Art Dekor Alba",
+   "kind": "Портьеры",
+   "roll_buy": 19.8,
+   "cut_buy": 21.8,
+   "group": "Alba",
+   "width_cm": 140
+  },
+  {
+   "code": "alba",
+   "name": "Art Dekor ALBA",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 31.1,
+   "group": "VV DESIGN",
+   "width_cm": 310,
+   "uncertain": true,
+   "note": "roll printed 29.3 but cut/roll ratio expects ~28.3; legible as printed"
+  },
+  {
+   "code": "alberi",
+   "name": "Art Dekor Alberi",
+   "kind": "Портьеры",
+   "roll_buy": 29.6,
+   "cut_buy": 32.6,
+   "group": "Alberi",
+   "width_cm": 140
+  },
+  {
+   "code": "alboran",
+   "name": "Art Dekor ALBORAN",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 36.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "albufera",
+   "name": "Art Dekor ALBUFERA",
+   "kind": "Портьеры",
+   "roll_buy": 34.3,
+   "cut_buy": 37.8,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "alcantara avant",
+   "name": "Art Dekor Alcantara Avant",
+   "kind": "Портьеры",
+   "roll_buy": 135.8,
+   "cut_buy": 149.4,
+   "group": "Alcantara Avant",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara exo",
+   "name": "Art Dekor Alcantara Exo",
+   "kind": "Портьеры",
+   "roll_buy": 131.4,
+   "cut_buy": 144.5,
+   "group": "Alcantara Exo",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara lotti di stock",
+   "name": "Art Dekor Alcantara Lotti Di Stock",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Alcantara Lotti Di Stock",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara master",
+   "name": "Art Dekor Alcantara Master",
+   "kind": "Портьеры",
+   "roll_buy": 123.4,
+   "cut_buy": 135.7,
+   "group": "Alcantara Master",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara master fr",
+   "name": "Art Dekor Alcantara Master FR",
+   "kind": "Портьеры",
+   "roll_buy": 132.4,
+   "cut_buy": 145.6,
+   "group": "Alcantara Master FR",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara multilayer",
+   "name": "Art Dekor Alcantara Multilayer",
+   "kind": "Портьеры",
+   "roll_buy": 120.2,
+   "cut_buy": 132.2,
+   "group": "Alcantara Multilayer",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara shape***",
+   "name": "Art Dekor Alcantara Shape***",
+   "kind": "Портьеры",
+   "roll_buy": 120.2,
+   "cut_buy": 132.2,
+   "group": "Alcantara Shape",
+   "width_cm": 140
+  },
+  {
+   "code": "alcantara tara",
+   "name": "Art Dekor Alcantara Tara",
+   "kind": "Портьеры",
+   "roll_buy": 172.5,
+   "cut_buy": 189.8,
+   "group": "Alcantara Tara",
+   "width_cm": 140
+  },
+  {
+   "code": "alcor",
+   "name": "Art Dekor ALCOR",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 10.0,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "alexandria",
+   "name": "Art Dekor Alexandria",
+   "kind": "Портьеры",
+   "roll_buy": 16.0,
+   "cut_buy": 17.6,
+   "group": "Alexandria",
+   "width_cm": 140
+  },
+  {
+   "code": "alexandria coor",
+   "name": "Art Dekor Alexandria Coor",
+   "kind": "Портьеры",
+   "roll_buy": 16.0,
+   "cut_buy": 17.6,
+   "group": "Alexandria",
+   "width_cm": 140
+  },
+  {
+   "code": "alhena",
+   "name": "Art Dekor Alhena",
+   "kind": "Портьеры",
+   "roll_buy": 13.2,
+   "cut_buy": 14.5,
+   "group": "Alhena",
+   "width_cm": 315
+  },
+  {
+   "code": "alicante",
+   "name": "Art Dekor ALICANTE",
+   "kind": "Портьеры",
+   "roll_buy": 18.3,
+   "cut_buy": 20.3,
+   "group": "AdWin",
+   "width_cm": 310,
+   "uncertain": true,
+   "note": "roll digit partly hidden by glare, read 18.3"
+  },
+  {
+   "code": "alike",
+   "name": "Art Dekor Alike",
+   "kind": "Портьеры",
+   "roll_buy": 29.1,
+   "cut_buy": 32.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "alike metallic",
+   "name": "Art Dekor Alike Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 30.5,
+   "cut_buy": 33.6,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "alisa",
+   "name": "Art Dekor Alisa",
+   "kind": "Портьеры",
+   "roll_buy": 33.9,
+   "cut_buy": 37.3,
+   "group": "Alisa",
+   "width_cm": 290
+  },
+  {
+   "code": "alma",
+   "name": "Art Dekor ALMA",
+   "kind": "Портьеры",
+   "roll_buy": 27.4,
+   "cut_buy": 29.4,
+   "group": "VV DESIGN",
+   "width_cm": 140,
+   "uncertain": true,
+   "note": "roll printed 27.4, ratio expects ~26.7; legible as printed"
+  },
+  {
+   "code": "alpaca",
+   "name": "Art Dekor Alpaca",
+   "kind": "Портьеры",
+   "roll_buy": 133.0,
+   "cut_buy": 146.3,
+   "group": "Alpaca",
+   "width_cm": 138
+  },
+  {
+   "code": "alpaca stripes",
+   "name": "Art Dekor Alpaca Stripes",
+   "kind": "Портьеры",
+   "roll_buy": 133.0,
+   "cut_buy": 146.3,
+   "group": "Alpaca",
+   "width_cm": 138
+  },
+  {
+   "code": "alto",
+   "name": "Art Dekor ALTO",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "VV DESIGN",
+   "width_cm": 370
+  },
+  {
+   "code": "amber",
+   "name": "Art Dekor AMBER",
+   "kind": "Портьеры",
+   "roll_buy": 14.7,
+   "cut_buy": 16.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "amber fr",
+   "name": "Art Dekor AMBER FR",
+   "kind": "Портьеры",
+   "roll_buy": 18.3,
+   "cut_buy": 20.3,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "ambiente",
+   "name": "Art Dekor Ambiente",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Ambiente",
+   "width_cm": 140
+  },
+  {
+   "code": "amelia",
+   "name": "Art Dekor AMELIA",
+   "kind": "Портьеры",
+   "roll_buy": 9.3,
+   "cut_buy": 10.3,
+   "group": "AdWin",
+   "width_cm": 330
+  },
+  {
+   "code": "analogy tumble",
+   "name": "Art Dekor Analogy Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 24.5,
+   "cut_buy": 27.0,
+   "group": "Leather Craft",
+   "width_cm": 140
+  },
+  {
+   "code": "analogy tumble metallic",
+   "name": "Art Dekor Analogy Tumble Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft",
+   "width_cm": 140
+  },
+  {
+   "code": "andre",
+   "name": "Art Dekor ANDRE",
+   "kind": "Портьеры",
+   "roll_buy": 13.8,
+   "cut_buy": 15.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "angus",
+   "name": "Art Dekor ANGUS",
+   "kind": "Портьеры",
+   "roll_buy": 14.7,
+   "cut_buy": 16.3,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "angus",
+   "name": "Art Dekor Angus",
+   "kind": "Портьеры",
+   "roll_buy": 16.5,
+   "cut_buy": 18.2,
+   "group": "Angus Iq Fabrics",
+   "width_cm": 140
+  },
+  {
+   "code": "anima",
+   "name": "Art Dekor ANIMA",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 29.3,
+   "group": "eMOTION ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "antares",
+   "name": "Art Dekor Antares",
+   "kind": "Портьеры",
+   "roll_buy": 13.9,
+   "cut_buy": 15.3,
+   "group": "Antares",
+   "width_cm": 145
+  },
+  {
+   "code": "anton fr",
+   "name": "Art Dekor Anton FR",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Anton FR",
+   "width_cm": 293
+  },
+  {
+   "code": "antorno",
+   "name": "Art Dekor Antorno",
+   "kind": "Портьеры",
+   "roll_buy": 10.6,
+   "cut_buy": 11.7,
+   "group": "Antorno",
+   "width_cm": 140
+  },
+  {
+   "code": "aosta",
+   "name": "Art Dekor Aosta",
+   "kind": "Портьеры",
+   "roll_buy": 23.1,
+   "cut_buy": 25.4,
+   "group": "Aosta",
+   "width_cm": 139
+  },
+  {
+   "code": "aral",
+   "name": "Art Dekor Aral",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.1,
+   "group": "Aral",
+   "width_cm": 138
+  },
+  {
+   "code": "arco",
+   "name": "Art Dekor Arco",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Arco",
+   "width_cm": 143
+  },
+  {
+   "code": "argilla",
+   "name": "Art Dekor Argilla",
+   "kind": "Портьеры",
+   "roll_buy": 18.6,
+   "cut_buy": 20.5,
+   "group": "Argilla",
+   "width_cm": 307
+  },
+  {
+   "code": "argon",
+   "name": "Art Dekor ARGON",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 20.0,
+   "group": "TREND ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "aria",
+   "name": "Art Dekor Aria",
+   "kind": "Портьеры",
+   "roll_buy": 27.6,
+   "cut_buy": 30.4,
+   "group": "Aria",
+   "width_cm": 320
+  },
+  {
+   "code": "ariel",
+   "name": "Art Dekor ARIEL",
+   "kind": "Портьеры",
+   "roll_buy": 13.4,
+   "cut_buy": 14.9,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "aries",
+   "name": "Art Dekor Aries",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Aries",
+   "width_cm": 150
+  },
+  {
+   "code": "arizona",
+   "name": "Art Dekor ARIZONA",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 22.4,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "armando",
+   "name": "Art Dekor Armando",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 35.9,
+   "group": "Armando",
+   "width_cm": 140
+  },
+  {
+   "code": "armida",
+   "name": "Art Dekor ARMIDA",
+   "kind": "Портьеры",
+   "roll_buy": 23.4,
+   "cut_buy": 24.9,
+   "group": "VV DESIGN",
+   "width_cm": 300,
+   "uncertain": true,
+   "note": "roll printed 23.4, ratio expects ~22.6; legible as printed"
+  },
+  {
+   "code": "arno",
+   "name": "Art Dekor Arno",
+   "kind": "Портьеры",
+   "roll_buy": 29.5,
+   "cut_buy": 32.4,
+   "group": "Arno",
+   "width_cm": 145
+  },
+  {
+   "code": "arsen",
+   "name": "Art Dekor Arsen",
+   "kind": "Портьеры",
+   "roll_buy": 15.7,
+   "cut_buy": 17.3,
+   "group": "Arsen",
+   "width_cm": 138
+  },
+  {
+   "code": "asmara",
+   "name": "Art Dekor Asmara",
+   "kind": "Портьеры",
+   "roll_buy": 18.7,
+   "cut_buy": 20.6,
+   "group": "Eritrea",
+   "width_cm": 140
+  },
+  {
+   "code": "aster",
+   "name": "Art Dekor ASTER",
+   "kind": "Портьеры",
+   "roll_buy": 27.5,
+   "cut_buy": 30.5,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "aston fr",
+   "name": "Art Dekor ASTON FR",
+   "kind": "Портьеры",
+   "roll_buy": 31.7,
+   "cut_buy": 35.2,
+   "group": "AdWin",
+   "width_cm": 325
+  },
+  {
+   "code": "asus",
+   "name": "Art Dekor ASUS",
+   "kind": "Портьеры",
+   "roll_buy": 24.1,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 315
+  },
+  {
+   "code": "atlanta",
+   "name": "Art Dekor ATLANTA",
+   "kind": "Портьеры",
+   "roll_buy": 23.1,
+   "cut_buy": 25.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "auris",
+   "name": "Art Dekor AURIS",
+   "kind": "Портьеры",
+   "roll_buy": 16.3,
+   "cut_buy": 16.3,
+   "group": "AURIS ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "aurora",
+   "name": "Art Dekor Aurora",
+   "kind": "Портьеры",
+   "roll_buy": 11.4,
+   "cut_buy": 12.5,
+   "group": "Aurora",
+   "width_cm": 297
+  },
+  {
+   "code": "avila",
+   "name": "Art Dekor AVILA",
+   "kind": "Портьеры",
+   "roll_buy": 33.3,
+   "cut_buy": 36.7,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "avrile",
+   "name": "Art Dekor Avrile",
+   "kind": "Портьеры",
+   "roll_buy": 19.5,
+   "cut_buy": 21.5,
+   "group": "Avrile",
+   "width_cm": 280
+  },
+  {
+   "code": "azura",
+   "name": "Art Dekor Azura",
+   "kind": "Портьеры",
+   "roll_buy": 36.9,
+   "cut_buy": 40.6,
+   "group": "Azura",
+   "width_cm": 300
+  },
+  {
+   "code": "bali",
+   "name": "Art Dekor BALI",
+   "kind": "Портьеры",
+   "roll_buy": 10.8,
+   "cut_buy": 12.0,
+   "group": "AdWin",
+   "width_cm": 330
+  },
+  {
+   "code": "bali",
+   "name": "Art Dekor BALI",
+   "kind": "Портьеры",
+   "roll_buy": 16.0,
+   "cut_buy": 16.0,
+   "group": "DECORO ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "baltic",
+   "name": "Art Dekor BALTIC",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 36.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "bambu",
+   "name": "Art Dekor BAMBU",
+   "kind": "Портьеры",
+   "roll_buy": 24.8,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "barolo",
+   "name": "Art Dekor Barolo",
+   "kind": "Портьеры",
+   "roll_buy": 13.9,
+   "cut_buy": 15.3,
+   "group": "Barolo",
+   "width_cm": 140
+  },
+  {
+   "code": "baryt",
+   "name": "Art Dekor Baryt",
+   "kind": "Портьеры",
+   "roll_buy": 17.3,
+   "cut_buy": 19.0,
+   "group": "Baryt",
+   "width_cm": 147
+  },
+  {
+   "code": "basal",
+   "name": "Art Dekor BASAL",
+   "kind": "Портьеры",
+   "roll_buy": 17.8,
+   "cut_buy": 20.0,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "basel",
+   "name": "Art Dekor BASEL",
+   "kind": "Портьеры",
+   "roll_buy": 19.1,
+   "cut_buy": 21.2,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "basil",
+   "name": "Art Dekor Basil",
+   "kind": "Портьеры",
+   "roll_buy": 14.4,
+   "cut_buy": 15.8,
+   "group": "Basil",
+   "width_cm": 280
+  },
+  {
+   "code": "basket tumble",
+   "name": "Art Dekor Basket Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "basket tumble metallic",
+   "name": "Art Dekor Basket Tumble Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 28.2,
+   "cut_buy": 31.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "benton",
+   "name": "Art Dekor Benton",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.1,
+   "group": "Benton",
+   "width_cm": 140
+  },
+  {
+   "code": "berg",
+   "name": "Art Dekor Berg",
+   "kind": "Портьеры",
+   "roll_buy": 26.1,
+   "cut_buy": 28.7,
+   "group": "Berg",
+   "width_cm": 141
+  },
+  {
+   "code": "bering",
+   "name": "Art Dekor BERING",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 36.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "bevis",
+   "name": "Art Dekor Bevis",
+   "kind": "Портьеры",
+   "roll_buy": 24.5,
+   "cut_buy": 26.9,
+   "group": "Sona",
+   "width_cm": 320
+  },
+  {
+   "code": "bianca",
+   "name": "Art Dekor Bianca",
+   "kind": "Портьеры",
+   "roll_buy": 17.5,
+   "cut_buy": 19.3,
+   "group": "Bianca",
+   "width_cm": 140
+  },
+  {
+   "code": "bilbao",
+   "name": "Art Dekor BILBAO",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 31.6,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "blade",
+   "name": "Art Dekor BLADE",
+   "kind": "Портьеры",
+   "roll_buy": 22.0,
+   "cut_buy": 24.4,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "boccioni",
+   "name": "Art Dekor Boccioni",
+   "kind": "Портьеры",
+   "roll_buy": 70.0,
+   "cut_buy": 77.0,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "bona",
+   "name": "Art Dekor Bona",
+   "kind": "Портьеры",
+   "roll_buy": 29.7,
+   "cut_buy": 32.7,
+   "group": "Tunder",
+   "width_cm": 300
+  },
+  {
+   "code": "bonita fr",
+   "name": "Art Dekor Bonita FR",
+   "kind": "Портьеры",
+   "roll_buy": 21.4,
+   "cut_buy": 23.5,
+   "group": "Bonita FR",
+   "width_cm": 300
+  },
+  {
+   "code": "borneo",
+   "name": "Art Dekor BORNEO",
+   "kind": "Портьеры",
+   "roll_buy": 21.0,
+   "cut_buy": 23.3,
+   "group": "AdWin",
+   "width_cm": 295
+  },
+  {
+   "code": "borys",
+   "name": "Art Dekor Borys",
+   "kind": "Портьеры",
+   "roll_buy": 14.9,
+   "cut_buy": 16.4,
+   "group": "Borys",
+   "width_cm": 138
+  },
+  {
+   "code": "boston blackout",
+   "name": "Art Dekor BOSTON BLACKOUT",
+   "kind": "Плотные (BO)",
+   "roll_buy": 17.5,
+   "cut_buy": 19.9,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "botanic",
+   "name": "Art Dekor BOTANIC",
+   "kind": "Портьеры",
+   "roll_buy": 28.3,
+   "cut_buy": 31.4,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "botanica",
+   "name": "Art Dekor Botanica",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 32.3,
+   "group": "Natura",
+   "width_cm": 300
+  },
+  {
+   "code": "breton",
+   "name": "Art Dekor BRETON",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 19.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "breve",
+   "name": "Art Dekor Breve",
+   "kind": "Портьеры",
+   "roll_buy": 24.6,
+   "cut_buy": 27.0,
+   "group": "Breve",
+   "width_cm": 140
+  },
+  {
+   "code": "brianza",
+   "name": "Art Dekor Brianza",
+   "kind": "Портьеры",
+   "roll_buy": 31.2,
+   "cut_buy": 34.4,
+   "group": "Brianza",
+   "width_cm": 140
+  },
+  {
+   "code": "brooke",
+   "name": "Art Dekor Brooke",
+   "kind": "Портьеры",
+   "roll_buy": 40.2,
+   "cut_buy": 44.2,
+   "group": "Brooke",
+   "width_cm": 140
+  },
+  {
+   "code": "buco",
+   "name": "Art Dekor Buco",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.5,
+   "group": "Buco",
+   "width_cm": 297
+  },
+  {
+   "code": "buffo",
+   "name": "Art Dekor Buffo",
+   "kind": "Портьеры",
+   "roll_buy": 33.6,
+   "cut_buy": 37.0,
+   "group": "Buffo",
+   "width_cm": 295
+  },
+  {
+   "code": "burgos",
+   "name": "Art Dekor BURGOS",
+   "kind": "Портьеры",
+   "roll_buy": 33.3,
+   "cut_buy": 36.7,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "caira",
+   "name": "Art Dekor CAIRA",
+   "kind": "Портьеры",
+   "roll_buy": 16.3,
+   "cut_buy": 16.3,
+   "group": "CAIRA ARTEX",
+   "width_cm": 140,
+   "uncertain": true,
+   "note": "article smudged by ink in photo; read as CAIRA (collection is CAIRA ARTEX)"
+  },
+  {
+   "code": "california",
+   "name": "Art Dekor CALIFORNIA",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 22.4,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "calvados",
+   "name": "Art Dekor Calvados",
+   "kind": "Портьеры",
+   "roll_buy": 39.6,
+   "cut_buy": 43.5,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "cambria***",
+   "name": "Art Dekor Cambria***",
+   "kind": "Портьеры",
+   "roll_buy": 41.6,
+   "cut_buy": 45.7,
+   "group": "Cambria***",
+   "width_cm": 138
+  },
+  {
+   "code": "camelot",
+   "name": "Art Dekor CAMELOT",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 35.0,
+   "group": "VV DESIGN",
+   "width_cm": 330
+  },
+  {
+   "code": "cameron",
+   "name": "Art Dekor Cameron",
+   "kind": "Портьеры",
+   "roll_buy": 15.2,
+   "cut_buy": 16.9,
+   "group": "Cameron",
+   "width_cm": 148
+  },
+  {
+   "code": "camil",
+   "name": "Art Dekor Camil",
+   "kind": "Портьеры",
+   "roll_buy": 13.6,
+   "cut_buy": 15.0,
+   "group": "Camil",
+   "width_cm": 280
+  },
+  {
+   "code": "campo",
+   "name": "Art Dekor Campo",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Ambiente",
+   "width_cm": 140
+  },
+  {
+   "code": "canaletto",
+   "name": "Art Dekor Canaletto",
+   "kind": "Портьеры",
+   "roll_buy": 53.8,
+   "cut_buy": 59.2,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "cane",
+   "name": "Art Dekor CANE",
+   "kind": "Портьеры",
+   "roll_buy": 22.4,
+   "cut_buy": 24.2,
+   "group": "VV DESIGN",
+   "width_cm": 290
+  },
+  {
+   "code": "canva",
+   "name": "Art Dekor Canva",
+   "kind": "Портьеры",
+   "roll_buy": 16.2,
+   "cut_buy": 17.8,
+   "group": "Canva",
+   "width_cm": 146
+  },
+  {
+   "code": "capri",
+   "name": "Art Dekor Capri",
+   "kind": "Портьеры",
+   "roll_buy": 13.6,
+   "cut_buy": 15.0,
+   "group": "Isola",
+   "width_cm": 143
+  },
+  {
+   "code": "cardiff",
+   "name": "Art Dekor CARDIFF",
+   "kind": "Портьеры",
+   "roll_buy": 23.1,
+   "cut_buy": 25.3,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "carla",
+   "name": "Art Dekor Carla",
+   "kind": "Портьеры",
+   "roll_buy": 22.9,
+   "cut_buy": 25.2,
+   "group": "Carla",
+   "width_cm": 280
+  },
+  {
+   "code": "cascata",
+   "name": "Art Dekor Cascata",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.5,
+   "group": "Cascata",
+   "width_cm": 315
+  },
+  {
+   "code": "caspio",
+   "name": "Art Dekor CASPIO",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 36.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "cassius",
+   "name": "Art Dekor CASSIUS",
+   "kind": "Портьеры",
+   "roll_buy": 29.4,
+   "cut_buy": 32.6,
+   "group": "AdWin",
+   "width_cm": 315
+  },
+  {
+   "code": "catalina",
+   "name": "Art Dekor CATALINA",
+   "kind": "Портьеры",
+   "roll_buy": 34.0,
+   "cut_buy": 36.4,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "catelyn",
+   "name": "Art Dekor CATELYN",
+   "kind": "Портьеры",
+   "roll_buy": 11.6,
+   "cut_buy": 12.9,
+   "group": "AdWin",
+   "width_cm": 180
+  },
+  {
+   "code": "catelyn",
+   "name": "Art Dekor CATELYN",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "cavalluccio",
+   "name": "Art Dekor Cavalluccio",
+   "kind": "Портьеры",
+   "roll_buy": 60.2,
+   "cut_buy": 66.2,
+   "group": "Cavalluccio",
+   "width_cm": 150
+  },
+  {
+   "code": "cavo",
+   "name": "Art Dekor Cavo",
+   "kind": "Портьеры",
+   "roll_buy": 29.6,
+   "cut_buy": 32.6,
+   "group": "Cavo",
+   "width_cm": 143
+  },
+  {
+   "code": "ceres",
+   "name": "Art Dekor Ceres",
+   "kind": "Портьеры",
+   "roll_buy": 36.4,
+   "cut_buy": 40.1,
+   "group": "Ceres",
+   "width_cm": 140
+  },
+  {
+   "code": "champion",
+   "name": "Art Dekor CHAMPION",
+   "kind": "Портьеры",
+   "roll_buy": 23.7,
+   "cut_buy": 26.0,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "chanel",
+   "name": "Art Dekor CHANEL",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 27.3,
+   "group": "COMFORT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "chanelle",
+   "name": "Art Dekor Chanelle",
+   "kind": "Портьеры",
+   "roll_buy": 38.0,
+   "cut_buy": 41.8,
+   "group": "Chanelle",
+   "width_cm": 140
+  },
+  {
+   "code": "charles",
+   "name": "Art Dekor Charles",
+   "kind": "Портьеры",
+   "roll_buy": 16.5,
+   "cut_buy": 18.2,
+   "group": "Charleston",
+   "width_cm": 140
+  },
+  {
+   "code": "cheker",
+   "name": "Art Dekor Cheker",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Kaleidoscope"
+  },
+  {
+   "code": "chic",
+   "name": "Art Dekor CHIC",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 29.3,
+   "group": "eMOTION ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "cholet",
+   "name": "Art Dekor Cholet",
+   "kind": "Портьеры",
+   "roll_buy": 23.7,
+   "cut_buy": 26.0,
+   "group": "Cholet",
+   "width_cm": 145
+  },
+  {
+   "code": "chopper",
+   "name": "Art Dekor Chopper",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 15.9,
+   "group": "Chopper",
+   "width_cm": 140
+  },
+  {
+   "code": "cleas",
+   "name": "Art Dekor CLEAS",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 35.0,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "clive",
+   "name": "Art Dekor CLIVE",
+   "kind": "Портьеры",
+   "roll_buy": 22.0,
+   "cut_buy": 24.4,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "club",
+   "name": "Art Dekor CLUB",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 27.3,
+   "group": "COMFORT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "colombo",
+   "name": "Art Dekor COLOMBO",
+   "kind": "Портьеры",
+   "roll_buy": 24.8,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "como",
+   "name": "Art Dekor Como",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 22.0,
+   "group": "Como",
+   "width_cm": 140
+  },
+  {
+   "code": "compatibility tumble",
+   "name": "Art Dekor Compatibility Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "compatibility tumble met",
+   "name": "Art Dekor Compatibility Tumble Met",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "corelli",
+   "name": "Art Dekor Corelli",
+   "kind": "Портьеры",
+   "roll_buy": 42.3,
+   "cut_buy": 46.5,
+   "group": "Corelli",
+   "width_cm": 140
+  },
+  {
+   "code": "corsica",
+   "name": "Art Dekor CORSICA",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 290
+  },
+  {
+   "code": "corvus",
+   "name": "Art Dekor Corvus",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.1,
+   "group": "Pictor",
+   "width_cm": 280
+  },
+  {
+   "code": "costa",
+   "name": "Art Dekor COSTA",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 10.6,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "roll printed 9.0, ratio expects ~9.6; legible as printed; необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "cotting combi",
+   "name": "Art Dekor Cotting Combi",
+   "kind": "Портьеры",
+   "roll_buy": 32.8,
+   "cut_buy": 36.1,
+   "group": "Selvin Combi",
+   "width_cm": 140
+  },
+  {
+   "code": "cotting comete",
+   "name": "Art Dekor Cotting Comete",
+   "kind": "Портьеры",
+   "roll_buy": 28.2,
+   "cut_buy": 31.0,
+   "group": "Selvin Comete",
+   "width_cm": 140
+  },
+  {
+   "code": "cotting select",
+   "name": "Art Dekor Cotting Select",
+   "kind": "Портьеры",
+   "roll_buy": 31.6,
+   "cut_buy": 34.7,
+   "group": "Selvin Select",
+   "width_cm": 140
+  },
+  {
+   "code": "cotting urban",
+   "name": "Art Dekor Cotting Urban",
+   "kind": "Портьеры",
+   "roll_buy": 29.9,
+   "cut_buy": 32.9,
+   "group": "Selvin Urban",
+   "width_cm": 140
+  },
+  {
+   "code": "cracovia fr",
+   "name": "Art Dekor Cracovia FR",
+   "kind": "Портьеры",
+   "roll_buy": 34.4,
+   "cut_buy": 37.9,
+   "group": "Oslo FR",
+   "width_cm": 140
+  },
+  {
+   "code": "credo",
+   "name": "Art Dekor CREDO",
+   "kind": "Портьеры",
+   "roll_buy": 29.0,
+   "cut_buy": 29.0,
+   "group": "TIMELESS ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "croc",
+   "name": "Art Dekor CROC",
+   "kind": "Портьеры",
+   "roll_buy": 26.0,
+   "cut_buy": 28.4,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "croft",
+   "name": "Art Dekor CROFT",
+   "kind": "Портьеры",
+   "roll_buy": 24.2,
+   "cut_buy": 26.8,
+   "group": "AdWin",
+   "width_cm": 315
+  },
+  {
+   "code": "croton",
+   "name": "Art Dekor Croton",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.1,
+   "group": "Benton",
+   "width_cm": 140
+  },
+  {
+   "code": "cru",
+   "name": "Art Dekor CRU",
+   "kind": "Портьеры",
+   "roll_buy": 37.0,
+   "cut_buy": 37.0,
+   "group": "CRU ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "crystal",
+   "name": "Art Dekor Crystal",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Kaleidoscope"
+  },
+  {
+   "code": "cube",
+   "name": "Art Dekor Cube",
+   "kind": "Портьеры",
+   "roll_buy": 37.0,
+   "cut_buy": 40.7,
+   "group": "Cube",
+   "width_cm": 142
+  },
+  {
+   "code": "curry***",
+   "name": "Art Dekor Curry***",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Curry***",
+   "width_cm": 140
+  },
+  {
+   "code": "cygnus",
+   "name": "Art Dekor Cygnus",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Orion",
+   "width_cm": 140
+  },
+  {
+   "code": "dafina",
+   "name": "Art Dekor Dafina",
+   "kind": "Портьеры",
+   "roll_buy": 43.9,
+   "cut_buy": 48.3,
+   "group": "Dafina",
+   "width_cm": 270
+  },
+  {
+   "code": "dakota",
+   "name": "Art Dekor DAKOTA",
+   "kind": "Портьеры",
+   "roll_buy": 26.6,
+   "cut_buy": 29.3,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "danae",
+   "name": "Art Dekor Danae",
+   "kind": "Портьеры",
+   "roll_buy": 38.6,
+   "cut_buy": 42.5,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "dandelion",
+   "name": "Art Dekor Dandelion",
+   "kind": "Портьеры",
+   "roll_buy": 89.6,
+   "cut_buy": 98.5,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "dario",
+   "name": "Art Dekor Dario",
+   "kind": "Портьеры",
+   "roll_buy": 14.9,
+   "cut_buy": 16.4,
+   "group": "Borys",
+   "width_cm": 138
+  },
+  {
+   "code": "delicate",
+   "name": "Art Dekor Delicate",
+   "kind": "Портьеры",
+   "roll_buy": 36.4,
+   "cut_buy": 40.0,
+   "group": "Delicate",
+   "width_cm": 280
+  },
+  {
+   "code": "delight",
+   "name": "Art Dekor Delight",
+   "kind": "Портьеры",
+   "roll_buy": 39.1,
+   "cut_buy": 43.0,
+   "group": "Delight",
+   "width_cm": 280
+  },
+  {
+   "code": "demeter",
+   "name": "Art Dekor Demeter",
+   "kind": "Портьеры",
+   "roll_buy": 42.5,
+   "cut_buy": 46.8,
+   "group": "Demeter",
+   "width_cm": 280
+  },
+  {
+   "code": "denso",
+   "name": "Art Dekor Denso",
+   "kind": "Портьеры",
+   "roll_buy": 13.0,
+   "cut_buy": 14.3,
+   "group": "Denso",
+   "width_cm": 140
+  },
+  {
+   "code": "desert",
+   "name": "Art Dekor DESERT",
+   "kind": "Портьеры",
+   "roll_buy": 39.1,
+   "cut_buy": 41.7,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "despina",
+   "name": "Art Dekor Despina",
+   "kind": "Портьеры",
+   "roll_buy": 33.0,
+   "cut_buy": 36.7,
+   "group": "Despina",
+   "width_cm": 295
+  },
+  {
+   "code": "destiny",
+   "name": "Art Dekor DESTINY",
+   "kind": "Портьеры",
+   "roll_buy": 28.2,
+   "cut_buy": 31.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "diego",
+   "name": "Art Dekor Diego",
+   "kind": "Портьеры",
+   "roll_buy": 66.8,
+   "cut_buy": 73.5,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "dimout",
+   "name": "Art Dekor DIMOUT",
+   "kind": "Плотные (BO)",
+   "roll_buy": 16.7,
+   "cut_buy": 19.0,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "dimout fr",
+   "name": "Art Dekor DIMOUT FR",
+   "kind": "Плотные (BO)",
+   "roll_buy": 23.7,
+   "cut_buy": 26.0,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "divine",
+   "name": "Art Dekor DIVINE",
+   "kind": "Портьеры",
+   "roll_buy": 25.3,
+   "cut_buy": 25.3,
+   "group": "NEW CONCEPT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "domenico",
+   "name": "Art Dekor Domenico",
+   "kind": "Портьеры",
+   "roll_buy": 70.0,
+   "cut_buy": 77.0,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "domus",
+   "name": "Art Dekor DOMUS",
+   "kind": "Портьеры",
+   "roll_buy": 17.3,
+   "cut_buy": 17.3,
+   "group": "VILLA ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "doppio",
+   "name": "Art Dekor Doppio",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.8,
+   "group": "Doppio",
+   "width_cm": 300
+  },
+  {
+   "code": "dortmund fr",
+   "name": "Art Dekor Dortmund FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.6,
+   "cut_buy": 31.5,
+   "group": "Oslo FR",
+   "width_cm": 140
+  },
+  {
+   "code": "dotti",
+   "name": "Art Dekor Dotti",
+   "kind": "Портьеры",
+   "roll_buy": 23.9,
+   "cut_buy": 26.3,
+   "group": "Vernissage",
+   "width_cm": 140
+  },
+  {
+   "code": "dreamer",
+   "name": "Art Dekor Dreamer",
+   "kind": "Портьеры",
+   "roll_buy": 15.7,
+   "cut_buy": 17.3,
+   "group": "Nigel",
+   "width_cm": 146
+  },
+  {
+   "code": "drom",
+   "name": "Art Dekor DROM",
+   "kind": "Портьеры",
+   "roll_buy": 25.3,
+   "cut_buy": 25.3,
+   "group": "NEW CONCEPT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "dublin",
+   "name": "Art Dekor DUBLIN",
+   "kind": "Портьеры",
+   "roll_buy": 28.7,
+   "cut_buy": 31.9,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "dublin",
+   "name": "Art Dekor Dublin",
+   "kind": "Портьеры",
+   "roll_buy": 37.2,
+   "cut_buy": 40.9,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "duo",
+   "name": "Art Dekor DUO",
+   "kind": "Портьеры",
+   "roll_buy": 25.3,
+   "cut_buy": 25.3,
+   "group": "NEW CONCEPT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "duran fr",
+   "name": "Art Dekor DURAN FR",
+   "kind": "Портьеры",
+   "roll_buy": 14.7,
+   "cut_buy": 16.3,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "dusk fr",
+   "name": "Art Dekor DUSK FR",
+   "kind": "Портьеры",
+   "roll_buy": 22.5,
+   "cut_buy": 24.9,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "dusty",
+   "name": "Art Dekor Dusty",
+   "kind": "Портьеры",
+   "roll_buy": 30.3,
+   "cut_buy": 33.3,
+   "group": "Dusty",
+   "width_cm": 142
+  },
+  {
+   "code": "eclipse",
+   "name": "Art Dekor Eclipse",
+   "kind": "Портьеры",
+   "roll_buy": 25.8,
+   "cut_buy": 28.4,
+   "group": "Eclipse",
+   "width_cm": 280
+  },
+  {
+   "code": "edana",
+   "name": "Art Dekor Edana",
+   "kind": "Портьеры",
+   "roll_buy": 28.1,
+   "cut_buy": 30.9,
+   "group": "Edana",
+   "width_cm": 140
+  },
+  {
+   "code": "edit",
+   "name": "Art Dekor Edit",
+   "kind": "Портьеры",
+   "roll_buy": 24.6,
+   "cut_buy": 27.0,
+   "group": "Edit",
+   "width_cm": 325
+  },
+  {
+   "code": "edith fr",
+   "name": "Art Dekor EDITH FR",
+   "kind": "Портьеры",
+   "roll_buy": 14.7,
+   "cut_buy": 16.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "elara",
+   "name": "Art Dekor Elara",
+   "kind": "Портьеры",
+   "roll_buy": 16.4,
+   "cut_buy": 18.0,
+   "group": "Elara",
+   "width_cm": 290
+  },
+  {
+   "code": "elba",
+   "name": "Art Dekor Elba",
+   "kind": "Портьеры",
+   "roll_buy": 13.6,
+   "cut_buy": 15.0,
+   "group": "Isola",
+   "width_cm": 140
+  },
+  {
+   "code": "eldrick",
+   "name": "Art Dekor ELDRICK",
+   "kind": "Портьеры",
+   "roll_buy": 21.2,
+   "cut_buy": 23.6,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "eleni",
+   "name": "Art Dekor Eleni",
+   "kind": "Портьеры",
+   "roll_buy": 43.7,
+   "cut_buy": 48.1,
+   "group": "Eleni",
+   "width_cm": 295
+  },
+  {
+   "code": "elle",
+   "name": "Art Dekor ELLE",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 14.0,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "ellen",
+   "name": "Art Dekor ELLEN",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.8,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "elodie",
+   "name": "Art Dekor ELODIE",
+   "kind": "Портьеры",
+   "roll_buy": 12.4,
+   "cut_buy": 13.8,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "elysee",
+   "name": "Art Dekor Elysee",
+   "kind": "Портьеры",
+   "roll_buy": 46.9,
+   "cut_buy": 51.6,
+   "group": "Moquette",
+   "width_cm": 138
+  },
+  {
+   "code": "emerald",
+   "name": "Art Dekor EMERALD",
+   "kind": "Портьеры",
+   "roll_buy": 27.4,
+   "cut_buy": 29.4,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "emily",
+   "name": "Art Dekor EMILY",
+   "kind": "Портьеры",
+   "roll_buy": 13.2,
+   "cut_buy": 14.6,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "emily",
+   "name": "Art Dekor Emily",
+   "kind": "Портьеры",
+   "roll_buy": 15.6,
+   "cut_buy": 17.2,
+   "group": "Rosana,Emily",
+   "width_cm": 140
+  },
+  {
+   "code": "emma",
+   "name": "Art Dekor Emma",
+   "kind": "Портьеры",
+   "roll_buy": 33.9,
+   "cut_buy": 37.3,
+   "group": "Emma",
+   "width_cm": 290
+  },
+  {
+   "code": "ender ec",
+   "name": "Art Dekor Ender EC",
+   "kind": "Портьеры",
+   "roll_buy": 15.3,
+   "cut_buy": 16.8,
+   "group": "Heron Iq Fabrics",
+   "width_cm": 143
+  },
+  {
+   "code": "enzo",
+   "name": "Art Dekor Enzo",
+   "kind": "Портьеры",
+   "roll_buy": 27.7,
+   "cut_buy": 30.5,
+   "group": "Enzo",
+   "width_cm": 147
+  },
+  {
+   "code": "equivalent",
+   "name": "Art Dekor Equivalent",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "equivalent metallic",
+   "name": "Art Dekor Equivalent Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "erba",
+   "name": "Art Dekor Erba",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.1,
+   "group": "Erba"
+  },
+  {
+   "code": "eritrea",
+   "name": "Art Dekor Eritrea",
+   "kind": "Портьеры",
+   "roll_buy": 29.1,
+   "cut_buy": 32.1,
+   "group": "Eritrea",
+   "width_cm": 140
+  },
+  {
+   "code": "esperanto",
+   "name": "Art Dekor Esperanto",
+   "kind": "Портьеры",
+   "roll_buy": 32.9,
+   "cut_buy": 36.2,
+   "group": "Esperanto",
+   "width_cm": 295
+  },
+  {
+   "code": "espiga",
+   "name": "Art Dekor ESPIGA",
+   "kind": "Портьеры",
+   "roll_buy": 24.9,
+   "cut_buy": 27.3,
+   "group": "VV DESIGN",
+   "width_text": "315/320"
+  },
+  {
+   "code": "essie fr",
+   "name": "Art Dekor ESSIE FR",
+   "kind": "Портьеры",
+   "roll_buy": 12.5,
+   "cut_buy": 13.9,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "estelle",
+   "name": "Art Dekor ESTELLE",
+   "kind": "Портьеры",
+   "roll_buy": 29.5,
+   "cut_buy": 32.8,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "etino",
+   "name": "Art Dekor Etino",
+   "kind": "Портьеры",
+   "roll_buy": 11.8,
+   "cut_buy": 13.0,
+   "group": "Etino",
+   "width_cm": 140
+  },
+  {
+   "code": "etna",
+   "name": "Art Dekor Etna",
+   "kind": "Портьеры",
+   "roll_buy": 20.6,
+   "cut_buy": 22.7,
+   "group": "Etna",
+   "width_cm": 300
+  },
+  {
+   "code": "evan fr",
+   "name": "Art Dekor EVAN FR",
+   "kind": "Портьеры",
+   "roll_buy": 16.8,
+   "cut_buy": 18.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "exagon",
+   "name": "Art Dekor EXAGON",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 35.0,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "fabien",
+   "name": "Art Dekor Fabien",
+   "kind": "Портьеры",
+   "roll_buy": 31.5,
+   "cut_buy": 34.7,
+   "group": "Azura",
+   "width_cm": 300
+  },
+  {
+   "code": "falco",
+   "name": "Art Dekor FALCO",
+   "kind": "Портьеры",
+   "roll_buy": 23.1,
+   "cut_buy": 25.6,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "felini",
+   "name": "Art Dekor Felini",
+   "kind": "Портьеры",
+   "roll_buy": 42.2,
+   "cut_buy": 46.4,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "ficelle",
+   "name": "Art Dekor Ficelle",
+   "kind": "Портьеры",
+   "roll_buy": 17.0,
+   "cut_buy": 18.7,
+   "group": "Ficelle",
+   "width_cm": 140
+  },
+  {
+   "code": "fieno",
+   "name": "Art Dekor Fieno",
+   "kind": "Портьеры",
+   "roll_buy": 17.4,
+   "cut_buy": 19.1,
+   "group": "Roseto",
+   "width_cm": 140
+  },
+  {
+   "code": "figar",
+   "name": "Art Dekor Figar",
+   "kind": "Портьеры",
+   "roll_buy": 14.1,
+   "cut_buy": 15.5,
+   "group": "Figar",
+   "width_cm": 145
+  },
+  {
+   "code": "filda",
+   "name": "Art Dekor FILDA",
+   "kind": "Портьеры",
+   "roll_buy": 23.4,
+   "cut_buy": 25.6,
+   "group": "VV DESIGN",
+   "width_cm": 330
+  },
+  {
+   "code": "filo",
+   "name": "Art Dekor Filo",
+   "kind": "Портьеры",
+   "roll_buy": 26.5,
+   "cut_buy": 29.2,
+   "group": "Filo"
+  },
+  {
+   "code": "finley",
+   "name": "Art Dekor Finley",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.7,
+   "group": "Finley",
+   "width_cm": 145
+  },
+  {
+   "code": "fiora",
+   "name": "Art Dekor Fiora",
+   "kind": "Портьеры",
+   "roll_buy": 44.3,
+   "cut_buy": 48.7,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "fiore",
+   "name": "Art Dekor Fiore",
+   "kind": "Портьеры",
+   "roll_buy": 23.9,
+   "cut_buy": 26.3,
+   "group": "Vernissage",
+   "width_cm": 140
+  },
+  {
+   "code": "fizzy",
+   "name": "Art Dekor Fizzy",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 9.9,
+   "group": "Fizzy",
+   "width_cm": 300
+  },
+  {
+   "code": "flora",
+   "name": "Art Dekor FLORA",
+   "kind": "Портьеры",
+   "roll_buy": 22.7,
+   "cut_buy": 25.1,
+   "group": "VV DESIGN",
+   "width_cm": 320
+  },
+  {
+   "code": "florals",
+   "name": "Art Dekor Florals",
+   "kind": "Портьеры",
+   "roll_buy": 59.7,
+   "cut_buy": 65.6,
+   "group": "Florals",
+   "width_cm": 300
+  },
+  {
+   "code": "floryda",
+   "name": "Art Dekor FLORYDA",
+   "kind": "Портьеры",
+   "roll_buy": 26.6,
+   "cut_buy": 29.3,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "flower",
+   "name": "Art Dekor FLOWER",
+   "kind": "Портьеры",
+   "roll_buy": 27.9,
+   "cut_buy": 31.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "flussi",
+   "name": "Art Dekor Flussi",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 32.3,
+   "group": "Natura",
+   "width_cm": 300
+  },
+  {
+   "code": "flynn",
+   "name": "Art Dekor FLYNN",
+   "kind": "Портьеры",
+   "roll_buy": 13.3,
+   "cut_buy": 14.8,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "foga",
+   "name": "Art Dekor Foga",
+   "kind": "Портьеры",
+   "roll_buy": 19.0,
+   "cut_buy": 20.9,
+   "group": "Foga",
+   "width_cm": 310
+  },
+  {
+   "code": "foresta",
+   "name": "Art Dekor Foresta",
+   "kind": "Портьеры",
+   "roll_buy": 32.9,
+   "cut_buy": 36.2,
+   "group": "Foresta",
+   "width_cm": 140
+  },
+  {
+   "code": "fort",
+   "name": "Art Dekor FORT",
+   "kind": "Портьеры",
+   "roll_buy": 31.2,
+   "cut_buy": 31.2,
+   "group": "FORT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "fredo",
+   "name": "Art Dekor FREDO",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 20.0,
+   "group": "TREND ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "freedy",
+   "name": "Art Dekor FREEDY",
+   "kind": "Портьеры",
+   "roll_buy": 15.6,
+   "cut_buy": 17.3,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "freedy fr",
+   "name": "Art Dekor FREEDY FR",
+   "kind": "Портьеры",
+   "roll_buy": 21.2,
+   "cut_buy": 23.6,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "fresh silk",
+   "name": "Art Dekor Fresh Silk",
+   "kind": "Портьеры",
+   "roll_buy": 39.4,
+   "cut_buy": 43.4,
+   "group": "Fresh Silk",
+   "width_cm": 137
+  },
+  {
+   "code": "fumo",
+   "name": "Art Dekor Fumo",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 9.9,
+   "group": "Fumo",
+   "width_cm": 305
+  },
+  {
+   "code": "galassia",
+   "name": "Art Dekor GALASSIA",
+   "kind": "Портьеры",
+   "roll_buy": 24.8,
+   "cut_buy": 27.3,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "galaxy",
+   "name": "Art Dekor GALAXY",
+   "kind": "Портьеры",
+   "roll_buy": 26.5,
+   "cut_buy": 29.5,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "galileo",
+   "name": "Art Dekor GALILEO",
+   "kind": "Портьеры",
+   "roll_buy": 30.4,
+   "cut_buy": 33.8,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "gandum",
+   "name": "Art Dekor GANDUM",
+   "kind": "Портьеры",
+   "roll_buy": 28.0,
+   "cut_buy": 30.1,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "garda",
+   "name": "Art Dekor Garda",
+   "kind": "Портьеры",
+   "roll_buy": 26.2,
+   "cut_buy": 28.8,
+   "group": "Garda",
+   "width_cm": 140
+  },
+  {
+   "code": "gaudi",
+   "name": "Art Dekor GAUDI",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 27.3,
+   "group": "COMFORT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "geco",
+   "name": "Art Dekor Geco",
+   "kind": "Портьеры",
+   "roll_buy": 13.4,
+   "cut_buy": 14.7,
+   "group": "Geco",
+   "width_cm": 140
+  },
+  {
+   "code": "genius tumble",
+   "name": "Art Dekor Genius Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "gentleman",
+   "name": "Art Dekor Gentleman",
+   "kind": "Портьеры",
+   "roll_buy": 38.2,
+   "cut_buy": 42.0,
+   "group": "Gentleman",
+   "width_cm": 145
+  },
+  {
+   "code": "george",
+   "name": "Art Dekor George",
+   "kind": "Портьеры",
+   "roll_buy": 17.0,
+   "cut_buy": 18.7,
+   "group": "George",
+   "width_cm": 142
+  },
+  {
+   "code": "gert",
+   "name": "Art Dekor Gert",
+   "kind": "Портьеры",
+   "roll_buy": 22.9,
+   "cut_buy": 25.2,
+   "group": "Pedro",
+   "width_cm": 145
+  },
+  {
+   "code": "giardino",
+   "name": "Art Dekor Giardino",
+   "kind": "Портьеры",
+   "roll_buy": 23.5,
+   "cut_buy": 25.9,
+   "group": "Giardino",
+   "width_cm": 140
+  },
+  {
+   "code": "ginkgo",
+   "name": "Art Dekor Ginkgo",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Cotting Ginkgo",
+   "width_cm": 140
+  },
+  {
+   "code": "gioconda",
+   "name": "Art Dekor Gioconda",
+   "kind": "Портьеры",
+   "roll_buy": 30.0,
+   "cut_buy": 33.0,
+   "group": "Gioconda",
+   "width_cm": 300
+  },
+  {
+   "code": "giovanna",
+   "name": "Art Dekor Giovanna",
+   "kind": "Портьеры",
+   "roll_buy": 19.6,
+   "cut_buy": 21.6,
+   "group": "Verdi",
+   "width_cm": 140
+  },
+  {
+   "code": "giovanni",
+   "name": "Art Dekor Giovanni",
+   "kind": "Портьеры",
+   "roll_buy": 70.0,
+   "cut_buy": 77.0,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "gir",
+   "name": "Art Dekor GIR",
+   "kind": "Портьеры",
+   "roll_buy": 43.5,
+   "cut_buy": 43.5,
+   "group": "GIR ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "githa",
+   "name": "Art Dekor GITHA",
+   "kind": "Портьеры",
+   "roll_buy": 9.9,
+   "cut_buy": 11.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "gles",
+   "name": "Art Dekor GLES",
+   "kind": "Портьеры",
+   "roll_buy": 22.7,
+   "cut_buy": 25.1,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "glob",
+   "name": "Art Dekor GLOB",
+   "kind": "Портьеры",
+   "roll_buy": 24.1,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "gloom",
+   "name": "Art Dekor GLOOM",
+   "kind": "Портьеры",
+   "roll_buy": 16.4,
+   "cut_buy": 18.2,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "glow",
+   "name": "Art Dekor GLOW",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 29.3,
+   "group": "eMOTION ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "gobi",
+   "name": "Art Dekor Gobi",
+   "kind": "Портьеры",
+   "roll_buy": 28.0,
+   "cut_buy": 30.7,
+   "group": "Gobi",
+   "width_cm": 140
+  },
+  {
+   "code": "gomer",
+   "name": "Art Dekor GOMER",
+   "kind": "Портьеры",
+   "roll_buy": 27.9,
+   "cut_buy": 31.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "gospel",
+   "name": "Art Dekor GOSPEL",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "goya",
+   "name": "Art Dekor Goya",
+   "kind": "Портьеры",
+   "roll_buy": 38.7,
+   "cut_buy": 42.6,
+   "group": "Goya",
+   "width_cm": 140
+  },
+  {
+   "code": "goya vv design",
+   "name": "Art Dekor GOYA",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "grado",
+   "name": "Art Dekor Grado",
+   "kind": "Портьеры",
+   "roll_buy": 42.3,
+   "cut_buy": 46.6,
+   "group": "Sanremo",
+   "width_cm": 140
+  },
+  {
+   "code": "grande",
+   "name": "Art Dekor GRANDE",
+   "kind": "Портьеры",
+   "roll_buy": 16.5,
+   "cut_buy": 18.9,
+   "group": "VV DESIGN",
+   "width_cm": 370,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "grani",
+   "name": "Art Dekor Grani",
+   "kind": "Портьеры",
+   "roll_buy": 11.7,
+   "cut_buy": 12.8,
+   "group": "Flora",
+   "width_cm": 140
+  },
+  {
+   "code": "granit",
+   "name": "Art Dekor GRANIT",
+   "kind": "Портьеры",
+   "roll_buy": 29.0,
+   "cut_buy": 29.0,
+   "group": "TIMELESS ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "granola",
+   "name": "Art Dekor Granola",
+   "kind": "Портьеры",
+   "roll_buy": 33.0,
+   "cut_buy": 36.3,
+   "group": "Granola",
+   "width_cm": 140
+  },
+  {
+   "code": "grava",
+   "name": "Art Dekor Grava",
+   "kind": "Портьеры",
+   "roll_buy": 36.7,
+   "cut_buy": 40.4,
+   "group": "Southwest",
+   "width_cm": 140
+  },
+  {
+   "code": "graziano",
+   "name": "Art Dekor Graziano",
+   "kind": "Портьеры",
+   "roll_buy": 32.6,
+   "cut_buy": 35.9,
+   "group": "Armando",
+   "width_cm": 140
+  },
+  {
+   "code": "greta",
+   "name": "Art Dekor GRETA",
+   "kind": "Портьеры",
+   "roll_buy": 26.0,
+   "cut_buy": 28.4,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "grid",
+   "name": "Art Dekor Grid",
+   "kind": "Портьеры",
+   "roll_buy": 30.5,
+   "cut_buy": 33.5,
+   "group": "Grid",
+   "width_cm": 300
+  },
+  {
+   "code": "guerini",
+   "name": "Art Dekor Guerini",
+   "kind": "Портьеры",
+   "roll_buy": 60.3,
+   "cut_buy": 66.3,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "gwen",
+   "name": "Art Dekor GWEN",
+   "kind": "Портьеры",
+   "roll_buy": 9.7,
+   "cut_buy": 10.7,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "hades***",
+   "name": "Art Dekor Hades***",
+   "kind": "Портьеры",
+   "roll_buy": 19.1,
+   "cut_buy": 21.0,
+   "group": "Labirynth",
+   "width_cm": 140
+  },
+  {
+   "code": "haifa",
+   "name": "Art Dekor HAIFA",
+   "kind": "Портьеры",
+   "roll_buy": 11.9,
+   "cut_buy": 13.2,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "hamlet",
+   "name": "Art Dekor HAMLET",
+   "kind": "Портьеры",
+   "roll_buy": 21.7,
+   "cut_buy": 24.1,
+   "group": "AdWin",
+   "width_cm": 140
+  },
+  {
+   "code": "hana",
+   "name": "Art Dekor HANA",
+   "kind": "Портьеры",
+   "roll_buy": 35.7,
+   "cut_buy": 38.5,
+   "group": "VV DESIGN",
+   "width_text": "295/300"
+  },
+  {
+   "code": "haris",
+   "name": "Art Dekor HARIS",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 16.8,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "harmony",
+   "name": "Art Dekor Harmony",
+   "kind": "Портьеры",
+   "roll_buy": 53.6,
+   "cut_buy": 59.0,
+   "group": "Harmony",
+   "width_cm": 285
+  },
+  {
+   "code": "harold",
+   "name": "Art Dekor Harold",
+   "kind": "Портьеры",
+   "roll_buy": 20.9,
+   "cut_buy": 23.0,
+   "group": "Triton",
+   "width_cm": 300
+  },
+  {
+   "code": "harper",
+   "name": "Art Dekor HARPER",
+   "kind": "Портьеры",
+   "roll_buy": 19.3,
+   "cut_buy": 21.7,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "hedone",
+   "name": "Art Dekor Hedone",
+   "kind": "Портьеры",
+   "roll_buy": 42.4,
+   "cut_buy": 46.6,
+   "group": "Hedone",
+   "width_cm": 270
+  },
+  {
+   "code": "helen",
+   "name": "Art Dekor Helen",
+   "kind": "Портьеры",
+   "roll_buy": 29.4,
+   "cut_buy": 32.4,
+   "group": "Susane",
+   "width_cm": 280
+  },
+  {
+   "code": "helga",
+   "name": "Art Dekor HELGA",
+   "kind": "Портьеры",
+   "roll_buy": 12.9,
+   "cut_buy": 14.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "helios",
+   "name": "Art Dekor Helios",
+   "kind": "Портьеры",
+   "roll_buy": 15.6,
+   "cut_buy": 17.2,
+   "group": "Summer",
+   "width_cm": 160
+  },
+  {
+   "code": "henry fr",
+   "name": "Art Dekor Henry FR",
+   "kind": "Портьеры",
+   "roll_buy": 30.5,
+   "cut_buy": 33.6,
+   "group": "Henry FR",
+   "width_cm": 140
+  },
+  {
+   "code": "hermes",
+   "name": "Art Dekor HERMES",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.4,
+   "group": "AdWin",
+   "width_cm": 180
+  },
+  {
+   "code": "hermes",
+   "name": "Art Dekor HERMES",
+   "kind": "Портьеры",
+   "roll_buy": 8.3,
+   "cut_buy": 9.2,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "hermes fr",
+   "name": "Art Dekor HERMES FR",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.8,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "lavinia",
+   "name": "Art Dekor LAVINIA",
+   "kind": "Портьеры",
+   "roll_buy": 9.9,
+   "cut_buy": 11.0,
+   "group": "AdWin",
+   "width_cm": 180
+  },
+  {
+   "code": "lavinia",
+   "name": "Art Dekor LAVINIA",
+   "kind": "Портьеры",
+   "roll_buy": 12.6,
+   "cut_buy": 14.0,
+   "group": "AdWin",
+   "width_cm": 260
+  },
+  {
+   "code": "lavinia",
+   "name": "Art Dekor LAVINIA",
+   "kind": "Портьеры",
+   "roll_buy": 13.5,
+   "cut_buy": 15.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "layer",
+   "name": "Art Dekor Layer",
+   "kind": "Портьеры",
+   "roll_buy": 24.5,
+   "cut_buy": 27.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "layer metallic",
+   "name": "Art Dekor Layer Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "layla",
+   "name": "Art Dekor Layla",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 16.0,
+   "group": "Layla",
+   "width_cm": 308
+  },
+  {
+   "code": "leader",
+   "name": "Art Dekor Leader",
+   "kind": "Портьеры",
+   "roll_buy": 21.8,
+   "cut_buy": 24.0,
+   "group": "Lounge",
+   "width_cm": 148
+  },
+  {
+   "code": "leaves",
+   "name": "Art Dekor LEAVES",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 27.1,
+   "group": "AdWin",
+   "width_cm": 310
+  },
+  {
+   "code": "leda",
+   "name": "Art Dekor Leda",
+   "kind": "Портьеры",
+   "roll_buy": 13.1,
+   "cut_buy": 14.4,
+   "group": "Leda",
+   "width_cm": 300
+  },
+  {
+   "code": "leia",
+   "name": "Art Dekor LEIA",
+   "kind": "Портьеры",
+   "roll_buy": 12.6,
+   "cut_buy": 14.0,
+   "group": "AdWin",
+   "width_cm": 335
+  },
+  {
+   "code": "lemonto",
+   "name": "Art Dekor LEMONTO",
+   "kind": "Портьеры",
+   "roll_buy": 25.6,
+   "cut_buy": 28.3,
+   "group": "VV DESIGN",
+   "width_cm": 290
+  },
+  {
+   "code": "leonard",
+   "name": "Art Dekor Leonard",
+   "kind": "Портьеры",
+   "roll_buy": 21.3,
+   "cut_buy": 23.5,
+   "group": "Leonard",
+   "width_cm": 140
+  },
+  {
+   "code": "leticia",
+   "name": "Art Dekor Leticia",
+   "kind": "Портьеры",
+   "roll_buy": 55.1,
+   "cut_buy": 60.6,
+   "group": "Leticia",
+   "width_cm": 140
+  },
+  {
+   "code": "levante col. 00",
+   "name": "Art Dekor Levante Col. 00",
+   "kind": "Портьеры",
+   "roll_buy": 60.1,
+   "cut_buy": 66.1,
+   "group": "Levante",
+   "width_cm": 292
+  },
+  {
+   "code": "levante col. 04, 01, 17, 27",
+   "name": "Art Dekor Levante Col. 04, 01, 17, 27",
+   "kind": "Портьеры",
+   "roll_buy": 75.4,
+   "cut_buy": 83.0,
+   "group": "Levante",
+   "width_cm": 292
+  },
+  {
+   "code": "levante col. 19, 10",
+   "name": "Art Dekor Levante Col. 19, 10",
+   "kind": "Портьеры",
+   "roll_buy": 66.5,
+   "cut_buy": 73.1,
+   "group": "Levante",
+   "width_cm": 292
+  },
+  {
+   "code": "levon",
+   "name": "Art Dekor LEVON",
+   "kind": "Портьеры",
+   "roll_buy": 19.4,
+   "cut_buy": 21.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "liana",
+   "name": "Art Dekor LIANA",
+   "kind": "Портьеры",
+   "roll_buy": 21.7,
+   "cut_buy": 24.1,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "libri",
+   "name": "Art Dekor LIBRI",
+   "kind": "Портьеры",
+   "roll_buy": 16.0,
+   "cut_buy": 18.3,
+   "group": "VV DESIGN",
+   "width_cm": 140,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "limone",
+   "name": "Art Dekor Limone",
+   "kind": "Портьеры",
+   "roll_buy": 26.7,
+   "cut_buy": 29.4,
+   "group": "Garda",
+   "width_cm": 140
+  },
+  {
+   "code": "lincoln",
+   "name": "Art Dekor Lincoln",
+   "kind": "Портьеры",
+   "roll_buy": 160.9,
+   "cut_buy": 176.9,
+   "group": "Lincoln",
+   "width_cm": 140
+  },
+  {
+   "code": "linda",
+   "name": "Art Dekor Linda",
+   "kind": "Портьеры",
+   "roll_buy": 46.4,
+   "cut_buy": 51.0,
+   "group": "Ladonna",
+   "width_cm": 138
+  },
+  {
+   "code": "linea",
+   "name": "Art Dekor Linea",
+   "kind": "Портьеры",
+   "roll_buy": 16.0,
+   "cut_buy": 17.6,
+   "group": "Linea",
+   "width_cm": 295
+  },
+  {
+   "code": "lino",
+   "name": "Art Dekor Lino",
+   "kind": "Портьеры",
+   "roll_buy": 19.9,
+   "cut_buy": 21.9,
+   "group": "Lino"
+  },
+  {
+   "code": "lino",
+   "name": "Art Dekor LINO",
+   "kind": "Портьеры",
+   "roll_buy": 16.9,
+   "cut_buy": 19.3,
+   "group": "VV DESIGN",
+   "width_cm": 300,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "linosa",
+   "name": "Art Dekor Linosa",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.7,
+   "group": "Isola",
+   "width_cm": 143
+  },
+  {
+   "code": "liso dimout",
+   "name": "Art Dekor LISO DIMOUT",
+   "kind": "Плотные (BO)",
+   "roll_buy": 18.2,
+   "cut_buy": 20.3,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "livia",
+   "name": "Art Dekor Livia",
+   "kind": "Портьеры",
+   "roll_buy": 35.6,
+   "cut_buy": 39.1,
+   "group": "Livia",
+   "width_cm": 310
+  },
+  {
+   "code": "livorno",
+   "name": "Art Dekor Livorno",
+   "kind": "Портьеры",
+   "roll_buy": 33.1,
+   "cut_buy": 36.4,
+   "group": "Brianza",
+   "width_cm": 140
+  },
+  {
+   "code": "logan",
+   "name": "Art Dekor LOGAN",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "loka",
+   "name": "Art Dekor LOKA",
+   "kind": "Портьеры",
+   "roll_buy": 30.0,
+   "cut_buy": 32.3,
+   "group": "VV DESIGN",
+   "width_cm": 306
+  },
+  {
+   "code": "london fr",
+   "name": "Art Dekor London FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.6,
+   "cut_buy": 31.5,
+   "group": "Oslo FR",
+   "width_cm": 140
+  },
+  {
+   "code": "lora",
+   "name": "Art Dekor Lora",
+   "kind": "Портьеры",
+   "roll_buy": 29.7,
+   "cut_buy": 32.7,
+   "group": "Tunder",
+   "width_cm": 300
+  },
+  {
+   "code": "lover",
+   "name": "Art Dekor Lover",
+   "kind": "Портьеры",
+   "roll_buy": 15.7,
+   "cut_buy": 17.3,
+   "group": "Nigel",
+   "width_cm": 150
+  },
+  {
+   "code": "lucian",
+   "name": "Art Dekor Lucian",
+   "kind": "Портьеры",
+   "roll_buy": 46.4,
+   "cut_buy": 51.0,
+   "group": "Ladonna",
+   "width_cm": 138
+  },
+  {
+   "code": "luigi",
+   "name": "Art Dekor Luigi",
+   "kind": "Портьеры",
+   "roll_buy": 19.1,
+   "cut_buy": 21.0,
+   "group": "Verdi",
+   "width_cm": 140
+  },
+  {
+   "code": "luis",
+   "name": "Art Dekor LUIS",
+   "kind": "Портьеры",
+   "roll_buy": 9.8,
+   "cut_buy": 10.9,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "luma",
+   "name": "Art Dekor LUMA",
+   "kind": "Портьеры",
+   "roll_buy": 27.0,
+   "cut_buy": 29.3,
+   "group": "VV DESIGN",
+   "width_cm": 320
+  },
+  {
+   "code": "lumen",
+   "name": "Art Dekor LUMEN",
+   "kind": "Портьеры",
+   "roll_buy": 21.7,
+   "cut_buy": 23.9,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "luna",
+   "name": "Art Dekor Luna",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.0,
+   "group": "Luna",
+   "width_cm": 145
+  },
+  {
+   "code": "lupo",
+   "name": "Art Dekor LUPO",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 20.0,
+   "group": "TREND ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "luppo",
+   "name": "Art Dekor LUPPO",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 16.1,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "lupus",
+   "name": "Art Dekor Lupus",
+   "kind": "Портьеры",
+   "roll_buy": 38.0,
+   "cut_buy": 41.8,
+   "group": "Sabba",
+   "width_cm": 160
+  },
+  {
+   "code": "luwin",
+   "name": "Art Dekor LUWIN",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "luwr",
+   "name": "Art Dekor Luwr",
+   "kind": "Портьеры",
+   "roll_buy": 32.5,
+   "cut_buy": 35.8,
+   "group": "Luwr",
+   "width_cm": 140
+  },
+  {
+   "code": "macho",
+   "name": "Art Dekor Macho",
+   "kind": "Портьеры",
+   "roll_buy": 21.8,
+   "cut_buy": 24.0,
+   "group": "Lounge",
+   "width_cm": 144
+  },
+  {
+   "code": "mada",
+   "name": "Art Dekor Mada",
+   "kind": "Портьеры",
+   "roll_buy": 16.9,
+   "cut_buy": 18.6,
+   "group": "Silver",
+   "width_cm": 305
+  },
+  {
+   "code": "malachit velvet",
+   "name": "Art Dekor MALACHIT VELVET",
+   "kind": "Портьеры",
+   "roll_buy": 22.7,
+   "cut_buy": 24.9,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "mallory",
+   "name": "Art Dekor MALLORY",
+   "kind": "Портьеры",
+   "roll_buy": 21.5,
+   "cut_buy": 23.9,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "malmo",
+   "name": "Art Dekor MALMO",
+   "kind": "Портьеры",
+   "roll_buy": 21.7,
+   "cut_buy": 22.7,
+   "group": "VV DESIGN",
+   "width_cm": 300,
+   "uncertain": true,
+   "note": "roll printed 21.7, ratio expects ~20.6; legible as printed"
+  },
+  {
+   "code": "manarola",
+   "name": "Art Dekor Manarola",
+   "kind": "Портьеры",
+   "roll_buy": 31.2,
+   "cut_buy": 34.3,
+   "group": "Manarola",
+   "width_cm": 300
+  },
+  {
+   "code": "manila",
+   "name": "Art Dekor MANILA",
+   "kind": "Портьеры",
+   "roll_buy": 28.1,
+   "cut_buy": 31.2,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "mansur",
+   "name": "Art Dekor Mansur",
+   "kind": "Портьеры",
+   "roll_buy": 16.7,
+   "cut_buy": 18.4,
+   "group": "Mansur, Merita",
+   "width_cm": 138
+  },
+  {
+   "code": "molton 200 g szer.300",
+   "name": "Art Dekor Molton 200 g szer.300",
+   "kind": "Портьеры",
+   "roll_buy": 15.1,
+   "cut_buy": 16.6,
+   "group": "Deco Basic",
+   "width_cm": 150
+  },
+  {
+   "code": "molton 200g szer.150",
+   "name": "Art Dekor Molton 200g szer.150",
+   "kind": "Портьеры",
+   "roll_buy": 8.7,
+   "cut_buy": 9.6,
+   "group": "Deco Basic",
+   "width_cm": 300
+  },
+  {
+   "code": "molton 300 g szer.150",
+   "name": "Art Dekor Molton 300 g szer.150",
+   "kind": "Портьеры",
+   "roll_buy": 11.4,
+   "cut_buy": 12.5,
+   "group": "Deco Basic",
+   "width_cm": 150
+  },
+  {
+   "code": "molton 300 g szer.300",
+   "name": "Art Dekor Molton 300 g szer.300",
+   "kind": "Портьеры",
+   "roll_buy": 17.2,
+   "cut_buy": 18.9,
+   "group": "Deco Basic",
+   "width_cm": 300
+  },
+  {
+   "code": "molton satyna szer.150",
+   "name": "Art Dekor Molton Satyna szer.150",
+   "kind": "Портьеры",
+   "roll_buy": 9.5,
+   "cut_buy": 10.5,
+   "group": "Deco Basic",
+   "width_cm": 150
+  },
+  {
+   "code": "montana",
+   "name": "Art Dekor Montana",
+   "kind": "Портьеры",
+   "roll_buy": 41.2,
+   "cut_buy": 45.3,
+   "group": "Lizbona",
+   "width_cm": 138
+  },
+  {
+   "code": "monterosso",
+   "name": "Art Dekor Monterosso",
+   "kind": "Портьеры",
+   "roll_buy": 17.0,
+   "cut_buy": 18.7,
+   "group": "Monterosso",
+   "width_cm": 300
+  },
+  {
+   "code": "montesa",
+   "name": "Art Dekor MONTESA",
+   "kind": "Портьеры",
+   "roll_buy": 34.3,
+   "cut_buy": 37.8,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "moonlight",
+   "name": "Art Dekor Moonlight",
+   "kind": "Портьеры",
+   "roll_buy": 16.8,
+   "cut_buy": 18.5,
+   "group": "Moonlight",
+   "width_cm": 145
+  },
+  {
+   "code": "moose",
+   "name": "Art Dekor MOOSE",
+   "kind": "Портьеры",
+   "roll_buy": 14.6,
+   "cut_buy": 16.2,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "morena 310",
+   "name": "Art Dekor Morena 310",
+   "kind": "Портьеры",
+   "roll_buy": 17.2,
+   "cut_buy": 18.9,
+   "group": "Morena310",
+   "width_cm": 310
+  },
+  {
+   "code": "moscu fr",
+   "name": "Art Dekor Moscu FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.6,
+   "cut_buy": 31.5,
+   "group": "Oslo FR",
+   "width_cm": 140
+  },
+  {
+   "code": "moulin",
+   "name": "Art Dekor MOULIN",
+   "kind": "Портьеры",
+   "roll_buy": 29.0,
+   "cut_buy": 29.0,
+   "group": "TIMELESS ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "muna",
+   "name": "Art Dekor MUNA",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 16.1,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "mura",
+   "name": "Art Dekor Mura",
+   "kind": "Портьеры",
+   "roll_buy": 24.1,
+   "cut_buy": 26.5,
+   "group": "Garda",
+   "width_cm": 140
+  },
+  {
+   "code": "murano",
+   "name": "Art Dekor Murano",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.7,
+   "group": "Isola",
+   "width_cm": 140
+  },
+  {
+   "code": "musica velvet",
+   "name": "Art Dekor MUSICA VELVET",
+   "kind": "Портьеры",
+   "roll_buy": 14.0,
+   "cut_buy": 16.0,
+   "group": "VV DESIGN",
+   "width_cm": 140,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "nam",
+   "name": "Art Dekor NAM",
+   "kind": "Портьеры",
+   "roll_buy": 36.7,
+   "cut_buy": 40.0,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "napoli",
+   "name": "Art Dekor NAPOLI",
+   "kind": "Портьеры",
+   "roll_buy": 19.5,
+   "cut_buy": 21.7,
+   "group": "AdWin",
+   "width_cm": 310
+  },
+  {
+   "code": "napoli",
+   "name": "Art Dekor Napoli",
+   "kind": "Портьеры",
+   "roll_buy": 34.5,
+   "cut_buy": 37.9,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "nathan",
+   "name": "Art Dekor NATHAN",
+   "kind": "Портьеры",
+   "roll_buy": 12.9,
+   "cut_buy": 14.3,
+   "group": "AdWin",
+   "width_cm": 335
+  },
+  {
+   "code": "native",
+   "name": "Art Dekor Native",
+   "kind": "Портьеры",
+   "roll_buy": 18.8,
+   "cut_buy": 20.7,
+   "group": "Native",
+   "width_cm": 285
+  },
+  {
+   "code": "natura",
+   "name": "Art Dekor NATURA",
+   "kind": "Портьеры",
+   "roll_buy": 31.0,
+   "cut_buy": 31.0,
+   "group": "NATURA ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "navajo",
+   "name": "Art Dekor Navajo",
+   "kind": "Портьеры",
+   "roll_buy": 51.1,
+   "cut_buy": 56.2,
+   "group": "Southwest",
+   "width_cm": 140
+  },
+  {
+   "code": "navas",
+   "name": "Art Dekor NAVAS",
+   "kind": "Портьеры",
+   "roll_buy": 30.0,
+   "cut_buy": 32.3,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "nebbia 300",
+   "name": "Art Dekor Nebbia 300",
+   "kind": "Портьеры",
+   "roll_buy": 9.9,
+   "cut_buy": 10.9,
+   "group": "Nebbia",
+   "width_cm": 300
+  },
+  {
+   "code": "nebbia 330",
+   "name": "Art Dekor Nebbia 330",
+   "kind": "Портьеры",
+   "roll_buy": 10.6,
+   "cut_buy": 11.7,
+   "group": "Nebbia",
+   "width_cm": 330
+  },
+  {
+   "code": "negros",
+   "name": "Art Dekor NEGROS",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 16.1,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "nellie",
+   "name": "Art Dekor NELLIE",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "neve",
+   "name": "Art Dekor Neve",
+   "kind": "Портьеры",
+   "roll_buy": 20.2,
+   "cut_buy": 22.2,
+   "group": "Neve",
+   "width_cm": 140
+  },
+  {
+   "code": "nicole",
+   "name": "Art Dekor Nicole",
+   "kind": "Портьеры",
+   "roll_buy": 38.6,
+   "cut_buy": 42.5,
+   "group": "Modern Classics",
+   "width_cm": 140
+  },
+  {
+   "code": "nigel",
+   "name": "Art Dekor Nigel",
+   "kind": "Портьеры",
+   "roll_buy": 15.7,
+   "cut_buy": 17.3,
+   "group": "Nigel",
+   "width_cm": 146
+  },
+  {
+   "code": "nizza",
+   "name": "Art Dekor NIZZA",
+   "kind": "Портьеры",
+   "roll_buy": 9.1,
+   "cut_buy": 11.2,
+   "group": "VV DESIGN",
+   "width_text": "295/300",
+   "uncertain": true,
+   "note": "roll printed 9.1, ratio expects ~10.2; legible as printed; необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "noor",
+   "name": "Art Dekor Noor",
+   "kind": "Портьеры",
+   "roll_buy": 19.5,
+   "cut_buy": 21.5,
+   "group": "Noor",
+   "width_cm": 143
+  },
+  {
+   "code": "norton",
+   "name": "Art Dekor NORTON",
+   "kind": "Портьеры",
+   "roll_buy": 30.3,
+   "cut_buy": 33.6,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "nova dimout",
+   "name": "Art Dekor NOVA DIMOUT",
+   "kind": "Плотные (BO)",
+   "roll_buy": 27.7,
+   "cut_buy": 30.0,
+   "group": "VV DESIGN",
+   "width_cm": 315
+  },
+  {
+   "code": "numes",
+   "name": "Art Dekor NUMES",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.5,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "nuvola",
+   "name": "Art Dekor NUVOLA",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.6,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "octagon",
+   "name": "Art Dekor Octagon",
+   "kind": "Портьеры",
+   "roll_buy": 21.4,
+   "cut_buy": 23.6,
+   "group": "Parametric",
+   "width_cm": 138
+  },
+  {
+   "code": "office fr",
+   "name": "Art Dekor OFFICE FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.1,
+   "cut_buy": 31.2,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "oktan",
+   "name": "Art Dekor Oktan",
+   "kind": "Портьеры",
+   "roll_buy": 21.3,
+   "cut_buy": 23.5,
+   "group": "Pedro",
+   "width_cm": 138
+  },
+  {
+   "code": "oliva",
+   "name": "Art Dekor OLIVA",
+   "kind": "Портьеры",
+   "roll_buy": 34.3,
+   "cut_buy": 37.8,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "ontario",
+   "name": "Art Dekor ONTARIO",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.7,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "onyx",
+   "name": "Art Dekor Onyx",
+   "kind": "Портьеры",
+   "roll_buy": 17.5,
+   "cut_buy": 19.3,
+   "group": "Onyx",
+   "width_cm": 140
+  },
+  {
+   "code": "opera",
+   "name": "Art Dekor Opera",
+   "kind": "Портьеры",
+   "roll_buy": 46.9,
+   "cut_buy": 51.6,
+   "group": "Moquette",
+   "width_cm": 138
+  },
+  {
+   "code": "ora",
+   "name": "Art Dekor Ora",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 16.0,
+   "group": "Ora",
+   "width_cm": 326
+  },
+  {
+   "code": "oregano",
+   "name": "Art Dekor Oregano",
+   "kind": "Портьеры",
+   "roll_buy": 18.6,
+   "cut_buy": 20.5,
+   "group": "Oregano",
+   "width_cm": 140
+  },
+  {
+   "code": "orion",
+   "name": "Art Dekor Orion",
+   "kind": "Портьеры",
+   "roll_buy": 23.1,
+   "cut_buy": 25.4,
+   "group": "Orion",
+   "width_cm": 140
+  },
+  {
+   "code": "orion trend artex",
+   "name": "Art Dekor ORION",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 20.0,
+   "group": "TREND ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "oris",
+   "name": "Art Dekor ORIS",
+   "kind": "Портьеры",
+   "roll_buy": 17.3,
+   "cut_buy": 17.3,
+   "group": "VILLA ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "orlando",
+   "name": "Art Dekor ORLANDO",
+   "kind": "Портьеры",
+   "roll_buy": 36.9,
+   "cut_buy": 41.0,
+   "group": "AdWin",
+   "width_cm": 325
+  },
+  {
+   "code": "ornamento",
+   "name": "Art Dekor Ornamento",
+   "kind": "Портьеры",
+   "roll_buy": 23.9,
+   "cut_buy": 26.3,
+   "group": "Vernissage",
+   "width_cm": 140
+  },
+  {
+   "code": "orotava",
+   "name": "Art Dekor OROTAVA",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 33.3,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "pomelo",
+   "name": "Art Dekor Pomelo",
+   "kind": "Портьеры",
+   "roll_buy": 38.7,
+   "cut_buy": 42.6,
+   "group": "Goya",
+   "width_cm": 280
+  },
+  {
+   "code": "ponant",
+   "name": "Art Dekor Ponant",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Cotting Ponant",
+   "width_cm": 140
+  },
+  {
+   "code": "ponte",
+   "name": "Art Dekor Ponte",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Ambiente",
+   "width_cm": 140
+  },
+  {
+   "code": "ponza",
+   "name": "Art Dekor Ponza",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 12.7,
+   "group": "Isola",
+   "width_cm": 143
+  },
+  {
+   "code": "porcelina 300",
+   "name": "Art Dekor Porcelina 300",
+   "kind": "Портьеры",
+   "roll_buy": 7.0,
+   "cut_buy": 7.7,
+   "group": "Porcelina",
+   "width_cm": 300
+  },
+  {
+   "code": "porcelina 320",
+   "name": "Art Dekor Porcelina 320",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.4,
+   "group": "Porcelina",
+   "width_cm": 320
+  },
+  {
+   "code": "porthos",
+   "name": "Art Dekor Porthos",
+   "kind": "Портьеры",
+   "roll_buy": 34.0,
+   "cut_buy": 37.4,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "porto",
+   "name": "Art Dekor PORTO",
+   "kind": "Портьеры",
+   "roll_buy": 7.5,
+   "cut_buy": 8.3,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "positano",
+   "name": "Art Dekor Positano",
+   "kind": "Портьеры",
+   "roll_buy": 42.3,
+   "cut_buy": 46.6,
+   "group": "Sanremo",
+   "width_cm": 140
+  },
+  {
+   "code": "praga fr",
+   "name": "Art Dekor Praga FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.6,
+   "cut_buy": 31.5,
+   "group": "Oslo FR",
+   "width_cm": 140
+  },
+  {
+   "code": "prato",
+   "name": "Art Dekor Prato",
+   "kind": "Портьеры",
+   "roll_buy": 28.0,
+   "cut_buy": 30.8,
+   "group": "Prato",
+   "width_cm": 138
+  },
+  {
+   "code": "premier",
+   "name": "Art Dekor Premier",
+   "kind": "Портьеры",
+   "roll_buy": 21.8,
+   "cut_buy": 24.0,
+   "group": "Lounge",
+   "width_cm": 140
+  },
+  {
+   "code": "prime",
+   "name": "Art Dekor Prime",
+   "kind": "Портьеры",
+   "roll_buy": 20.4,
+   "cut_buy": 22.4,
+   "group": "Lounge",
+   "width_cm": 145
+  },
+  {
+   "code": "profile tumble",
+   "name": "Art Dekor Profile Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 25.9,
+   "cut_buy": 28.5,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "profile tumble met.",
+   "name": "Art Dekor Profile Tumble Met.",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 30.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "pruge",
+   "name": "Art Dekor PRUGE",
+   "kind": "Портьеры",
+   "roll_buy": 35.7,
+   "cut_buy": 38.5,
+   "group": "VV DESIGN",
+   "width_text": "295/300"
+  },
+  {
+   "code": "pueblo",
+   "name": "Art Dekor Pueblo",
+   "kind": "Портьеры",
+   "roll_buy": 51.1,
+   "cut_buy": 56.2,
+   "group": "Southwest",
+   "width_cm": 140
+  },
+  {
+   "code": "punti",
+   "name": "Art Dekor Punti",
+   "kind": "Портьеры",
+   "roll_buy": 46.1,
+   "cut_buy": 50.8,
+   "group": "Punti",
+   "width_cm": 145
+  },
+  {
+   "code": "purity",
+   "name": "Art Dekor PURITY",
+   "kind": "Портьеры",
+   "roll_buy": 9.3,
+   "cut_buy": 10.3,
+   "group": "AdWin",
+   "width_cm": 180
+  },
+  {
+   "code": "puro",
+   "name": "Art Dekor Puro",
+   "kind": "Портьеры",
+   "roll_buy": 11.8,
+   "cut_buy": 13.0,
+   "group": "Puro",
+   "width_cm": 300
+  },
+  {
+   "code": "puzzle",
+   "name": "Art Dekor Puzzle",
+   "kind": "Портьеры",
+   "roll_buy": 21.4,
+   "cut_buy": 23.6,
+   "group": "Parametric",
+   "width_cm": 138
+  },
+  {
+   "code": "quilted 100 g",
+   "name": "Art Dekor Quilted 100 g",
+   "kind": "Портьеры",
+   "roll_buy": 16.7,
+   "cut_buy": 18.4,
+   "group": "Deco Basic",
+   "width_cm": 280
+  },
+  {
+   "code": "quilted 280 g",
+   "name": "Art Dekor Quilted 280 g",
+   "kind": "Портьеры",
+   "roll_buy": 22.0,
+   "cut_buy": 24.2,
+   "group": "Deco Basic",
+   "width_cm": 280
+  },
+  {
+   "code": "quimper",
+   "name": "Art Dekor Quimper",
+   "kind": "Портьеры",
+   "roll_buy": 29.5,
+   "cut_buy": 32.4,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "quina",
+   "name": "Art Dekor QUINA",
+   "kind": "Портьеры",
+   "roll_buy": 19.7,
+   "cut_buy": 19.7,
+   "group": "QUINA ARTEX ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "rana",
+   "name": "Art Dekor Rana",
+   "kind": "Портьеры",
+   "roll_buy": 31.5,
+   "cut_buy": 34.7,
+   "group": "Azura",
+   "width_cm": 300
+  },
+  {
+   "code": "rapid velvet",
+   "name": "Art Dekor RAPID VELVET",
+   "kind": "Портьеры",
+   "roll_buy": 18.3,
+   "cut_buy": 20.0,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "rava",
+   "name": "Art Dekor Rava",
+   "kind": "Портьеры",
+   "roll_buy": 29.7,
+   "cut_buy": 32.7,
+   "group": "Tunder",
+   "width_cm": 300
+  },
+  {
+   "code": "ravello",
+   "name": "Art Dekor Ravello",
+   "kind": "Портьеры",
+   "roll_buy": 42.3,
+   "cut_buy": 46.6,
+   "group": "Sanremo",
+   "width_cm": 140
+  },
+  {
+   "code": "raymond",
+   "name": "Art Dekor Raymond",
+   "kind": "Портьеры",
+   "roll_buy": 30.6,
+   "cut_buy": 33.7,
+   "group": "Susane",
+   "width_cm": 280
+  },
+  {
+   "code": "rebeca",
+   "name": "Art Dekor REBECA",
+   "kind": "Портьеры",
+   "roll_buy": 21.4,
+   "cut_buy": 23.8,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "regina",
+   "name": "Art Dekor Regina",
+   "kind": "Портьеры",
+   "roll_buy": 19.6,
+   "cut_buy": 21.6,
+   "group": "Flore",
+   "width_cm": 140
+  },
+  {
+   "code": "regis",
+   "name": "Art Dekor Regis",
+   "kind": "Портьеры",
+   "roll_buy": 19.6,
+   "cut_buy": 21.6,
+   "group": "Flore",
+   "width_cm": 138
+  },
+  {
+   "code": "renard",
+   "name": "Art Dekor Renard",
+   "kind": "Портьеры",
+   "roll_buy": 47.5,
+   "cut_buy": 52.2,
+   "group": "Renard",
+   "width_cm": 140
+  },
+  {
+   "code": "rendur",
+   "name": "Art Dekor RENDUR",
+   "kind": "Портьеры",
+   "roll_buy": 35.7,
+   "cut_buy": 38.5,
+   "group": "VV DESIGN",
+   "width_text": "295/300"
+  },
+  {
+   "code": "rete",
+   "name": "Art Dekor Rete",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 15.9,
+   "group": "Rete",
+   "width_cm": 140
+  },
+  {
+   "code": "revlon",
+   "name": "Art Dekor Revlon",
+   "kind": "Портьеры",
+   "roll_buy": 15.5,
+   "cut_buy": 17.1,
+   "group": "Benton",
+   "width_cm": 140
+  },
+  {
+   "code": "reya",
+   "name": "Art Dekor Reya",
+   "kind": "Портьеры",
+   "roll_buy": 23.9,
+   "cut_buy": 26.3,
+   "group": "Reya",
+   "width_cm": 304
+  },
+  {
+   "code": "rieti",
+   "name": "Art Dekor Rieti",
+   "kind": "Портьеры",
+   "roll_buy": 31.5,
+   "cut_buy": 34.7,
+   "group": "Brianza",
+   "width_cm": 140
+  },
+  {
+   "code": "riga",
+   "name": "Art Dekor Riga",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 22.0,
+   "group": "Riga",
+   "width_cm": 320
+  },
+  {
+   "code": "rimini",
+   "name": "Art Dekor Rimini",
+   "kind": "Портьеры",
+   "roll_buy": 20.2,
+   "cut_buy": 22.3,
+   "group": "Rimini"
+  },
+  {
+   "code": "ringo",
+   "name": "Art Dekor Ringo",
+   "kind": "Портьеры",
+   "roll_buy": 21.2,
+   "cut_buy": 23.3,
+   "group": "Ringo",
+   "width_cm": 140
+  },
+  {
+   "code": "riviera",
+   "name": "Art Dekor Riviera",
+   "kind": "Портьеры",
+   "roll_buy": 39.4,
+   "cut_buy": 43.3,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "robbie",
+   "name": "Art Dekor ROBBIE",
+   "kind": "Портьеры",
+   "roll_buy": 15.9,
+   "cut_buy": 17.6,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "robin",
+   "name": "Art Dekor Robin",
+   "kind": "Портьеры",
+   "roll_buy": 18.5,
+   "cut_buy": 20.4,
+   "group": "Robin",
+   "width_cm": 144
+  },
+  {
+   "code": "robust",
+   "name": "Art Dekor Robust",
+   "kind": "Портьеры",
+   "roll_buy": 22.8,
+   "cut_buy": 25.0,
+   "group": "Lounge",
+   "width_cm": 140
+  },
+  {
+   "code": "roma",
+   "name": "Art Dekor Roma",
+   "kind": "Портьеры",
+   "roll_buy": 47.4,
+   "cut_buy": 52.1,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "roma fr",
+   "name": "Art Dekor ROMA FR",
+   "kind": "Портьеры",
+   "roll_buy": 28.2,
+   "cut_buy": 31.3,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "romance",
+   "name": "Art Dekor ROMANCE",
+   "kind": "Портьеры",
+   "roll_buy": 27.9,
+   "cut_buy": 31.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "rosana",
+   "name": "Art Dekor Rosana",
+   "kind": "Портьеры",
+   "roll_buy": 15.6,
+   "cut_buy": 17.2,
+   "group": "Rosana,Emily",
+   "width_cm": 140
+  },
+  {
+   "code": "roseto",
+   "name": "Art Dekor Roseto",
+   "kind": "Портьеры",
+   "roll_buy": 18.8,
+   "cut_buy": 20.1,
+   "group": "Roseto",
+   "width_cm": 140
+  },
+  {
+   "code": "rotta",
+   "name": "Art Dekor Rotta",
+   "kind": "Портьеры",
+   "roll_buy": 18.2,
+   "cut_buy": 20.0,
+   "group": "Ambiente",
+   "width_cm": 140
+  },
+  {
+   "code": "roxy",
+   "name": "Art Dekor Roxy",
+   "kind": "Портьеры",
+   "roll_buy": 33.5,
+   "cut_buy": 36.9,
+   "group": "Azura",
+   "width_cm": 300
+  },
+  {
+   "code": "solaris",
+   "name": "Art Dekor Solaris",
+   "kind": "Портьеры",
+   "roll_buy": 33.0,
+   "cut_buy": 36.7,
+   "group": "Solaris",
+   "width_cm": 280
+  },
+  {
+   "code": "sona",
+   "name": "Art Dekor Sona",
+   "kind": "Портьеры",
+   "roll_buy": 24.4,
+   "cut_buy": 26.8,
+   "group": "Sona",
+   "width_cm": 320
+  },
+  {
+   "code": "sonya",
+   "name": "Art Dekor Sonya",
+   "kind": "Портьеры",
+   "roll_buy": 21.8,
+   "cut_buy": 24.0,
+   "group": "Sonya",
+   "width_cm": 140
+  },
+  {
+   "code": "sora",
+   "name": "Art Dekor Sora",
+   "kind": "Портьеры",
+   "roll_buy": 11.7,
+   "cut_buy": 12.9,
+   "group": "Sora",
+   "width_cm": 142
+  },
+  {
+   "code": "sorano",
+   "name": "Art Dekor Sorano",
+   "kind": "Портьеры",
+   "roll_buy": 11.7,
+   "cut_buy": 12.9,
+   "group": "Sorano",
+   "width_cm": 140
+  },
+  {
+   "code": "soraya",
+   "name": "Art Dekor SORAYA",
+   "kind": "Портьеры",
+   "roll_buy": 14.6,
+   "cut_buy": 16.7,
+   "group": "VV DESIGN",
+   "width_cm": 330,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "sorel",
+   "name": "Art Dekor Sorel",
+   "kind": "Портьеры",
+   "roll_buy": 15.7,
+   "cut_buy": 17.3,
+   "group": "Nigel",
+   "width_cm": 150
+  },
+  {
+   "code": "sorra",
+   "name": "Art Dekor SORRA",
+   "kind": "Портьеры",
+   "roll_buy": 34.0,
+   "cut_buy": 34.0,
+   "group": "SORRA ARTEX ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "sparkling",
+   "name": "Art Dekor Sparkling",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 9.9,
+   "group": "Sparkling",
+   "width_cm": 300
+  },
+  {
+   "code": "sparrow",
+   "name": "Art Dekor Sparrow",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Sparrow",
+   "width_cm": 300
+  },
+  {
+   "code": "speedo",
+   "name": "Art Dekor Speedo",
+   "kind": "Портьеры",
+   "roll_buy": 20.4,
+   "cut_buy": 22.4,
+   "group": "Lounge",
+   "width_cm": 150
+  },
+  {
+   "code": "spring",
+   "name": "Art Dekor Spring",
+   "kind": "Портьеры",
+   "roll_buy": 16.4,
+   "cut_buy": 18.0,
+   "group": "Spring",
+   "width_cm": 300
+  },
+  {
+   "code": "stanly",
+   "name": "Art Dekor STANLY",
+   "kind": "Портьеры",
+   "roll_buy": 12.6,
+   "cut_buy": 14.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "stanly fr",
+   "name": "Art Dekor STANLY FR",
+   "kind": "Портьеры",
+   "roll_buy": 15.4,
+   "cut_buy": 17.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "star",
+   "name": "Art Dekor Star",
+   "kind": "Портьеры",
+   "roll_buy": 22.8,
+   "cut_buy": 25.0,
+   "group": "Lounge",
+   "width_cm": 144
+  },
+  {
+   "code": "stelo",
+   "name": "Art Dekor Stelo",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 32.3,
+   "group": "Natura",
+   "width_cm": 300
+  },
+  {
+   "code": "stilla",
+   "name": "Art Dekor Stilla",
+   "kind": "Портьеры",
+   "roll_buy": 22.0,
+   "cut_buy": 24.2,
+   "group": "Elastico",
+   "width_cm": 200
+  },
+  {
+   "code": "stone",
+   "name": "Art Dekor STONE",
+   "kind": "Портьеры",
+   "roll_buy": 31.5,
+   "cut_buy": 35.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "stromboli",
+   "name": "Art Dekor Stromboli",
+   "kind": "Портьеры",
+   "roll_buy": 26.4,
+   "cut_buy": 29.0,
+   "group": "Stromboli",
+   "width_cm": 298
+  },
+  {
+   "code": "suances",
+   "name": "Art Dekor SUANCES",
+   "kind": "Портьеры",
+   "roll_buy": 27.3,
+   "cut_buy": 31.6,
+   "group": "VV DESIGN",
+   "width_cm": 280,
+   "uncertain": true,
+   "note": "необычное отношение срез/рулон — сверить с листом"
+  },
+  {
+   "code": "sublim",
+   "name": "Art Dekor SUBLIM",
+   "kind": "Портьеры",
+   "roll_buy": 25.3,
+   "cut_buy": 25.3,
+   "group": "NEW CONCEPT ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "success",
+   "name": "Art Dekor Success",
+   "kind": "Портьеры",
+   "roll_buy": 20.4,
+   "cut_buy": 22.4,
+   "group": "Lounge",
+   "width_cm": 148
+  },
+  {
+   "code": "suez",
+   "name": "Art Dekor Suez",
+   "kind": "Портьеры",
+   "roll_buy": 36.4,
+   "cut_buy": 40.1,
+   "group": "Gobeliny",
+   "width_cm": 140
+  },
+  {
+   "code": "sumba",
+   "name": "Art Dekor SUMBA",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 19.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "sunan",
+   "name": "Art Dekor Sunan",
+   "kind": "Портьеры",
+   "roll_buy": 21.4,
+   "cut_buy": 23.6,
+   "group": "Struktury",
+   "width_cm": 285
+  },
+  {
+   "code": "sunset",
+   "name": "Art Dekor Sunset",
+   "kind": "Портьеры",
+   "roll_buy": 17.3,
+   "cut_buy": 19.0,
+   "group": "Sunset",
+   "width_cm": 148
+  },
+  {
+   "code": "supreme",
+   "name": "Art Dekor Supreme",
+   "kind": "Портьеры",
+   "roll_buy": 24.5,
+   "cut_buy": 27.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "supreme metalic",
+   "name": "Art Dekor Supreme Metalic",
+   "kind": "Портьеры",
+   "roll_buy": 26.4,
+   "cut_buy": 29.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "surface",
+   "name": "Art Dekor Surface",
+   "kind": "Портьеры",
+   "roll_buy": 30.9,
+   "cut_buy": 34.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "surface metallic",
+   "name": "Art Dekor Surface Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 31.8,
+   "cut_buy": 35.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "susane",
+   "name": "Art Dekor Susane",
+   "kind": "Портьеры",
+   "roll_buy": 30.6,
+   "cut_buy": 33.7,
+   "group": "Susane",
+   "width_cm": 280
+  },
+  {
+   "code": "tabit",
+   "name": "Art Dekor TABIT",
+   "kind": "Портьеры",
+   "roll_buy": 13.5,
+   "cut_buy": 15.0,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "tacora",
+   "name": "Art Dekor Tacora",
+   "kind": "Портьеры",
+   "roll_buy": 29.3,
+   "cut_buy": 32.3,
+   "group": "Tacora",
+   "width_cm": 300
+  },
+  {
+   "code": "taffeta",
+   "name": "Art Dekor Taffeta",
+   "kind": "Портьеры",
+   "roll_buy": 15.2,
+   "cut_buy": 16.7,
+   "group": "Taffeta",
+   "width_cm": 304
+  },
+  {
+   "code": "talent metallic",
+   "name": "Art Dekor Talent Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 24.9,
+   "cut_buy": 27.3,
+   "group": "Leather Craft",
+   "width_cm": 138
+  },
+  {
+   "code": "tallinn",
+   "name": "Art Dekor TALLINN",
+   "kind": "Портьеры",
+   "roll_buy": 30.6,
+   "cut_buy": 34.0,
+   "group": "AdWin",
+   "width_cm": 300
+  },
+  {
+   "code": "tampa",
+   "name": "Art Dekor TAMPA",
+   "kind": "Портьеры",
+   "roll_buy": 29.7,
+   "cut_buy": 33.0,
+   "group": "AdWin",
+   "width_cm": 285
+  },
+  {
+   "code": "tanami",
+   "name": "Art Dekor Tanami",
+   "kind": "Портьеры",
+   "roll_buy": 23.8,
+   "cut_buy": 26.2,
+   "group": "Tanami",
+   "width_cm": 138
+  },
+  {
+   "code": "teide",
+   "name": "Art Dekor Teide",
+   "kind": "Портьеры",
+   "roll_buy": 27.1,
+   "cut_buy": 29.8,
+   "group": "Teide"
+  },
+  {
+   "code": "tela",
+   "name": "Art Dekor Tela",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.5,
+   "group": "Tela",
+   "width_cm": 305
+  },
+  {
+   "code": "temple",
+   "name": "Art Dekor Temple",
+   "kind": "Портьеры",
+   "roll_buy": 46.9,
+   "cut_buy": 51.6,
+   "group": "Moquette",
+   "width_cm": 138
+  },
+  {
+   "code": "tender",
+   "name": "Art Dekor TENDER",
+   "kind": "Портьеры",
+   "roll_buy": 29.4,
+   "cut_buy": 31.6,
+   "group": "VV DESIGN",
+   "width_cm": 140
+  },
+  {
+   "code": "terra",
+   "name": "Art Dekor Terra",
+   "kind": "Портьеры",
+   "roll_buy": 20.9,
+   "cut_buy": 23.0,
+   "group": "Terra",
+   "width_cm": 315
+  },
+  {
+   "code": "tessa",
+   "name": "Art Dekor Tessa",
+   "kind": "Портьеры",
+   "roll_buy": 19.6,
+   "cut_buy": 21.6,
+   "group": "Tessa",
+   "width_cm": 140
+  },
+  {
+   "code": "tessia",
+   "name": "Art Dekor TESSIA",
+   "kind": "Портьеры",
+   "roll_buy": 27.9,
+   "cut_buy": 31.0,
+   "group": "AdWin",
+   "width_cm": 290
+  },
+  {
+   "code": "textura",
+   "name": "Art Dekor Textura",
+   "kind": "Портьеры",
+   "roll_buy": 23.6,
+   "cut_buy": 26.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "textura metallic",
+   "name": "Art Dekor Textura Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 24.5,
+   "cut_buy": 27.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "textura tumble",
+   "name": "Art Dekor Textura Tumble",
+   "kind": "Портьеры",
+   "roll_buy": 23.6,
+   "cut_buy": 26.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "textura tumble metallic",
+   "name": "Art Dekor Textura Tumble Metallic",
+   "kind": "Портьеры",
+   "roll_buy": 25.5,
+   "cut_buy": 28.0,
+   "group": "Leather Craft II",
+   "width_cm": 138
+  },
+  {
+   "code": "thales",
+   "name": "Art Dekor Thales",
+   "kind": "Портьеры",
+   "roll_buy": 20.5,
+   "cut_buy": 22.5,
+   "group": "Kasper",
+   "width_cm": 140
+  },
+  {
+   "code": "tierra",
+   "name": "Art Dekor Tierra",
+   "kind": "Портьеры",
+   "roll_buy": 38.3,
+   "cut_buy": 42.2,
+   "group": "Southwest",
+   "width_cm": 140
+  },
+  {
+   "code": "timor",
+   "name": "Art Dekor TIMOR",
+   "kind": "Портьеры",
+   "roll_buy": 26.3,
+   "cut_buy": 28.4,
+   "group": "VV DESIGN",
+   "width_cm": 280
+  },
+  {
+   "code": "tivoli",
+   "name": "Art Dekor Tivoli",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 16.5,
+   "group": "Tivoli",
+   "width_cm": 298
+  },
+  {
+   "code": "wasi",
+   "name": "Art Dekor Wasi",
+   "kind": "Портьеры",
+   "roll_buy": 22.9,
+   "cut_buy": 25.2,
+   "group": "Bianco Fresco",
+   "width_cm": 327
+  },
+  {
+   "code": "watson",
+   "name": "Art Dekor Watson",
+   "kind": "Портьеры",
+   "roll_buy": 35.7,
+   "cut_buy": 39.3,
+   "group": "Baker Street",
+   "width_cm": 145
+  },
+  {
+   "code": "wero",
+   "name": "Art Dekor Wero",
+   "kind": "Портьеры",
+   "roll_buy": 20.2,
+   "cut_buy": 22.2,
+   "group": "Bianco Fresco",
+   "width_cm": 305
+  },
+  {
+   "code": "wilky",
+   "name": "Art Dekor Wilky",
+   "kind": "Портьеры",
+   "roll_buy": 24.2,
+   "cut_buy": 26.6,
+   "group": "Bianco Fresco",
+   "width_cm": 298
+  },
+  {
+   "code": "willow fr",
+   "name": "Art Dekor WILLOW FR",
+   "kind": "Портьеры",
+   "roll_buy": 21.7,
+   "cut_buy": 24.1,
+   "group": "AdWin",
+   "width_cm": 320
+  },
+  {
+   "code": "winner",
+   "name": "Art Dekor Winner",
+   "kind": "Портьеры",
+   "roll_buy": 22.8,
+   "cut_buy": 25.0,
+   "group": "Lounge",
+   "width_cm": 149
+  },
+  {
+   "code": "winston",
+   "name": "Art Dekor Winston",
+   "kind": "Портьеры",
+   "roll_buy": 28.2,
+   "cut_buy": 31.0,
+   "group": "Cotting Winston",
+   "width_cm": 140
+  },
+  {
+   "code": "wool",
+   "name": "Art Dekor WOOL",
+   "kind": "Портьеры",
+   "roll_buy": 36.0,
+   "cut_buy": 38.4,
+   "group": "VV DESIGN",
+   "width_cm": 150
+  },
+  {
+   "code": "wool wool",
+   "name": "Art Dekor Wool",
+   "kind": "Портьеры",
+   "roll_buy": 29.1,
+   "cut_buy": 32.0,
+   "group": "Wool",
+   "width_cm": 150
+  },
+  {
+   "code": "yamir",
+   "name": "Art Dekor Yamir",
+   "kind": "Портьеры",
+   "roll_buy": 40.8,
+   "cut_buy": 44.9,
+   "group": "Yamir",
+   "width_cm": 137
+  },
+  {
+   "code": "yaron",
+   "name": "Art Dekor Yaron",
+   "kind": "Портьеры",
+   "roll_buy": 50.0,
+   "cut_buy": 55.0,
+   "group": "Yaron",
+   "width_cm": 140
+  },
+  {
+   "code": "yasmin",
+   "name": "Art Dekor Yasmin",
+   "kind": "Портьеры",
+   "roll_buy": 50.0,
+   "cut_buy": 55.0,
+   "group": "Yaron",
+   "width_cm": 140
+  },
+  {
+   "code": "york",
+   "name": "Art Dekor York",
+   "kind": "Портьеры",
+   "roll_buy": 64.1,
+   "cut_buy": 70.5,
+   "group": "York",
+   "width_cm": 140
+  },
+  {
+   "code": "yvon",
+   "name": "Art Dekor Yvon",
+   "kind": "Портьеры",
+   "roll_buy": 50.0,
+   "cut_buy": 55.0,
+   "group": "Yaron",
+   "width_cm": 140
+  },
+  {
+   "code": "zaffiro",
+   "name": "Art Dekor ZAFFIRO",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 20.0,
+   "group": "TREND ARTEX",
+   "width_cm": 140
+  },
+  {
+   "code": "zamora",
+   "name": "Art Dekor ZAMORA",
+   "kind": "Портьеры",
+   "roll_buy": 33.3,
+   "cut_buy": 36.7,
+   "group": "VV DESIGN",
+   "width_cm": 300
+  },
+  {
+   "code": "zoya",
+   "name": "Art Dekor ZOYA",
+   "kind": "Портьеры",
+   "roll_buy": 14.0,
+   "cut_buy": 15.5,
+   "group": "AdWin",
+   "width_cm": 300
+  }
+ ]
+}

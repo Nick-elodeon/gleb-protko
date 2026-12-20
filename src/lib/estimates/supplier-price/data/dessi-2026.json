@@ -1,0 +1,263 @@
+{
+ "supplier": "dessi",
+ "label": "Dessi",
+ "version": "2026-12",
+ "src": "Dessi Home (Bulgaria), price list with widths (EUR/m, without shipping; roll = рулон, cut = срез)",
+ "rule": {
+  "coef": 4
+ },
+ "rows": [
+  {
+   "code": "1001",
+   "name": "Dessi 1001",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 5.4,
+   "cut_buy": 6.4,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "1001",
+   "name": "Dessi 1001",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 6.2,
+   "cut_buy": 7.2,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "1002",
+   "name": "Dessi 1002",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 7.8,
+   "cut_buy": 8.8,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "1003",
+   "name": "Dessi 1003",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 6.8,
+   "cut_buy": 7.8,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "1003-2",
+   "name": "Dessi 1003",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 7.1,
+   "cut_buy": 8.1,
+   "group": "Dessi (лист с ширинами)",
+   "uncertain": true,
+   "note": "две строки 1003 с одной шириной 330 (6,80/7,80 и 7,10/8,10) — проверить цену"
+  },
+  {
+   "code": "1004",
+   "name": "Dessi 1004",
+   "kind": "Портьеры",
+   "width_cm": 300,
+   "composition": "100% PES",
+   "roll_buy": 7.8,
+   "cut_buy": 8.8,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "1004",
+   "name": "Dessi 1004",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 8.2,
+   "cut_buy": 9.2,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "4004",
+   "name": "Dessi 4004",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 6.7,
+   "cut_buy": 7.7,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "4005",
+   "name": "Dessi 4005",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 6.7,
+   "cut_buy": 7.7,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "dila",
+   "name": "Dessi Dila",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 7.0,
+   "cut_buy": 8.0,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "firuze",
+   "name": "Dessi Firuze",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 7.0,
+   "cut_buy": 8.0,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "hamburg",
+   "name": "Dessi Hamburg",
+   "kind": "Портьеры",
+   "width_cm": 330,
+   "composition": "100% PES",
+   "roll_buy": 7.0,
+   "cut_buy": 8.0,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "hera",
+   "name": "Dessi Hera",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 11.2,
+   "cut_buy": 12.2,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "hermes-302",
+   "name": "Dessi Hermes-302",
+   "kind": "Портьеры",
+   "width_cm": 350,
+   "composition": "100% PES",
+   "roll_buy": 6.6,
+   "cut_buy": 7.6,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "hermes-302",
+   "name": "Dessi Hermes-302",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 5.5,
+   "cut_buy": 6.5,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "hermes-other colours",
+   "name": "Dessi Hermes-Other Colours",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 6.7,
+   "cut_buy": 7.7,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "layka",
+   "name": "Dessi Layka",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 13.0,
+   "cut_buy": 14.0,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "luna",
+   "name": "Dessi Luna",
+   "kind": "Портьеры",
+   "width_cm": 340,
+   "composition": "100% PES",
+   "roll_buy": 7.1,
+   "cut_buy": 8.1,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "manila",
+   "name": "Dessi Manila",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 7.5,
+   "cut_buy": 8.5,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "mona",
+   "name": "Dessi Mona",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 6.4,
+   "cut_buy": 7.4,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "paris",
+   "name": "Dessi Paris",
+   "kind": "Портьеры",
+   "width_cm": 325,
+   "composition": "100% PES",
+   "roll_buy": 7.9,
+   "cut_buy": 8.9,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "peru",
+   "name": "Dessi Peru",
+   "kind": "Портьеры",
+   "width_cm": 310,
+   "composition": "100% PES",
+   "roll_buy": 9.2,
+   "cut_buy": 10.2,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "rosa",
+   "name": "Dessi Rosa",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 5.3,
+   "cut_buy": 6.3,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "samos",
+   "name": "Dessi Samos",
+   "kind": "Портьеры",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 5.0,
+   "cut_buy": 6.0,
+   "group": "Dessi (лист с ширинами)"
+  },
+  {
+   "code": "satin blackout",
+   "name": "Dessi Satin Blackout",
+   "kind": "Плотные (BO)",
+   "width_cm": 320,
+   "composition": "100% PES",
+   "roll_buy": 14.0,
+   "cut_buy": 16.0,
+   "group": "Dessi (лист с ширинами)"
+  }
+ ]
+}

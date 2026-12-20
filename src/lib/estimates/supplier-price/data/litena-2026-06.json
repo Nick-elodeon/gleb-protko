@@ -1,0 +1,441 @@
+{
+ "supplier": "litena",
+ "label": "Litena",
+ "version": "2026-06-22",
+ "src": "Litena, export prices 2026-06-22 (EUR/m, price list for furniture manufacturers); meter = cut",
+ "rows": [
+  {
+   "code": "alpine",
+   "kind": "Портьеры",
+   "roll_buy": 3.5,
+   "cut_buy": 4.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Alpine"
+  },
+  {
+   "code": "alvaro",
+   "kind": "Портьеры",
+   "roll_buy": 5.8,
+   "cut_buy": 6.7,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Alvaro"
+  },
+  {
+   "code": "amber",
+   "kind": "Портьеры",
+   "roll_buy": 5.4,
+   "cut_buy": 6.3,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Amber"
+  },
+  {
+   "code": "atlantis",
+   "kind": "Портьеры",
+   "roll_buy": 4.2,
+   "cut_buy": 5.1,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Atlantis"
+  },
+  {
+   "code": "avanti",
+   "kind": "Портьеры",
+   "roll_buy": 6.2,
+   "cut_buy": 7.1,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Avanti"
+  },
+  {
+   "code": "bergamo",
+   "kind": "Портьеры",
+   "roll_buy": 6.55,
+   "cut_buy": 7.45,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Bergamo"
+  },
+  {
+   "code": "bergen",
+   "kind": "Портьеры",
+   "roll_buy": 6.5,
+   "cut_buy": 7.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Bergen"
+  },
+  {
+   "code": "bilbao",
+   "kind": "Портьеры",
+   "roll_buy": 5.7,
+   "cut_buy": 6.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Bilbao"
+  },
+  {
+   "code": "boho",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Boho"
+  },
+  {
+   "code": "burgos",
+   "kind": "Портьеры",
+   "roll_buy": 8.9,
+   "cut_buy": 9.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Burgos"
+  },
+  {
+   "code": "conti",
+   "kind": "Портьеры",
+   "roll_buy": 5.9,
+   "cut_buy": 6.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Conti"
+  },
+  {
+   "code": "davos",
+   "kind": "Портьеры",
+   "roll_buy": 3.0,
+   "cut_buy": 3.9,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Davos"
+  },
+  {
+   "code": "delgado",
+   "kind": "Портьеры",
+   "roll_buy": 4.05,
+   "cut_buy": 4.95,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Delgado"
+  },
+  {
+   "code": "dover",
+   "kind": "Портьеры",
+   "roll_buy": 6.3,
+   "cut_buy": 7.2,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Dover"
+  },
+  {
+   "code": "everest",
+   "kind": "Портьеры",
+   "roll_buy": 6.8,
+   "cut_buy": 7.7,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Everest"
+  },
+  {
+   "code": "firenze",
+   "kind": "Портьеры",
+   "roll_buy": 7.5,
+   "cut_buy": 8.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Firenze"
+  },
+  {
+   "code": "imperia",
+   "kind": "Портьеры",
+   "roll_buy": 5.0,
+   "cut_buy": 5.0,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Imperia"
+  },
+  {
+   "code": "lanson",
+   "kind": "Портьеры",
+   "roll_buy": 6.2,
+   "cut_buy": 7.1,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Lanson"
+  },
+  {
+   "code": "leon",
+   "kind": "Портьеры",
+   "roll_buy": 5.8,
+   "cut_buy": 6.7,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Leon"
+  },
+  {
+   "code": "levante",
+   "kind": "Портьеры",
+   "roll_buy": 5.7,
+   "cut_buy": 6.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Levante"
+  },
+  {
+   "code": "loft",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Loft"
+  },
+  {
+   "code": "maestro",
+   "kind": "Портьеры",
+   "roll_buy": 4.7,
+   "cut_buy": 5.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Maestro"
+  },
+  {
+   "code": "mango",
+   "kind": "Портьеры",
+   "roll_buy": 3.8,
+   "cut_buy": 4.7,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Mango"
+  },
+  {
+   "code": "mono",
+   "kind": "Портьеры",
+   "roll_buy": 4.7,
+   "cut_buy": 5.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Mono"
+  },
+  {
+   "code": "nord",
+   "kind": "Портьеры",
+   "roll_buy": 5.4,
+   "cut_buy": 6.3,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Nord"
+  },
+  {
+   "code": "olympus",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Olympus"
+  },
+  {
+   "code": "opera",
+   "kind": "Портьеры",
+   "roll_buy": 6.8,
+   "cut_buy": 7.7,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Opera"
+  },
+  {
+   "code": "oxford",
+   "kind": "Портьеры",
+   "roll_buy": 5.7,
+   "cut_buy": 6.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Oxford"
+  },
+  {
+   "code": "parma",
+   "kind": "Портьеры",
+   "roll_buy": 3.7,
+   "cut_buy": 4.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Parma"
+  },
+  {
+   "code": "platinum",
+   "kind": "Портьеры",
+   "roll_buy": 8.7,
+   "cut_buy": 9.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Platinum"
+  },
+  {
+   "code": "porto",
+   "kind": "Портьеры",
+   "roll_buy": 6.2,
+   "cut_buy": 7.1,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Porto"
+  },
+  {
+   "code": "ramada",
+   "kind": "Портьеры",
+   "roll_buy": 5.0,
+   "cut_buy": 6.0,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Ramada"
+  },
+  {
+   "code": "ravena",
+   "kind": "Портьеры",
+   "roll_buy": 5.0,
+   "cut_buy": 5.0,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Ravena"
+  },
+  {
+   "code": "renes",
+   "kind": "Портьеры",
+   "roll_buy": 5.7,
+   "cut_buy": 6.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Renes"
+  },
+  {
+   "code": "retro",
+   "kind": "Портьеры",
+   "roll_buy": 6.4,
+   "cut_buy": 7.3,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Retro"
+  },
+  {
+   "code": "riva",
+   "kind": "Портьеры",
+   "roll_buy": 6.4,
+   "cut_buy": 7.3,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Riva"
+  },
+  {
+   "code": "rubin",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Rubin"
+  },
+  {
+   "code": "suede",
+   "kind": "Портьеры",
+   "roll_buy": 4.5,
+   "cut_buy": 5.0,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Suede"
+  },
+  {
+   "code": "tivoli",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Tivoli"
+  },
+  {
+   "code": "urban",
+   "kind": "Портьеры",
+   "roll_buy": 6.9,
+   "cut_buy": 7.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Urban"
+  },
+  {
+   "code": "veluti",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Veluti"
+  },
+  {
+   "code": "velvet",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Velvet"
+  },
+  {
+   "code": "velvet 2",
+   "kind": "Портьеры",
+   "roll_buy": 4.9,
+   "cut_buy": 5.8,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Velvet 2"
+  },
+  {
+   "code": "veneto",
+   "kind": "Портьеры",
+   "roll_buy": 4.7,
+   "cut_buy": 5.6,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Veneto"
+  },
+  {
+   "code": "virtus",
+   "kind": "Портьеры",
+   "roll_buy": 5.5,
+   "cut_buy": 6.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Virtus"
+  },
+  {
+   "code": "outdoor",
+   "kind": "Портьеры",
+   "roll_buy": 7.35,
+   "cut_buy": 8.25,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Outdoor"
+  },
+  {
+   "code": "outdoor m",
+   "kind": "Портьеры",
+   "roll_buy": 8.85,
+   "cut_buy": 9.75,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Outdoor M"
+  },
+  {
+   "code": "emoji",
+   "kind": "Портьеры",
+   "roll_buy": 7.0,
+   "cut_buy": 7.0,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Emoji"
+  },
+  {
+   "code": "avelino",
+   "kind": "Портьеры",
+   "roll_buy": 4.55,
+   "cut_buy": 5.45,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Avelino"
+  },
+  {
+   "code": "bison",
+   "kind": "Портьеры",
+   "roll_buy": 4.5,
+   "cut_buy": 5.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Bison"
+  },
+  {
+   "code": "kanzas",
+   "kind": "Портьеры",
+   "roll_buy": 6.85,
+   "cut_buy": 7.75,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Kanzas"
+  },
+  {
+   "code": "skin",
+   "kind": "Портьеры",
+   "roll_buy": 9.85,
+   "cut_buy": 10.75,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Skin"
+  },
+  {
+   "code": "soft",
+   "kind": "Портьеры",
+   "roll_buy": 5.5,
+   "cut_buy": 6.4,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Soft"
+  },
+  {
+   "code": "vermont",
+   "kind": "Портьеры",
+   "roll_buy": 7.05,
+   "cut_buy": 7.95,
+   "group": "Мебельные ткани (export)",
+   "name": "Litena Vermont"
+  }
+ ],
+ "rule": null
+}

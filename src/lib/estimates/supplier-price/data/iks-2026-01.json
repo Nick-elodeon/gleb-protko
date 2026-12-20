@@ -1,0 +1,773 @@
+{
+ "supplier": "iks",
+ "label": "IKS",
+ "version": "2026-01-20",
+ "src": "IKS FORMA, export price list 2026-01-20 (EUR, 0% VAT); cut = min 1 m, roll = full-length roll",
+ "rows": [
+  {
+   "code": "612",
+   "kind": "Портьеры",
+   "roll_buy": 18.0,
+   "cut_buy": 21.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 612"
+  },
+  {
+   "code": "727",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 8.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Lining",
+   "name": "IKS 727"
+  },
+  {
+   "code": "880/881",
+   "kind": "Портьеры",
+   "roll_buy": 6.0,
+   "cut_buy": 7.59,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Lining",
+   "name": "IKS 880/881"
+  },
+  {
+   "code": "816",
+   "kind": "Портьеры",
+   "roll_buy": 13.0,
+   "cut_buy": 15.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 816"
+  },
+  {
+   "code": "848",
+   "kind": "Портьеры",
+   "roll_buy": 11.33,
+   "cut_buy": 13.39,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 848"
+  },
+  {
+   "code": "887",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 16.33,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 887"
+  },
+  {
+   "code": "912/913/914",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 12.46,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 912/913/914"
+  },
+  {
+   "code": "940A/Shower",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 9.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Waterproof shower fabric",
+   "name": "IKS 940A/Shower"
+  },
+  {
+   "code": "961",
+   "kind": "Портьеры",
+   "roll_buy": 12.36,
+   "cut_buy": 14.42,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 961"
+  },
+  {
+   "code": "968/969",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 30.16,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 968/969"
+  },
+  {
+   "code": "977",
+   "kind": "Портьеры",
+   "roll_buy": 6.0,
+   "cut_buy": 7.28,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 977"
+  },
+  {
+   "code": "988",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 30.16,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 988"
+  },
+  {
+   "code": "989",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 17.17,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 989"
+  },
+  {
+   "code": "990",
+   "kind": "Портьеры",
+   "roll_buy": 20.0,
+   "cut_buy": 23.21,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 990"
+  },
+  {
+   "code": "999",
+   "kind": "Портьеры",
+   "roll_buy": 7.5,
+   "cut_buy": 9.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 999"
+  },
+  {
+   "code": "1002",
+   "kind": "Портьеры",
+   "roll_buy": 18.0,
+   "cut_buy": 20.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1002"
+  },
+  {
+   "code": "1006",
+   "kind": "Портьеры",
+   "roll_buy": 9.5,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1006"
+  },
+  {
+   "code": "1007",
+   "kind": "Портьеры",
+   "roll_buy": 7.0,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1007"
+  },
+  {
+   "code": "1008",
+   "kind": "Плотные (BO)",
+   "roll_buy": 7.0,
+   "cut_buy": 11.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1008"
+  },
+  {
+   "code": "1011",
+   "kind": "Портьеры",
+   "roll_buy": 7.0,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1011"
+  },
+  {
+   "code": "1012",
+   "kind": "Портьеры",
+   "roll_buy": 8.5,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1012"
+  },
+  {
+   "code": "1016",
+   "kind": "Портьеры",
+   "roll_buy": 11.85,
+   "cut_buy": 13.91,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1016"
+  },
+  {
+   "code": "1020",
+   "kind": "Плотные (BO)",
+   "roll_buy": 8.0,
+   "cut_buy": 11.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1020"
+  },
+  {
+   "code": "1021",
+   "kind": "Плотные (BO)",
+   "roll_buy": 9.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1021"
+  },
+  {
+   "code": "1022",
+   "kind": "Плотные (BO)",
+   "roll_buy": 10.0,
+   "cut_buy": 13.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1022"
+  },
+  {
+   "code": "1023",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 14.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1023"
+  },
+  {
+   "code": "1024",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 30.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1024"
+  },
+  {
+   "code": "1025",
+   "kind": "Портьеры",
+   "roll_buy": 12.88,
+   "cut_buy": 15.97,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1025"
+  },
+  {
+   "code": "1026",
+   "kind": "Портьеры",
+   "roll_buy": 14.42,
+   "cut_buy": 17.51,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Accoustic",
+   "name": "IKS 1026"
+  },
+  {
+   "code": "1027",
+   "kind": "Портьеры",
+   "roll_buy": 16.48,
+   "cut_buy": 19.57,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Accoustic",
+   "name": "IKS 1027"
+  },
+  {
+   "code": "1028",
+   "kind": "Плотные (BO)",
+   "roll_buy": 10.5,
+   "cut_buy": 13.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1028"
+  },
+  {
+   "code": "1029",
+   "kind": "Плотные (BO)",
+   "roll_buy": 10.5,
+   "cut_buy": 13.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS 1029"
+  },
+  {
+   "code": "1036",
+   "kind": "Портьеры",
+   "roll_buy": 15.45,
+   "cut_buy": 18.54,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1036"
+  },
+  {
+   "code": "1037",
+   "kind": "Портьеры",
+   "roll_buy": 18.54,
+   "cut_buy": 21.63,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1037"
+  },
+  {
+   "code": "1038",
+   "kind": "Портьеры",
+   "roll_buy": 18.54,
+   "cut_buy": 21.63,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Accoustic",
+   "name": "IKS 1038"
+  },
+  {
+   "code": "1039",
+   "kind": "Портьеры",
+   "roll_buy": 19.57,
+   "cut_buy": 22.66,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Accoustic",
+   "name": "IKS 1039"
+  },
+  {
+   "code": "1041",
+   "kind": "Портьеры",
+   "roll_buy": 12.5,
+   "cut_buy": 15.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1041"
+  },
+  {
+   "code": "1042",
+   "kind": "Портьеры",
+   "roll_buy": 13.0,
+   "cut_buy": 16.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1042"
+  },
+  {
+   "code": "1043",
+   "kind": "Портьеры",
+   "roll_buy": 13.5,
+   "cut_buy": 16.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1043"
+  },
+  {
+   "code": "1044",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 18.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1044"
+  },
+  {
+   "code": "1045",
+   "kind": "Портьеры",
+   "roll_buy": 9.5,
+   "cut_buy": 12.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1045"
+  },
+  {
+   "code": "1046",
+   "kind": "Портьеры",
+   "roll_buy": 9.5,
+   "cut_buy": 12.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1046"
+  },
+  {
+   "code": "1049",
+   "kind": "Портьеры",
+   "roll_buy": 11.0,
+   "cut_buy": 14.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1049"
+  },
+  {
+   "code": "1050",
+   "kind": "Портьеры",
+   "roll_buy": 8.0,
+   "cut_buy": 11.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1050"
+  },
+  {
+   "code": "1052",
+   "kind": "Портьеры",
+   "roll_buy": 8.5,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1052"
+  },
+  {
+   "code": "1200/Dida",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1200/Dida"
+  },
+  {
+   "code": "1218/Soft",
+   "kind": "Портьеры",
+   "roll_buy": 7.28,
+   "cut_buy": 8.84,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1218/Soft"
+  },
+  {
+   "code": "1237",
+   "kind": "Портьеры",
+   "roll_buy": 14.5,
+   "cut_buy": 16.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1237"
+  },
+  {
+   "code": "1244",
+   "kind": "Портьеры",
+   "roll_buy": 9.5,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1244"
+  },
+  {
+   "code": "1247",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 13.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1247"
+  },
+  {
+   "code": "1248",
+   "kind": "Портьеры",
+   "roll_buy": 11.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1248"
+  },
+  {
+   "code": "1253",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1253"
+  },
+  {
+   "code": "1254",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1254"
+  },
+  {
+   "code": "1255",
+   "kind": "Портьеры",
+   "roll_buy": 14.0,
+   "cut_buy": 15.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1255"
+  },
+  {
+   "code": "1263",
+   "kind": "Тюль",
+   "roll_buy": 19.5,
+   "cut_buy": 22.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Batiste sheer, высота 4.10 м",
+   "name": "IKS 1263"
+  },
+  {
+   "code": "1271",
+   "kind": "Портьеры",
+   "roll_buy": 15.0,
+   "cut_buy": 18.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1271"
+  },
+  {
+   "code": "1257",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1257"
+  },
+  {
+   "code": "1274",
+   "kind": "Портьеры",
+   "roll_buy": 13.5,
+   "cut_buy": 16.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS 1274"
+  },
+  {
+   "code": "Blek 7",
+   "kind": "Плотные (BO)",
+   "roll_buy": 13.0,
+   "cut_buy": 14.04,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS Blek 7"
+  },
+  {
+   "code": "Blek 13",
+   "kind": "Плотные (BO)",
+   "roll_buy": 13.39,
+   "cut_buy": 15.45,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout, accoustic",
+   "name": "IKS Blek 13"
+  },
+  {
+   "code": "Blek 21",
+   "kind": "Плотные (BO)",
+   "roll_buy": 16.5,
+   "cut_buy": 18.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS Blek 21"
+  },
+  {
+   "code": "Blek 24",
+   "kind": "Плотные (BO)",
+   "roll_buy": 15.45,
+   "cut_buy": 17.6,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout, accoustic",
+   "name": "IKS Blek 24"
+  },
+  {
+   "code": "Blek 31",
+   "kind": "Плотные (BO)",
+   "roll_buy": 8.0,
+   "cut_buy": 12.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "100% Blackout",
+   "name": "IKS Blek 31"
+  },
+  {
+   "code": "Blek 32",
+   "kind": "Плотные (BO)",
+   "roll_buy": 5.0,
+   "cut_buy": 9.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Dimout",
+   "name": "IKS Blek 32"
+  },
+  {
+   "code": "Blek 43",
+   "kind": "Плотные (BO)",
+   "roll_buy": 21.63,
+   "cut_buy": 24.72,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "100% Blackout, accoustic",
+   "name": "IKS Blek 43"
+  },
+  {
+   "code": "Lima: Aciano col 1",
+   "kind": "Портьеры",
+   "roll_buy": 10.3,
+   "cut_buy": 13.39,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Aciano col 1"
+  },
+  {
+   "code": "Lima: Aciano colors",
+   "kind": "Портьеры",
+   "roll_buy": 12.36,
+   "cut_buy": 18.54,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Aciano colors"
+  },
+  {
+   "code": "Lima: Artesa",
+   "kind": "Портьеры",
+   "roll_buy": 12.88,
+   "cut_buy": 14.42,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Artesa"
+  },
+  {
+   "code": "Lima: Gauto",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 14.94,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Gauto"
+  },
+  {
+   "code": "Lima: Ginty",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 13.39,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Ginty"
+  },
+  {
+   "code": "Lima: Dero",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 19.57,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Dero"
+  },
+  {
+   "code": "Lima: Jurta",
+   "kind": "Портьеры",
+   "roll_buy": 10.3,
+   "cut_buy": 13.39,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Jurta"
+  },
+  {
+   "code": "Lima: Onka",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 11.85,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Onka"
+  },
+  {
+   "code": "Lima: Sardo",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 15.45,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Sardo"
+  },
+  {
+   "code": "Lima: Silva",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 13.91,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Silva"
+  },
+  {
+   "code": "Lima: Suoki",
+   "kind": "Портьеры",
+   "roll_buy": 11.85,
+   "cut_buy": 15.45,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Suoki"
+  },
+  {
+   "code": "Lima: Somy",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 18.54,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Somy"
+  },
+  {
+   "code": "Lima: Varyn",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 12.36,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Varyn"
+  },
+  {
+   "code": "Lima: Vigu",
+   "kind": "Портьеры",
+   "roll_buy": 12.36,
+   "cut_buy": 15.45,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Vigu"
+  },
+  {
+   "code": "Lima: Vaikiki",
+   "kind": "Портьеры",
+   "roll_buy": 14.42,
+   "cut_buy": 18.54,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Lima: Vaikiki"
+  },
+  {
+   "code": "London: Curly",
+   "kind": "Портьеры",
+   "roll_buy": null,
+   "cut_buy": 15.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS London: Curly"
+  },
+  {
+   "code": "Nagoya: Japa",
+   "kind": "Портьеры",
+   "roll_buy": 9.0,
+   "cut_buy": 11.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Nagoya: Japa"
+  },
+  {
+   "code": "VEL 37/VEL 50",
+   "kind": "Портьеры",
+   "roll_buy": 8.5,
+   "cut_buy": 11.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS VEL 37/VEL 50"
+  },
+  {
+   "code": "Vel 51",
+   "kind": "Портьеры",
+   "roll_buy": 7.5,
+   "cut_buy": 10.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Vel 51"
+  },
+  {
+   "code": "Vel 52",
+   "kind": "Портьеры",
+   "roll_buy": 11.5,
+   "cut_buy": 13.5,
+   "group": "2026-01-20 (export 0% VAT)",
+   "name": "IKS Vel 52"
+  },
+  {
+   "code": "1054",
+   "kind": "Тюль",
+   "roll_buy": 3.5,
+   "cut_buy": 9.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Basic natural look sheer, высота 3.15–20 м (white and ecru)",
+   "name": "IKS 1054"
+  },
+  {
+   "code": "1048 FR",
+   "kind": "Тюль",
+   "roll_buy": 11.0,
+   "cut_buy": 14.0,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant voile, acoustic; проектная цена по запросу",
+   "name": "IKS 1048 FR"
+  },
+  {
+   "code": "Lima: Cantuta FR",
+   "kind": "Тюль",
+   "roll_buy": 8.24,
+   "cut_buy": 10.82,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant batiste; проектная цена по запросу",
+   "name": "IKS Lima: Cantuta FR"
+  },
+  {
+   "code": "Lima: Karato FR",
+   "kind": "Тюль",
+   "roll_buy": 8.24,
+   "cut_buy": 10.82,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant natural look sheer; проектная цена по запросу",
+   "name": "IKS Lima: Karato FR"
+  },
+  {
+   "code": "Lima: Celbo FR",
+   "kind": "Тюль",
+   "roll_buy": 9.79,
+   "cut_buy": 12.88,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant natural look sheer; проектная цена по запросу",
+   "name": "IKS Lima: Celbo FR"
+  },
+  {
+   "code": "Blek 42 FR / Lima: Clavel FR",
+   "kind": "Плотные (BO)",
+   "roll_buy": 14.42,
+   "cut_buy": 19.06,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant dimout, accoustic; проектная цена по запросу",
+   "name": "IKS Blek 42 FR / Lima: Clavel FR"
+  },
+  {
+   "code": "Blek 44 FR / Lima: Girasol FR",
+   "kind": "Плотные (BO)",
+   "roll_buy": 20.6,
+   "cut_buy": 27.81,
+   "group": "2026-01-20 (export 0% VAT)",
+   "note": "Fire Retardant 100% blackout, accoustic; проектная цена по запросу",
+   "name": "IKS Blek 44 FR / Lima: Girasol FR"
+  }
+ ],
+ "rule": null
+}

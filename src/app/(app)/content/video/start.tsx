@@ -676,7 +676,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
             ))}
           </div>
           <p className="text-xs text-muted" data-testid="start-style-line">{t("montage.start.styleLine", { label: defaults[business]?.label ?? "" })}{" "}
-            <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(business)} data-testid="start-style-open">{t("montage.start.styleOpen")}</button></p>
+            <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(business)} aria-expanded={card.open} data-testid="start-style-open">{t("montage.start.styleOpen")}</button></p>
+          {card.element}
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
@@ -737,7 +738,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                       {on && <Icon name="check" className="h-4 w-4" />}
                     </button>
                     {/* the style itself is its own tap: it opens the card (what is inside, change it); picking the business stays above */}
-                    <button type="button" data-testid={`start-style-open-${b.id}`} onClick={() => card.show(b.id)}
+                    <button type="button" data-testid={`start-style-open-${b.id}`} onClick={() => card.show(b.id, "grid")} aria-expanded={card.biz === b.id}
                       className="flex min-h-[48px] w-full flex-col items-start gap-1 rounded-b-xl border-t border-line p-3 text-left hover:bg-stone" aria-label={t("montage.start.styleOpenAria", { name: b.name })}>
                       <span className="flex w-full items-center gap-2">
                         {st?.palette && <span className="flex gap-1" aria-hidden="true">{[st.palette.dark, st.palette.accent, st.palette.light].map((c, k) => <i key={k} className="h-5 w-5 rounded-md border border-line" style={{ background: c }} />)}</span>}
@@ -745,6 +746,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                         <span className="shrink-0 text-xs font-semibold text-primary">{t("montage.start.styleOpen")}</span>
                       </span>
                     </button>
+                    {card.biz === b.id && card.at("grid") && <div className="p-2">{card.at("grid")}</div>}
                   </div>
                 );
               })}
@@ -796,7 +798,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <button type="button" className="btn-ghost min-h-[44px]" disabled={running} onClick={() => void openMain("manual")} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
         </div>
       </details>
-      {card.element}
     </section>
   );
 }

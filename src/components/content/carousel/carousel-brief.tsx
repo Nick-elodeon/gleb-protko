@@ -66,6 +66,8 @@ export function CarouselBrief({ business, brief, onBrief, picked, photos, plan, 
   plan: BriefPlan; onPlan: (p: BriefPlan) => void; label?: string;
 }) {
   const [reading, setReading] = useState(false);
+  // «тон» / «призыв»: the chip itself turns into a field (no browser prompt window); Enter or leaving saves, Esc cancels
+  const [typing, setTyping] = useState<{ kind: "cta" | "tone"; text: string } | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     const local = roughBriefPlan(brief, picked.map((id) => ({ assetId: id, description: photos.find((p) => p.assetId === id)?.description ?? null })));
@@ -87,10 +89,15 @@ export function CarouselBrief({ business, brief, onBrief, picked, photos, plan, 
     if (i.kind === "slides") onPlan({ ...plan, slides: i.n == null ? Math.max(3, picked.length || 5) : i.n >= MAX_SLIDES ? null : i.n + 1, photoBySlide: plan.photoBySlide });
     else if (i.kind === "photo") { const n = Math.max(plan.slides ?? 0, picked.length); onPlan(movePhotoToSlide(plan, picked, i.assetId, i.slide >= n ? 1 : i.slide + 1)); }
     else if (i.kind === "language") { const k = i.language ? LANGS.indexOf(i.language) : -1; onPlan({ ...plan, language: k >= LANGS.length - 1 ? null : LANGS[k + 1]! }); }
-    else if (i.kind === "cta" || i.kind === "tone") {
-      const v = window.prompt(i.kind === "cta" ? t("content.carBrief.ctaAsk") : t("content.carBrief.toneAsk"), i.text);
-      if (v != null) onPlan({ ...plan, [i.kind]: v.trim() ? v.trim().slice(0, 160) : null });
-    }
+    else if (i.kind === "cta" || i.kind === "tone") setTyping({ kind: i.kind, text: i.text });
+  };
+  const cancelTyping = useRef(false);
+  const commitTyping = () => {
+    if (!typing) return;
+    if (cancelTyping.current) { cancelTyping.current = false; setTyping(null); return; }
+    const v = typing.text.trim();
+    setTyping(null);
+    onPlan({ ...plan, [typing.kind]: v ? v.slice(0, 160) : null });
   };
   const slidesNow = plan.slides;
   return (
@@ -102,12 +109,17 @@ export function CarouselBrief({ business, brief, onBrief, picked, photos, plan, 
       </label>
       <p className="flex flex-wrap items-center gap-1.5 text-sm" data-testid="brief-understood" aria-live="polite">
         <span className="font-semibold">{t("content.carBrief.understood")}</span>
-        {planItems(plan, picked).map((i, n) => (
+        {planItems(plan, picked).map((i, n) => (typing && i.kind === typing.kind ? (
+          <input key={`${i.kind}${n}`} className="input min-h-[36px] !w-auto min-w-[220px] flex-1 py-1 text-sm" autoFocus maxLength={160} value={typing.text} data-testid={`understood-${i.kind}-input`}
+            aria-label={i.kind === "cta" ? t("content.carBrief.ctaAsk") : t("content.carBrief.toneAsk")}
+            onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTyping({ kind: typing.kind, text: e.target.value })} onBlur={commitTyping}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitTyping(); } else if (e.key === "Escape") { e.preventDefault(); cancelTyping.current = true; setTyping(null); } }} />
+        ) : (
           <button key={`${i.kind}${n}`} type="button" onClick={() => tap(i)} title={t("content.carBrief.tapHint")}
             className={clsx("chip min-h-[32px] border px-2.5", i.kind === "photo" ? "border-line bg-white" : "border-primary/40 bg-primary/5")} data-testid={`understood-${i.kind}`}>
             {itemText(i)}
           </button>
-        ))}
+        )))}
         {reading && <span className="text-xs text-muted">{t("content.carBrief.reading")}</span>}
       </p>
       {slidesNow == null && !picked.length && <p className="text-xs text-muted">{t("content.carBrief.noPhotos")}</p>}

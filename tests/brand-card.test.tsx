@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * «Стиль бренда» — живая карточка: предпросмотр рисуется от значений пакета и меняется при правке, шторка открывается и показывает
- * поля, «Сохранить» шлёт в PUT /api/content/brand только изменённые разделы, у того, кто не может писать, кнопки выключены с причиной;
+ * «Стиль бренда» — живая карточка: предпросмотр рисуется от значений пакета и меняется при правке, блок раскрывается на месте (не окно) и
+ * показывает поля, правка сама сохраняется (PUT /api/content/brand только с изменёнными разделами), «Отменить последнее изменение»,
+ * у того, кто не может писать, поля выключены с причиной;
  * чистые правила (что изменится от «Применить стиль бренда», «Мои стили»: переименовать и удалить).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -25,7 +26,7 @@ import { POLAR_STYLE, HOMESTORY_STYLE, StylePackSchema, type StylePack } from "@
 import { brandStyleChanges, packChanged, packProblem, previewOf, sampleWords, savedStyleOfPack, stylePackPatch, summaryOf } from "@/lib/content/brand-card";
 import { montageStyleFromPack, frameFromPack } from "@/lib/video-editor/brand-style";
 import { deleteSavedStyle, readSavedStyles, renameSavedStyle, saveStyle } from "@/lib/video-editor/saved-styles";
-import { BrandStyleCard, BrandStylePreview, type BrandCardData } from "@/components/content/brand-style-card";
+import { AUTOSAVE_MS, BrandStyleCard, BrandStylePreview, type BrandCardData } from "@/components/content/brand-style-card";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const learned = { status: "idle", versions: [] as { v: number; at: string; source: string; posts: number; label: string }[], applied: undefined };
@@ -112,17 +113,24 @@ beforeEach(() => { calls.list.length = 0; host = document.createElement("div"); 
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 const q = <T extends Element = HTMLElement>(id: string) => document.body.querySelector<T>(`[data-testid="${id}"]`);
 async function mount(d: BrandCardData, extra: Partial<React.ComponentProps<typeof BrandStyleCard>> = {}) {
-  await act(async () => { root.render(<BrandStyleCard open onClose={() => undefined} business="polar" businessName="Polar" initial={d} {...extra} />); });
+  await act(async () => { root.render(<BrandStyleCard onClose={() => undefined} business="polar" businessName="Polar" initial={d} {...extra} />); });
 }
 async function setValue(el: HTMLInputElement, v: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 
-describe("шторка «Стиль бренда»", () => {
-  it("открывается окном с предпросмотром, группами полей и кнопками", async () => {
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const puts = () => calls.list.filter((c) => c.method === "PUT");
+
+describe("карточка «Стиль бренда» на месте (не окно)", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("раскрывается блоком с предпросмотром и группами полей; окна нет, кнопки «Сохранить» нет", async () => {
     await mount(data());
-    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Стиль бренда Polar");
-    for (const id of ["brand-preview", "brand-g-fonts", "brand-g-colors", "brand-g-captions", "brand-g-plaque", "brand-g-music", "brand-g-frame", "brand-save", "brand-reset", "brand-mine"]) expect(q(id), id).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(q("brand-inline")?.textContent).toContain("Стиль бренда Polar");
+    for (const id of ["brand-preview", "brand-g-fonts", "brand-g-colors", "brand-g-captions", "brand-g-plaque", "brand-g-music", "brand-g-frame", "brand-undo", "brand-reset", "brand-mine", "brand-collapse"]) expect(q(id), id).not.toBeNull();
+    expect(q("brand-save")).toBeNull();
     expect(q("brand-preview-music")?.textContent).toBe("Музыка: холодный эмбиент / глубокий бит, громкость 25%, тише под речь");
     expect(q("brand-reset")?.textContent).toBe("Сбросить к стилю по умолчанию");
   });
@@ -131,23 +139,57 @@ describe("шторка «Стиль бренда»", () => {
     expect(q("brand-preview")?.querySelector("video")?.getAttribute("src")).toBe("/api/pool/a/original#t=1");
     expect(q("brand-preview-caption")?.textContent).toBe("Холод даёт силу");
   });
-  it("правка меняет предпросмотр сразу, «Сохранить» шлёт только изменённый раздел", async () => {
+  it("правка меняет предпросмотр сразу и сама уходит одним запросом с изменённым разделом", async () => {
     await mount(data());
-    expect((q("brand-save") as HTMLButtonElement).disabled).toBe(true);
-    expect(q("brand-why")?.textContent).toMatch(/Пока нечего сохранять/);
+    expect(q("brand-autosave")?.textContent).toBe("");
+    expect((q("brand-undo") as HTMLButtonElement).disabled).toBe(true);
     await setValue(q<HTMLInputElement>("brand-sub-accent")!, "#ff0000");
     expect(q("brand-preview-caption")?.innerHTML).not.toContain("rgb(60, 200, 200)");
     await setValue(q<HTMLInputElement>("brand-size")!, "9");
     expect(q("brand-preview-caption")?.getAttribute("data-size")).toBe("9");
-    expect((q("brand-save") as HTMLButtonElement).disabled).toBe(false);
-    await act(async () => { q("brand-save")!.click(); });
-    const put = calls.list.find((c) => c.method === "PUT")!;
+    expect(q("brand-autosave")?.getAttribute("data-state")).toBe("pending");
+    expect(puts()).toHaveLength(0); // the pause: nothing sent while the value is still moving
+    await wait(AUTOSAVE_MS + 50);
+    expect(puts()).toHaveLength(1);
+    const put = puts()[0]!;
     expect(put.url).toBe("/api/content/brand?business=polar");
     const body = put.body as { stylePack: { video: StylePack["video"] } & Record<string, unknown> };
     expect(Object.keys(body.stylePack)).toEqual(["video"]);
     expect(body.stylePack.video.subtitles).toMatchObject({ accent: "#FF0000", sizePct: 9 });
     expect(StylePackSchema.safeParse({ ...POLAR_STYLE, ...body.stylePack }).success).toBe(true);
-    expect(q("brand-note")?.textContent).toMatch(/сохранён/);
+    expect(q("brand-autosave")?.textContent).toBe("Сохранено");
+    expect(q("brand-autosave")?.getAttribute("data-state")).toBe("saved");
+  });
+  it("«Отменить последнее изменение» возвращает прежнее значение и сохраняет его", async () => {
+    await mount(data());
+    await setValue(q<HTMLInputElement>("brand-size")!, "9");
+    await wait(AUTOSAVE_MS + 50);
+    expect((q("brand-undo") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { q("brand-undo")!.click(); });
+    expect(q("brand-preview-caption")?.getAttribute("data-size")).toBe("7");
+    await wait(10);
+    expect(puts()).toHaveLength(2);
+    expect((puts()[1]!.body as { stylePack: { video: StylePack["video"] } }).stylePack.video.subtitles.sizePct).toBe(POLAR_STYLE.video.subtitles.sizePct);
+    expect((q("brand-undo") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("ошибка сохранения видна словами и есть «Попробовать ещё раз»", async () => {
+    const { api } = await import("@/lib/api-client");
+    vi.mocked(api).mockRejectedValueOnce(new Error("нет связи"));
+    await mount(data());
+    await act(async () => { q("brand-upper")!.click(); });
+    await wait(AUTOSAVE_MS + 50);
+    expect(q("brand-error")?.textContent).toMatch(/нет связи/);
+    expect(q("brand-autosave")?.getAttribute("data-state")).toBe("error");
+    await act(async () => { q("brand-retry-save")!.click(); });
+    await wait(10);
+    expect(q("brand-autosave")?.getAttribute("data-state")).toBe("saved");
+  });
+  it("закрытие блока с ожидающей правкой не теряет её", async () => {
+    await mount(data());
+    await act(async () => { q("brand-upper")!.click(); });
+    expect(puts()).toHaveLength(0);
+    await act(async () => { root.render(<div />); });
+    expect(puts()).toHaveLength(1);
   });
   it("вид титров переключается, «По слову» показывает одно слово", async () => {
     await mount(data(), { sample: "раз два три" });
@@ -163,12 +205,14 @@ describe("шторка «Стиль бренда»", () => {
     await act(async () => { q("brand-reset-yes")!.click(); });
     expect(calls.list.find((c) => c.url.includes("/api/content/brand/style"))).toMatchObject({ method: "POST", body: { action: "apply" } });
   });
-  it("права: без права писать всё выключено, причина словами, смотреть можно", async () => {
+  it("права: без права писать всё выключено, причина словами, смотреть можно, ничего не уходит", async () => {
     await mount(data({ canWrite: false }));
     expect(q("brand-readonly")?.textContent).toMatch(/только смотреть/);
-    for (const id of ["brand-save", "brand-reset", "brand-sub-accent", "brand-size", "brand-look-word", "brand-aspect-square", "brand-mood", "brand-plaque-dark"]) expect((q(id) as HTMLInputElement).disabled, id).toBe(true);
-    expect(q("brand-why")?.textContent).toMatch(/владелец, руководитель и SMM/);
+    for (const id of ["brand-undo", "brand-reset", "brand-sub-accent", "brand-size", "brand-look-word", "brand-aspect-square", "brand-mood", "brand-plaque-dark"]) expect((q(id) as HTMLInputElement).disabled, id).toBe(true);
+    expect(q("brand-readonly")?.textContent).toMatch(/владелец, руководитель и SMM/);
     expect(q("brand-preview")).not.toBeNull();
+    await wait(AUTOSAVE_MS + 50);
+    expect(puts()).toHaveLength(0);
   });
   it("«Сохранить как мой стиль» кладёт стиль в этот браузер", async () => {
     localStorage.clear();

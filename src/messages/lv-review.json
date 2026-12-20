@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 7837,
-    "lvDraft": 7837,
+    "ru": 7833,
+    "lvDraft": 7833,
     "lvMissing": 0
   },
   "draft": {
@@ -1384,9 +1384,7 @@
     "content.brandCard.chg.group": "draft",
     "content.brandCard.chg.look": "draft",
     "content.brandCard.chg.plaque": "draft",
-    "content.brandCard.closeAsk": "draft",
-    "content.brandCard.closeDrop": "draft",
-    "content.brandCard.closeStay": "draft",
+    "content.brandCard.collapse": "draft",
     "content.brandCard.edlStyle": "draft",
     "content.brandCard.f.accent": "draft",
     "content.brandCard.f.body": "draft",
@@ -1437,7 +1435,6 @@
     "content.brandCard.noStyle": "draft",
     "content.brandCard.noStyleDefault": "draft",
     "content.brandCard.nothingChanges": "draft",
-    "content.brandCard.nothingToSave": "draft",
     "content.brandCard.ownerSections": "draft",
     "content.brandCard.p.accent": "draft",
     "content.brandCard.p.dark": "draft",
@@ -1456,7 +1453,6 @@
     "content.brandCard.resetYes": "draft",
     "content.brandCard.retry": "draft",
     "content.brandCard.sample": "draft",
-    "content.brandCard.save": "draft",
     "content.brandCard.saved": "draft",
     "content.brandCard.saving": "draft",
     "content.brandCard.styleLine": "draft",

@@ -350,12 +350,12 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
               )}
 
               {offer.videos > 0 && mode && (
-                <StylePicker mode={mode} view={styles[business]} styleId={styleId} onPick={setStyleId} onOpen={() => card.show(business)} sample={brief} />
+                <StylePicker mode={mode} view={styles[business]} styleId={styleId} onPick={setStyleId} onOpen={() => card.show(business)} sample={brief} editor={card.element} editorOpen={card.open} />
               )}
 
-              <details className="card px-4 py-3" data-testid="video-more">
-                <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">{t("video.screen.more")}</summary>
-                <div className="grid gap-3 pb-2 pt-1 sm:grid-cols-2">
+              {/* the languages are plain choices: they stand on the screen, not behind «Ещё настройки» */}
+              <section className="card px-4 py-3" data-testid="video-more" aria-label={t("video.screen.more")}>
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={t("video.screen.more.speech")}>
                     <select className="input min-h-[48px]" value={speech} onChange={(e) => setSpeech(e.target.value as Lang | "auto")}>
                       <option value="auto">{t("video.screen.more.auto")}</option>
@@ -376,7 +376,7 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
                     </Field>
                   )}
                 </div>
-              </details>
+              </section>
 
               {mode && (
                 <button type="button" className="btn-primary min-h-[56px] w-full text-h" disabled={starting} data-testid="video-make"
@@ -401,7 +401,6 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
         </section>
       )}
 
-      {card.element}
       {pubJob?.view?.result && (
         <PublishSheet open onClose={() => setPublishFor(null)} business={pubJob.business} assetId={pubJob.view.result.assetId}
           projectId={pubJob.view.result.projectId} sourceAssetId={pubJob.sourceAssetId} />
@@ -414,12 +413,12 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
  * «Стиль»: montage — chips (the brand style first + the presets), each with a thumbnail in the brand's colours and fonts; a tap picks, a tap on
  * the picked one (and the link under them) opens the brand style card. Captions — one line that opens the same card.
  */
-export function StylePicker({ mode, view, styleId, onPick, onOpen, sample }: { mode: JobMode; view?: StyleSummary; styleId: string | null; onPick: (id: string | null) => void; onOpen: () => void; sample: string }) {
+export function StylePicker({ mode, view, styleId, onPick, onOpen, sample, editor, editorOpen }: { mode: JobMode; view?: StyleSummary; styleId: string | null; onPick: (id: string | null) => void; onOpen: () => void; sample: string; editor?: React.ReactNode; editorOpen?: boolean }) {
   const sel = MONTAGE_PRESETS.find((p) => p.id === styleId) ?? null;
   const open = (
-    <button type="button" className="link text-small font-semibold" onClick={onOpen} data-testid="video-style-open">{t("video.screen.style.open", { label: view?.label ?? t("video.screen.style.brand") })}</button>
+    <button type="button" className="link text-small font-semibold" onClick={onOpen} aria-expanded={editorOpen ?? false} data-testid="video-style-open">{t("video.screen.style.open", { label: view?.label ?? t("video.screen.style.brand") })}</button>
   );
-  if (mode === "captions") return <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="video-style-captions">{view && <div className="w-12 shrink-0"><BrandStylePreview view={view} sample="Aa" compact /></div>}<div className="min-w-0 flex-1"><p className="text-body">{t("video.screen.style.captionsLine")}</p>{open}</div></div>;
+  if (mode === "captions") return <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="video-style-captions">{view && <div className="w-12 shrink-0"><BrandStylePreview view={view} sample="Aa" compact /></div>}<div className="min-w-0 flex-1"><p className="text-body">{t("video.screen.style.captionsLine")}</p>{open}</div>{editor && <div className="w-full">{editor}</div>}</div>;
   return (
     <section className="card space-y-3 p-4" data-testid="video-styles" aria-label={t("video.screen.style.title")}>
       <div><h3 className="h2">{t("video.screen.style.title")}</h3><p className="text-small text-muted">{t("video.screen.style.sub")}</p></div>
@@ -438,6 +437,7 @@ export function StylePicker({ mode, view, styleId, onPick, onOpen, sample }: { m
       </div>
       <p className="text-small text-muted" data-testid="video-style-what">{sel ? t("video.screen.style.what", { text: sel.request.split(/(?<=[.!?])\s/u)[0] ?? "" }) : t("video.screen.style.none")}</p>
       <div className="flex flex-wrap items-center gap-3">{open}{sel && <button type="button" className="btn-quiet min-h-[40px] text-small" onClick={() => onPick(null)} data-testid="video-style-clear">{t("video.screen.style.clear")}</button>}</div>
+      {editor}
     </section>
   );
 }

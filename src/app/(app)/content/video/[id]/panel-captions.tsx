@@ -55,7 +55,7 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
   const { proj } = ed;
   const router = useRouter();
   const [review, setReview] = useState(false);
-  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh(), compact: true });
   const changes = brandStyleChanges({ style: proj.style, frame: proj.frame }, ed.brandStyle);
   const chgLabel = (k: string) => (k === "font" ? t("content.brandCard.chg.font") : k === "accent" ? t("content.brandCard.chg.accent") : k === "look" ? t("content.brandCard.chg.look") : k === "group" ? t("content.brandCard.chg.group") : k === "frame" ? t("content.brandCard.chg.frame") : t("content.brandCard.chg.plaque"));
   const changeText = (k: string, v: string) => (k === "group" ? (GROUP_LABEL[v] ?? v) : k === "frame" ? (FORMAT_LABEL[v as FrameFormat] ?? v) : v);

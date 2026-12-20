@@ -5,12 +5,14 @@
  *   — слева/сверху ПРЕДПРОСМОТР на кадре (кадр ролика, если открыта из ролика; иначе кадр в цветах бренда): титры (шрифт, размер,
  *     цвет, акцент, обводка, высота), плашка, метка музыки; рисуется на клиенте из значений пакета и меняется при каждой правке;
  *   — поля группами: шрифты, цвета, титры, плашки, музыка, кадр;
- *   — «Сохранить» (в стиль бренда этого бизнеса: PUT /api/content/brand со stylePack), «Сбросить к изученному», «Сохранить как мой стиль».
- * Кто не может писать — смотрит: кнопки выключены и сказано почему. Тот же редактор (`BrandStyleEditor`) стоит в «Знаниях бренда».
+ *   — каждое значение меняется кликом/вводом СРАЗУ и само сохраняется в стиль бренда этого бизнеса (PUT /api/content/brand со stylePack,
+ *     с короткой паузой, чтобы ползунок не слал запрос на каждый пиксель): «Сохранено» и «Отменить последнее изменение», без кнопки «Сохранить»;
+ *     «Сбросить к изученному» (с подтверждением), «Сохранить как мой стиль».
+ * Это НЕ окно и НЕ шторка: блок раскрывается на месте, под тем, что на него нажали (`BrandStyleCard`, `useBrandCard`).
+ * Кто не может писать — смотрит: поля выключены и сказано почему. Тот же редактор (`BrandStyleEditor`) стоит в «Знаниях бренда».
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { ModalSheet } from "@/components/ui/dialog";
 import { FontPicker } from "@/components/ui/font-picker";
 import { FONT_GROUPS, plaqueFontOptions } from "@/lib/video-editor/plaques";
 import { api, errorMessage } from "@/lib/api-client";
@@ -94,49 +96,94 @@ function Slider({ label, value, min, max, step, onChange, disabled, shown, testI
 
 type EditorProps = {
   business: Business; data: BrandCardData; sample: string; brandName?: string; frameUrl?: string | null; videoUrl?: string | null;
-  /** the pack was saved / reset: the callers refresh what they show */
-  onSaved?: (pack: StylePack) => void; onDirtyChange?: (dirty: boolean) => void;
+  /** the pack was saved / reset / undone: the callers refresh what they show */
+  onSaved?: (pack: StylePack) => void;
   /** learn from the brand's Instagram again (the «Знания бренда» screen) */
   onLearn?: () => void;
+  /** a narrow place (the editor's side panel): a smaller frame, one column */
+  compact?: boolean;
 };
 
-/** Preview + fields + buttons. In the sheet and inline in «Знания бренда». */
-export function BrandStyleEditor({ business, data, sample, brandName, frameUrl, videoUrl, onSaved, onDirtyChange, onLearn }: EditorProps) {
+/** pause after the last edit before it is saved: a slider drag or a colour pick is one save, not one per step */
+export const AUTOSAVE_MS = 500;
+const UNDO_DEPTH = 20;
+type SaveState = "idle" | "pending" | "saving" | "saved" | "error";
+
+/** Preview + fields + status line. Every edit shows at once and saves itself. Inline in the screens and in «Знания бренда». */
+export function BrandStyleEditor({ business, data, sample, brandName, frameUrl, videoUrl, onSaved, onLearn, compact }: EditorProps) {
   const [saved, setSaved] = useState<StylePack>(data.style);
   const [draft, setDraft] = useState<StylePack>(data.style);
-  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
+  const [state, setState] = useState<SaveState>("idle");
+  const [busy, setBusy] = useState<"reset" | null>(null);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [mine, setMine] = useState<string | null>(null);
   const [learned, setLearned] = useState(data.learned);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [undoCount, setUndoCount] = useState(0);
   const canWrite = data.canWrite;
-  const dirty = packChanged(draft, saved);
   const problem = useMemo(() => packProblem(draft), [draft]);
-  const onDirty = useRef(onDirtyChange);
-  onDirty.current = onDirtyChange;
-  useEffect(() => { onDirty.current?.(dirty); }, [dirty]);
+  const draftRef = useRef(draft); const savedRef = useRef(saved);
+  const history = useRef<StylePack[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inflight = useRef(false); const again = useRef(false); const undoing = useRef(false);
+  const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
 
   const q = `?business=${business}`;
-  const set = (fn: (p: StylePack) => StylePack) => { setDraft((d) => fn(d)); setNote(""); };
+  const commit = useCallback(async () => {
+    if (inflight.current) { again.current = true; return; }
+    const d = draftRef.current, s = savedRef.current;
+    if (!packChanged(d, s)) { setState((x) => (x === "pending" ? "idle" : x)); return; }
+    if (packProblem(d)) { setState("error"); return; }
+    inflight.current = true; setState("saving"); setErr("");
+    const isUndo = undoing.current; undoing.current = false;
+    try {
+      const r = await api<{ kit: { style: StylePack } }>(`/api/content/brand${q}`, { method: "PUT", body: { stylePack: stylePackPatch(d, s) } });
+      const next = r.kit.style;
+      if (!isUndo) { history.current.push(s); if (history.current.length > UNDO_DEPTH) history.current.shift(); }
+      setUndoCount(history.current.length);
+      savedRef.current = next; setSaved(next);
+      if (!packChanged(draftRef.current, d)) { draftRef.current = next; setDraft(next); } // no newer edit meanwhile: show what the server kept
+      setState("saved"); onSavedRef.current?.(next);
+    } catch (e) { setErr(errorMessage(e)); setState("error"); }
+    inflight.current = false;
+    if (again.current) { again.current = false; void commit(); }
+  }, [q]);
+  const schedule = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    setState("pending");
+    timer.current = setTimeout(() => { timer.current = null; void commit(); }, AUTOSAVE_MS);
+  }, [commit]);
+  // leaving the screen with a pending edit: save it now, not never
+  useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; void commit(); } }, [commit]);
+
+  const set = (fn: (p: StylePack) => StylePack) => {
+    if (!canWrite) return;
+    const next = fn(draftRef.current);
+    draftRef.current = next; setDraft(next); setNote(""); setErr(""); schedule();
+  };
   const sub = (patch: Partial<StylePack["video"]["subtitles"]>) => set((p) => ({ ...p, video: { ...p.video, subtitles: { ...p.video.subtitles, ...patch } } }));
   const plaque = (patch: Partial<StylePack["video"]["plaque"]>) => set((p) => ({ ...p, video: { ...p.video, plaque: { ...p.video.plaque, ...patch } } }));
   const music = (patch: Partial<StylePack["video"]["music"]>) => set((p) => ({ ...p, video: { ...p.video, music: { ...p.video.music, ...patch } } }));
   const colors = (patch: Partial<StylePack["palette"]>) => set((p) => ({ ...p, palette: { ...p.palette, ...patch } }));
 
-  async function save() {
-    setBusy("save"); setErr(""); setNote("");
-    try {
-      const r = await api<{ kit: { style: StylePack } }>(`/api/content/brand${q}`, { method: "PUT", body: { stylePack: stylePackPatch(draft, saved) } });
-      setSaved(r.kit.style); setDraft(r.kit.style); setNote(t("content.brandCard.saved")); onSaved?.(r.kit.style);
-    } catch (e) { setErr(errorMessage(e)); }
-    setBusy(null);
+  /** «Отменить последнее изменение»: back to the pack before the last save (saved the same way, so it holds after a reload) */
+  function undo() {
+    const prev = history.current.pop();
+    if (!prev || !canWrite) return;
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    setUndoCount(history.current.length);
+    draftRef.current = prev; setDraft(prev); setNote(""); setErr("");
+    undoing.current = true; void commit();
   }
   async function reset() {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     setBusy("reset"); setErr(""); setNote(""); setConfirmReset(false);
     try {
       const r = await api<{ kit: { style: StylePack }; learned?: LearnedBrief }>(`/api/content/brand/style${q}`, { method: "POST", body: { action: "apply" } });
-      setSaved(r.kit.style); setDraft(r.kit.style); if (r.learned) setLearned(r.learned); setNote(hasLearned ? t("content.brandCard.resetDoneLearned") : t("content.brandCard.resetDoneDefault")); onSaved?.(r.kit.style);
+      history.current.push(savedRef.current); setUndoCount(history.current.length);
+      savedRef.current = r.kit.style; draftRef.current = r.kit.style; setSaved(r.kit.style); setDraft(r.kit.style);
+      if (r.learned) setLearned(r.learned); setNote(hasLearned ? t("content.brandCard.resetDoneLearned") : t("content.brandCard.resetDoneDefault")); setState("idle"); onSaved?.(r.kit.style);
     } catch (e) { setErr(errorMessage(e)); }
     setBusy(null);
   }
@@ -145,17 +192,18 @@ export function BrandStyleEditor({ business, data, sample, brandName, frameUrl, 
   const view = useMemo(() => summaryOf(draft), [draft]);
   const fonts = useMemo(() => plaqueFontOptions(), []);
   const s = draft.video.subtitles;
-  const why = !canWrite ? t("content.brandCard.readOnly") : problem ? t("content.brandCard.invalid", { why: problem }) : !dirty ? t("content.brandCard.nothingToSave") : "";
+  const status = !canWrite ? "" : problem ? t("content.brandCard.invalid", { why: problem }) : state === "pending" || state === "saving" ? t("content.brandCard.saving") : state === "saved" ? t("content.brandCard.saved") : "";
+  const cols = compact ? "" : "sm:grid-cols-2";
 
   return (
     <div className="space-y-3" data-testid="brand-card">
-      <div className="mx-auto w-full max-w-[260px]"><BrandStylePreview view={view} sample={sample} brandName={brandName} frameUrl={frameUrl} videoUrl={videoUrl} /></div>
+      <div className={clsx("mx-auto w-full", compact ? "max-w-[190px]" : "max-w-[260px]")}><BrandStylePreview view={view} sample={sample} brandName={brandName} frameUrl={frameUrl} videoUrl={videoUrl} /></div>
       <p className="text-center text-xs text-muted" data-testid="brand-preview-music">{MUSIC_LINE(previewOf(view, sample).music)}</p>
       <p className="text-center text-xs text-muted">{draft.label}{data.customized ? t("content.brandCard.hasEdits") : ""}</p>
       {!canWrite && <p role="status" className="rounded-lg bg-stone p-2 text-sm" data-testid="brand-readonly">{t("content.brandCard.readOnly")}</p>}
 
       <Group title={t("content.brandCard.g.fonts")} testId="brand-g-fonts">
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className={clsx("grid gap-2", cols)}>
           <FontPicker label={t("content.brandCard.f.heading")} value={draft.fonts.heading} options={fonts} groups={FONT_GROUPS} disabled={off} testId="brand-font-heading" onChange={(f) => set((p) => ({ ...p, fonts: { ...p.fonts, heading: f } }))} />
           <FontPicker label={t("content.brandCard.f.body")} value={draft.fonts.body} options={fonts} groups={FONT_GROUPS} disabled={off} testId="brand-font-body" onChange={(f) => set((p) => ({ ...p, fonts: { ...p.fonts, body: f } }))} />
         </div>
@@ -230,21 +278,20 @@ export function BrandStyleEditor({ business, data, sample, brandName, frameUrl, 
         {data.ownerSections.length > 0 && <p className="text-xs text-muted">{t("content.brandCard.ownerSections", { list: data.ownerSections.join(", ") })}</p>}
       </Group>
 
-      {err && <p role="alert" className="text-sm font-semibold text-bad-text" data-testid="brand-error">{err}</p>}
+      {err && <p role="alert" className="text-sm font-semibold text-bad-text" data-testid="brand-error">{err}{state === "error" && !problem && <> <button type="button" className="underline" onClick={() => void commit()} data-testid="brand-retry-save">{t("content.brandCard.retry")}</button></>}</p>}
       {note && <p role="status" className="text-sm font-semibold text-ok-text" data-testid="brand-note">{note}</p>}
 
       <div className="sticky bottom-0 -mx-1 space-y-2 border-t border-line bg-white/95 px-1 pb-1 pt-2 backdrop-blur">
-        {why && <p className="text-xs text-muted" data-testid="brand-why">{why}</p>}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-primary min-h-[44px]" disabled={!canWrite || !dirty || Boolean(problem) || busy !== null} onClick={() => void save()} data-testid="brand-save">{busy === "save" ? t("content.brandCard.saving") : t("content.brandCard.save")}</button>
-          <button type="button" className="btn-ghost min-h-[44px]" disabled={!dirty || busy !== null} onClick={() => { setDraft(saved); setNote(""); setErr(""); }} data-testid="brand-undo">{t("content.brandCard.undo")}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" aria-live="polite" className={clsx("min-h-[20px] text-xs font-semibold", problem ? "text-bad-text" : state === "saved" ? "text-ok-text" : "text-muted")} data-testid="brand-autosave" data-state={state}>{status}</p>
+          <button type="button" className="btn-ghost ml-auto min-h-[40px]" disabled={!canWrite || undoCount === 0 || state === "saving" || busy !== null} onClick={undo} data-testid="brand-undo">{t("content.brandCard.undo")}</button>
           {confirmReset ? (
             <span className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t("content.brandCard.resetAsk")}>
               <span className="font-semibold">{t("content.brandCard.resetAsk")}</span>
               <button type="button" className="btn-primary min-h-[40px]" disabled={busy !== null} onClick={() => void reset()} data-testid="brand-reset-yes">{t("content.brandCard.resetYes")}</button>
               <button type="button" className="btn-quiet min-h-[40px]" onClick={() => setConfirmReset(false)}>{t("content.brandCard.resetNo")}</button>
             </span>
-          ) : <button type="button" className="btn-ghost min-h-[44px]" disabled={!canWrite || busy !== null} onClick={() => setConfirmReset(true)} data-testid="brand-reset">{hasLearned ? t("content.brandCard.resetLearned") : t("content.brandCard.resetDefault")}</button>}
+          ) : <button type="button" className="btn-ghost min-h-[40px]" disabled={!canWrite || busy !== null} onClick={() => setConfirmReset(true)} data-testid="brand-reset">{hasLearned ? t("content.brandCard.resetLearned") : t("content.brandCard.resetDefault")}</button>}
         </div>
         {mine === null ? (
           <button type="button" className="btn-quiet min-h-[40px]" onClick={() => setMine(`${brandName ?? draft.label}`.slice(0, 60))} data-testid="brand-mine">{t("content.brandCard.mine")}</button>
@@ -267,7 +314,7 @@ export function BrandStyleEditor({ business, data, sample, brandName, frameUrl, 
 }
 
 export type BrandCardProps = {
-  open: boolean; onClose: () => void; business: Business; businessName?: string;
+  business: Business; businessName?: string;
   /** the project's own frame: a still image, or the video (its first second) */
   frameUrl?: string | null; videoUrl?: string | null;
   /** words of the project (real text of the video); without them the preview shows a plain sample line */
@@ -275,45 +322,50 @@ export type BrandCardProps = {
   /** data already in hand (a render test); otherwise the card asks the server */
   initial?: BrandCardData;
   onSaved?: (pack: StylePack) => void;
+  /** «Свернуть» */
+  onClose: () => void;
+  compact?: boolean;
 };
 
-/** The side sheet: loads the pack of the business and shows the editor; closing with unsaved edits asks first. */
-export function BrandStyleCard({ open, onClose, business, businessName, frameUrl, videoUrl, sample, initial, onSaved }: BrandCardProps) {
+/** The block that opens IN PLACE (under the chip / line that was tapped): loads the pack of the business and shows the editor. No window, nothing to confirm on close: edits are already saved. */
+export function BrandStyleCard({ onClose, business, businessName, frameUrl, videoUrl, sample, initial, onSaved, compact }: BrandCardProps) {
   const [data, setData] = useState<BrandCardData | null>(initial ?? null);
   const [loadErr, setLoadErr] = useState("");
-  const [dirty, setDirty] = useState(false);
-  const [ask, setAsk] = useState(false);
   const [rev, setRev] = useState(0);
   const load = useCallback(async () => {
     setLoadErr("");
     try { setData(await api<BrandCardData>(`/api/content/brand/style?business=${business}`)); }
     catch (e) { setLoadErr(errorMessage(e)); }
   }, [business]);
-  useEffect(() => { if (open && !initial) { setData(null); void load(); } }, [open, initial, load, rev]);
-  useEffect(() => { if (!open) { setAsk(false); setDirty(false); } }, [open]);
-  const close = () => { if (dirty && !ask) { setAsk(true); return; } onClose(); };
+  useEffect(() => { if (!initial) { setData(null); void load(); } }, [initial, load, rev]);
   return (
-    <ModalSheet open={open} onClose={close} title={t("content.brandCard.title", { name: businessName ?? "" }).trim()} side="right" className="sm:max-w-xl">
-      {ask && (
-        <div role="alert" className="mb-3 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm" data-testid="brand-close-ask">
-          <p className="font-semibold">{t("content.brandCard.closeAsk")}</p>
-          <div className="mt-2 flex gap-2"><button type="button" className="btn-ghost min-h-[40px]" onClick={() => setAsk(false)}>{t("content.brandCard.closeStay")}</button>
-            <button type="button" className="btn-quiet min-h-[40px]" onClick={() => { setDirty(false); setAsk(false); onClose(); }} data-testid="brand-close-drop">{t("content.brandCard.closeDrop")}</button></div>
-        </div>
-      )}
+    <section className="space-y-3 rounded-2xl border border-primary/30 bg-white p-3 shadow-sm" aria-label={t("content.brandCard.title", { name: businessName ?? "" }).trim()} data-testid="brand-inline">
+      <div className="flex items-center gap-2">
+        <h3 className="h2 min-w-0 flex-1 truncate">{t("content.brandCard.title", { name: businessName ?? "" }).trim()}</h3>
+        <button type="button" className="btn-quiet min-h-[40px]" onClick={onClose} data-testid="brand-collapse">{t("content.brandCard.collapse")}</button>
+      </div>
       {data ? <BrandStyleEditor key={`${business}-${rev}`} business={business} data={data} brandName={businessName ?? data.name} frameUrl={frameUrl} videoUrl={videoUrl}
-        sample={sample?.trim() || t("content.brandCard.sample")} onSaved={onSaved} onDirtyChange={setDirty} />
+        sample={sample?.trim() || t("content.brandCard.sample")} onSaved={onSaved} compact={compact} />
         : loadErr ? (
           <div role="alert" className="space-y-2 text-sm" data-testid="brand-load-error"><p className="font-semibold text-bad-text">{loadErr}</p>
             <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setRev((x) => x + 1)}>{t("content.brandCard.retry")}</button></div>
         ) : <div className="space-y-3" aria-busy="true" data-testid="brand-loading">{[0, 1, 2].map((i) => <div key={i} className="h-24 animate-pulse rounded-xl bg-stone" />)}</div>}
-    </ModalSheet>
+    </section>
   );
 }
 
-/** One place to open the card from: `const card = useBrandCard(); … card.show("polar") … {card.element}` */
-export function useBrandCard(o: { businessName?: (b: Business) => string | undefined; frameUrl?: string | null; videoUrl?: string | null; sample?: string; onSaved?: (b: Business, pack: StylePack) => void } = {}) {
-  const [biz, setBiz] = useState<Business | null>(null);
-  const element = biz ? <BrandStyleCard open onClose={() => setBiz(null)} business={biz} businessName={o.businessName?.(biz)} frameUrl={o.frameUrl} videoUrl={o.videoUrl} sample={o.sample} onSaved={(p) => o.onSaved?.(biz, p)} /> : null;
-  return { show: (b: Business) => setBiz(b), element, open: biz !== null };
+/**
+ * One place to open the card from: `const card = useBrandCard(); … card.show("polar") … {card.element}` — the block opens where `element` stands
+ * (put it right under the chip / line). A second tap on the same opener folds it back. `scope` tells several places of one screen apart:
+ * `card.show(b, "grid")` … `{card.at("grid", b)}`.
+ */
+export function useBrandCard(o: { businessName?: (b: Business) => string | undefined; frameUrl?: string | null; videoUrl?: string | null; sample?: string; onSaved?: (b: Business, pack: StylePack) => void; compact?: boolean } = {}) {
+  const [cur, setCur] = useState<{ biz: Business; scope: string } | null>(null);
+  const at = (scope: string, biz?: Business) => (cur && cur.scope === scope && (!biz || cur.biz === biz)
+    ? <BrandStyleCard key={`${cur.biz}-${scope}`} onClose={() => setCur(null)} business={cur.biz} businessName={o.businessName?.(cur.biz)} frameUrl={o.frameUrl} videoUrl={o.videoUrl} sample={o.sample} compact={o.compact} onSaved={(p) => o.onSaved?.(cur.biz, p)} /> : null);
+  return {
+    show: (b: Business, scope = "") => setCur((c) => (c && c.biz === b && c.scope === scope ? null : { biz: b, scope })),
+    close: () => setCur(null),
+    at, element: at(""), open: cur !== null, biz: cur?.biz ?? null,
+  };
 }

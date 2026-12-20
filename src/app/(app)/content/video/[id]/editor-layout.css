@@ -112,17 +112,30 @@
 .ed .ed-w-cut { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--ed-dim); opacity: .6; }
 .ed .ed-w-cut:hover { opacity: 1; background: var(--ed-raise); color: theme("colors.ink.DEFAULT"); }
 
-/* SA list rows (captions): time + text, the live one dotted, the picked one with the inspector under it */
+/* SA list rows (captions): time + the text as a field in place, the live one dotted, the picked one with its icons */
 .ed .ed-list { display: flex; flex-direction: column; gap: 4px; }
 .ed .ed-list-tools { display: flex; justify-content: flex-end; }
-.ed .ed-row { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left; border-radius: var(--ed-r); background: transparent; }
-.ed .ed-row:hover { background: var(--ed-raise); }
-.ed .ed-row time { color: var(--ed-dim); font-variant-numeric: tabular-nums; font-size: 13px; }
-.ed .ed-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed .ed-row.live::before { content: ""; position: absolute; left: 3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: theme("colors.ok"); }
-.ed .ed-row.on { background: theme("colors.stone.2"); box-shadow: inset 3px 0 rgb(var(--accent)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.ed .ed-row.off span { opacity: .5; text-decoration: line-through; }
-.ed .ed-insp.inline { padding: 12px 12px 16px; margin: 0 0 8px; gap: 12px; border: 1px solid var(--ed-line); border-top: 0; border-radius: 0 0 var(--ed-r-lg) var(--ed-r-lg); background: theme("colors.stone.DEFAULT"); }
+.ed .ed-row { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--ed-r); background: transparent; }
+.ed .ed-row:hover, .ed .ed-row:focus-within { background: var(--ed-raise); }
+.ed .ed-row-time { display: flex; flex-direction: column; align-items: flex-start; padding-top: 6px; }
+.ed .ed-row-time button { min-height: 28px; padding: 0 4px; margin-left: -4px; border-radius: var(--ed-r); color: var(--ed-dim); font-variant-numeric: tabular-nums; font-size: 13px; }
+.ed .ed-row-time button:hover { color: theme("colors.ink.DEFAULT"); text-decoration: underline; }
+.ed .ed-row-time em { font-size: 11px; font-style: normal; color: var(--ed-dim); }
+.ed .ed-row-text { display: block; width: 100%; min-height: 32px; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--ed-r); background: transparent; color: inherit; font: inherit; line-height: 1.4; resize: none; overflow: hidden; cursor: text; outline: none; }
+.ed .ed-row-text:focus { border-color: theme("colors.ink.DEFAULT"); background: var(--ed-panel); box-shadow: 0 0 0 3px rgb(29 33 38 / 0.15); }
+.ed .ed-row-text[readonly] { cursor: default; }
+.ed .ed-row.live::before { content: ""; position: absolute; left: 3px; top: 18px; width: 6px; height: 6px; border-radius: 50%; background: theme("colors.ok"); }
+.ed .ed-row.on { background: theme("colors.stone.2"); box-shadow: inset 3px 0 rgb(var(--accent)); }
+.ed .ed-row.off .ed-row-text { opacity: .5; text-decoration: line-through; }
+/* the card's actions: icons in the row, shown on hover / focus, and always for the picked row (touch has no hover) */
+.ed .ed-row-acts { display: none; grid-column: 2; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 2px; }
+.ed .ed-row:hover .ed-row-acts, .ed .ed-row:focus-within .ed-row-acts, .ed .ed-row.on .ed-row-acts { display: flex; }
+.ed .ed-row-act { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--ed-r); color: var(--ed-dim); }
+.ed .ed-row-act:hover:not(:disabled) { background: var(--ed-raise); color: theme("colors.ink.DEFAULT"); }
+.ed .ed-row-act:disabled { opacity: .35; }
+.ed .ed-row-act[aria-pressed=true] { color: theme("colors.warn"); }
+.ed .ed-row-look { height: 32px; max-width: 120px; padding: 0 6px; border: 0; border-radius: var(--ed-r); background: transparent; color: var(--ed-dim); font-size: 12.5px; }
+.ed .ed-row-look:hover { background: var(--ed-raise); }
 .ed .ed-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 24px 8px; color: var(--ed-dim); }
 .ed .ed-empty strong { color: theme("colors.ink.DEFAULT"); }
 .ed .ed-empty p { margin: 0; font-size: 13px; max-width: 32ch; }

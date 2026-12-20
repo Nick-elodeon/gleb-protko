@@ -242,9 +242,9 @@ describe("selection", () => {
     expect(tabForSelection({ kind: "card", key: "c0" })).toBe("captions");
     for (const kind of ["insert", "zoom", "quiet", "dip"] as const) expect(tabForSelection({ kind, key: "0" })).toBeNull();
   });
-  it("F4: «Титры» is SA's list — rows time + words, inspector under the picked row, redo captions, empty state", () => {
+  it("F4: «Титры» is SA's list — rows time + the text as a field in place (no block under the row), redo captions, empty state", () => {
     const tools = readFileSync(`${DIR}/timeline-tools.tsx`, "utf8");
-    for (const id of ["caption-list", "row-insp", "redo-captions", "empty-captions", "make-captions", "make-automontage"]) expect(tools).toContain(`"${id}"`);
+    for (const id of ["caption-list", "caption-row", "card-text", "redo-captions", "empty-captions", "make-captions", "make-automontage"]) expect(tools).toContain(`"${id}"`);
     // 08.12: the «Только титры» / «Сделать титры» status card stands above the list
     expect(editor).toMatch(/x\.id === "captions" && <><CaptionsOnlyStatus ed=\{ed\} onText=\{[^}]*\} \/><CaptionList/);
     // owner 08.12: no confirm — «Сделать титры заново» runs at once, ↶ brings the old captions back

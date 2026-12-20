@@ -207,6 +207,7 @@
   "montage.list.emptyGrouped": "Все титры скрыты или текст ещё не разбит на титры.",
   "montage.list.make": "Сделать титры",
   "montage.list.redo": "Сделать титры заново",
+  "montage.row.seek": "Перейти к {time}",
   "montage.list.hidden": "скрыт",
   "montage.style.accent": "Цвет акцента",
   "montage.style.save": "Сохранить как стиль",

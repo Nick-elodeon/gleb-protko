@@ -207,6 +207,7 @@
   "montage.list.emptyGrouped": "Visi titri ir paslēpti vai teksts vēl nav sadalīts titros.",
   "montage.list.make": "Izveidot titrus",
   "montage.list.redo": "Izveidot titrus no jauna",
+  "montage.row.seek": "Pāriet uz {time}",
   "montage.list.hidden": "paslēpts",
   "montage.style.accent": "Akcenta krāsa",
   "montage.style.save": "Saglabāt kā stilu",

@@ -22,7 +22,7 @@ export function PlaquesPanel({ ed }: { ed: Ed }) {
   const mp = ed.mp;
   const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
   const router = useRouter();
-  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh(), compact: true });
   return (
     <div className="space-y-4" data-testid="plaques-panel">
       <p className="text-sm text-muted" data-testid="plaques-style">{tl("content.brandCard.plaquesStyle", { label: ed.brandStyle.label })}{" "}
@@ -86,7 +86,6 @@ function AddPlaque({ ed }: { ed: Ed }) {
 function AnimPlaques({ ed }: { ed: Ed }) {
   const anims = ed.mp.anims ?? [];
   if (!anims.length) return null;
-  const sel = anims.find((a) => a.name === ed.selAnim);
   const step = (name: string, dx: number, dy: number) => {
     const a = anims.find((x) => x.name === name);
     const c = clampMove(a?.box ?? a?.layer, { dx, dy }, ed.captionBand);
@@ -97,37 +96,36 @@ function AnimPlaques({ ed }: { ed: Ed }) {
       <h3 className="h2">Плашки автомонтажа</h3>
       <p className="text-xs text-muted">Нажмите на плашку в предпросмотре и потяните, чтобы подвинуть. На полосу титров плашка не встанет.{!ed.plaquesShown && " Сейчас анимации скрыты: включите «Показывать анимации поверх» на вкладке «Автомонтаж»."}</p>
       <ul className="mt-2 divide-y divide-line">
-        {anims.map((a) => (
-          <li key={a.name} className="py-1.5" data-testid="anim-row">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <button type="button" className={`min-h-[40px] rounded-md px-2 text-left ${a.name === ed.selAnim ? "bg-primary/10 font-semibold" : "hover:bg-stone-2"}`} aria-pressed={a.name === ed.selAnim}
-                onClick={() => { ed.setSelAnim(a.name === ed.selAnim ? null : a.name); ed.seekSource(a.start + 0.01); }}>{clock(a.start)}–{clock(a.end)} · {a.label}</button>
-              {a.font && <span className="chip bg-stone-2 text-ink" style={{ fontFamily: `"${a.font}", sans-serif` }}>{a.font}</span>}
-              {a.offset && <span className="text-xs text-muted">сдвинута вручную</span>}
-            </div>
-          </li>
-        ))}
+        {anims.map((a) => {
+          const on = a.name === ed.selAnim;
+          return (
+            <li key={a.name} className="space-y-1.5 py-2" data-testid="anim-row" data-selected={on ? "" : undefined}>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <button type="button" className={`min-h-[40px] rounded-md px-2 text-left ${on ? "bg-primary/10 font-semibold" : "hover:bg-stone-2"}`} aria-pressed={on}
+                  onClick={() => { ed.setSelAnim(on ? null : a.name); ed.seekSource(a.start + 0.01); }}>{clock(a.start)}–{clock(a.end)} · {a.label}</button>
+                {a.offset && <span className="text-xs text-muted">сдвинута вручную</span>}
+              </div>
+              {/* the plaque's text and font are fields right in its row: a tap on the text changes it at once (no block under the list) */}
+              <PlaqueTexts ed={ed} name={a.name} />
+              <div className="max-w-[300px]">
+                <FontPicker label="Шрифт плашки" value={a.font ?? ""} disabled={!ed.canWrite} testId={on ? "anim-font" : `anim-font-${a.name}`} options={plaqueFontOptions()} groups={FONT_GROUPS}
+                  defaultOption={{ label: "Как в монтаже", hint: "Шрифт, который выбрал автомонтаж" }}
+                  onChange={(f) => ed.setProj((p) => setAnimFont(p, a.name, f || undefined))} />
+              </div>
+              {on && !a.fullscreen && ed.canWrite && (
+                <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Положение плашки" data-testid="anim-inspector">
+                  <span className="mr-1 text-sm text-muted">Положение</span>
+                  {([["←", -0.01, 0, "Левее"], ["→", 0.01, 0, "Правее"], ["↑", 0, -0.01, "Выше"], ["↓", 0, 0.01, "Ниже"]] as const).map(([sym, dx, dy, name]) => (
+                    <button key={sym} type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={name} onClick={() => step(a.name, dx, dy)} data-testid={`nudge-${sym}`}>{sym}</button>
+                  ))}
+                  <button type="button" className="btn-ghost min-h-[44px]" disabled={!a.offset} onClick={() => ed.setProj((p) => resetAnimOffset(p, a.name))} data-testid="anim-reset">Вернуть на место</button>
+                </div>
+              )}
+              {on && a.fullscreen && <p className="text-xs text-muted">Эта вставка на весь кадр: двигать её не нужно.</p>}
+            </li>
+          );
+        })}
       </ul>
-      {sel && (
-        <div className="mt-2 space-y-2 border-t border-line pt-2" data-testid="anim-inspector">
-          <div className="max-w-[300px]">
-            <FontPicker label="Шрифт плашки" value={sel.font ?? ""} disabled={!ed.canWrite} testId="anim-font" options={plaqueFontOptions()} groups={FONT_GROUPS}
-              defaultOption={{ label: "Как в монтаже", hint: "Шрифт, который выбрал автомонтаж" }}
-              onChange={(f) => ed.setProj((p) => setAnimFont(p, sel.name, f || undefined))} />
-          </div>
-          {!sel.fullscreen && ed.canWrite && (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Положение плашки">
-              <span className="mr-1 text-sm text-muted">Положение</span>
-              {([["←", -0.01, 0, "Левее"], ["→", 0.01, 0, "Правее"], ["↑", 0, -0.01, "Выше"], ["↓", 0, 0.01, "Ниже"]] as const).map(([sym, dx, dy, name]) => (
-                <button key={sym} type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={name} onClick={() => step(sel.name, dx, dy)} data-testid={`nudge-${sym}`}>{sym}</button>
-              ))}
-              <button type="button" className="btn-ghost min-h-[44px]" disabled={!sel.offset} onClick={() => ed.setProj((p) => resetAnimOffset(p, sel.name))} data-testid="anim-reset">Вернуть на место</button>
-            </div>
-          )}
-          {sel.fullscreen && <p className="text-xs text-muted">Эта вставка на весь кадр: двигать её не нужно.</p>}
-          <PlaqueTexts ed={ed} name={sel.name} />
-        </div>
-      )}
     </section>
   );
 }
@@ -235,7 +233,6 @@ function PlaqueTexts({ ed, name }: { ed: Ed; name: string }) {
   });
   return (
     <div className="space-y-1.5" data-testid="plaque-texts">
-      <div className="text-sm font-semibold">Текст на плашке</div>
       {slots.map((s, k) => (
         <input key={`${s.key}-${s.idx ?? ""}`} className="input" value={texts[k]} maxLength={200} disabled={!ed.canWrite}
           aria-label={`Текст ${k + 1}`} onChange={(e) => setText(k, e.target.value)} />

@@ -57,6 +57,27 @@ describe("чипы стилей монтажа", () => {
   });
 });
 
+describe("клик по чипу стиля раскрывает редактор на месте, а не окно", () => {
+  it("редактор стоит внутри блока стилей под чипами; повторное нажатие сворачивает", async () => {
+    const { useBrandCard } = await import("@/components/content/brand-style-card");
+    const view = summaryOf(POLAR_STYLE);
+    function Host() {
+      const card = useBrandCard({ businessName: () => "Polar" });
+      return <StylePicker mode="montage" view={view} styleId="brand" onPick={() => undefined} onOpen={() => card.show("polar")} sample="" editor={card.element} editorOpen={card.open} />;
+    }
+    const { api } = await import("@/lib/api-client");
+    vi.mocked(api).mockResolvedValueOnce({ style: POLAR_STYLE, customized: false, ownerSections: [], learned: { status: "idle", versions: [] }, canWrite: true, name: "Polar" });
+    await act(async () => { root.render(<Host />); });
+    expect(q("brand-inline")).toBeNull();
+    await act(async () => { q("video-style-brand")!.click(); });
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(q("video-styles")!.contains(q("brand-inline"))).toBe(true);
+    expect(q("video-style-open")!.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { q("brand-collapse")!.click(); });
+    expect(q("brand-inline")).toBeNull();
+  });
+});
+
 const readiness = { ready: false, done: 1, required: 5, items: [
   { key: "style", done: true, required: true, label: "Стиль бренда", hint: "" }, { key: "voice", done: false, required: true, label: "Тон и правила", hint: "Опишите тон." },
   { key: "catalog", done: false, required: true, label: "Подтверждённые товары", hint: "Подтвердите." }, { key: "publishing", done: false, required: false, label: "Соцсеть", hint: "Подключите." },
@@ -68,7 +89,8 @@ describe("«Знания бренда»", () => {
   it("стиль — редактор на месте блока; готовность бренда — места правки", async () => {
     await act(async () => { root.render(<KnowledgeView {...props(POLAR_STYLE)} />); });
     expect(q("brand-style")!.querySelector('[data-testid="brand-card"]')).not.toBeNull();
-    expect(q("brand-save")).not.toBeNull();
+    expect(q("brand-save")).toBeNull(); // saves itself
+    expect(q("brand-autosave")).not.toBeNull();
     expect(q("ready-voice")!.tagName).toBe("BUTTON");
     expect(q("ready-catalog")!.tagName).toBe("BUTTON");
     expect(q("ready-publishing")!.tagName).toBe("A");
@@ -84,7 +106,7 @@ describe("«Знания бренда»", () => {
   });
   it("без права писать редактор виден, но кнопки выключены", async () => {
     await act(async () => { root.render(<KnowledgeView {...props(POLAR_STYLE, false)} />); });
-    expect((q("brand-save") as HTMLButtonElement).disabled).toBe(true);
+    expect((q("brand-size") as HTMLInputElement).disabled).toBe(true);
     expect(q("brand-readonly")).not.toBeNull();
   });
 });

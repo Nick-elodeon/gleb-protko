@@ -43,7 +43,7 @@ async function sampleFrames(file: File, duration: number, max = 64): Promise<{ t
 /** «ИИ-монтаж»: Claude proposes the cut (EDL) in the brand style; the person edits the draft and applies it to the project. */
 export function EdlPanel({ ed }: { ed: Ed }) {
   const router = useRouter();
-  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh(), compact: true });
   const [goal, setGoal] = useState("");
   const [format, setFormat] = useState<keyof typeof FORMATS>((ed.proj.frame?.format && ed.proj.frame.format !== "source" ? ed.proj.frame.format : ed.brandStyle.frame.format === "source" ? "reel" : ed.brandStyle.frame.format) as keyof typeof FORMATS);
   const [frames, setFrames] = useState(true);

@@ -550,5 +550,15 @@
   "montage.preview.photoFull": "Jau izvēlēti {n} foto: noņemiet vienu, lai izvēlētos citu.",
   "montage.preview.photo": "Foto",
   "montage.preview.busy": "Pašlaik notiek montāža: izvēle nemainās.",
-  "montage.preview.readOnly": "Tikai skatīšanās: rullīti mainīt nevar."
+  "montage.preview.readOnly": "Tikai skatīšanās: rullīti mainīt nevar.",
+  "montage.start.mineCancel": "Atcelt",
+  "montage.start.mineDeleteAria": "Dzēst stilu “{name}”",
+  "montage.start.mineRename": "Pārdēvēt",
+  "montage.start.mineRenameAria": "Pārdēvēt stilu “{name}”",
+  "montage.start.mineRenameOk": "Gatavs",
+  "montage.start.mineRenameTaken": "Stils ar šādu nosaukumu jau ir. Izvēlieties citu nosaukumu.",
+  "montage.start.scriptWhyHidden": "Scenārija lauks paslēpts: video ņemts no “Materiāliem”, bet scenāriju un atšifrējumu var pievienot tikai video no šīs ierīces. Augšupielādējiet failu no ierīces, ja vajag savu tekstu.",
+  "montage.start.styleLine": "Zīmola stils: {label}.",
+  "montage.start.styleOpen": "Skatīt un mainīt stilu",
+  "montage.start.styleOpenAria": "Atvērt zīmola {name} stilu: skatīt un mainīt"
 }

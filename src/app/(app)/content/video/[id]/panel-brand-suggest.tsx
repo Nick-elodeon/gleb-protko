@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorMessage } from "@/lib/api-client";
 import { hasSuggestions, type BrandSuggestions } from "@/lib/video-editor/brand-suggest";
 import type { Ed } from "./ed";
+import { t } from "@/i18n";
 
 type Picks = { about: boolean; tone: boolean; rules: boolean[]; keywords: boolean[] };
 
@@ -50,7 +51,13 @@ export function BrandSuggestCard({ ed }: { ed: Ed }) {
       <p className="text-xs text-muted">По тексту ролика ИИ предложит, чем занимается бренд «{name}», его тон, правила и темы ниши. Предлагаются только пустые поля. Цены, адреса и ссылки не предлагаются. В карточку попадёт только то, что вы отметите.</p>
       {ed.ai.planner ? (
         <button type="button" className="btn-ghost mt-2 min-h-[44px]" disabled={!ed.canWrite || !hasText || busy} onClick={() => void ask()} data-testid="brand-suggest-run">{busy && !sug ? "Думаю…" : "Предложить"}</button>
-      ) : <p className="mt-2 text-sm text-muted">ИИ не подключён: предложения недоступны.</p>}
+      ) : (
+        <div className="mt-2 space-y-1 text-sm" data-testid="brand-suggest-noai">
+          <p className="text-muted">{t("content.brandCard.noAi")}</p>
+          <p><a className="font-semibold text-primary underline" href="/settings/integrations" data-testid="brand-suggest-connect">{t("content.brandCard.noAiConnect")}</a>{" · "}
+            <a className="font-semibold text-primary underline" href={`/content/knowledge?business=${ed.project.business}`} data-testid="brand-suggest-manual">{t("content.brandCard.noAiManual")}</a></p>
+        </div>
+      )}
       {!hasText && <p className="mt-1 text-xs text-muted">Сначала нужен текст ролика.</p>}
       {sug && pick && (
         <div className="mt-3 space-y-1" data-testid="brand-suggest-list">

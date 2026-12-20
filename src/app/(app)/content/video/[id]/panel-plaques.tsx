@@ -10,6 +10,9 @@ import { addPlaqueAtPlayhead } from "./graphics-menu";
 import { FIELD_LABEL, TEMPLATES, TEMPLATE_IDS, applyTemplate, type FieldKey, type TemplateFields, type TemplateId } from "@/lib/video-editor/templates";
 import type { MontagePlan } from "@/lib/montage/plan-schema";
 import type { Ed } from "./ed";
+import { useRouter } from "next/navigation";
+import { t as tl } from "@/i18n";
+import { useBrandCard } from "@/components/content/brand-style-card";
 import { plaqueSlots } from "@/lib/video-editor/caption-text";
 import { clock } from "./util";
 
@@ -18,8 +21,13 @@ type PlanReply = { mode: "ai"; plan: MontagePlan; runId: string; issues: string[
 export function PlaquesPanel({ ed }: { ed: Ed }) {
   const mp = ed.mp;
   const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
+  const router = useRouter();
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
   return (
     <div className="space-y-4" data-testid="plaques-panel">
+      <p className="text-sm text-muted" data-testid="plaques-style">{tl("content.brandCard.plaquesStyle", { label: ed.brandStyle.label })}{" "}
+        <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(ed.project.business)} data-testid="plaques-style-open">{tl("content.brandCard.styleOpen")}</button></p>
+      {card.element}
       <SmartPlan ed={ed} />
       <TemplateBox ed={ed} />
       <section className="card p-3">

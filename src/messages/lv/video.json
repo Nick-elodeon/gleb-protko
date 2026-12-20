@@ -47,8 +47,6 @@
   "video.screen.more.auto": "Noteikt pašam",
   "video.screen.more.main": "Galvenais video (kur runā)",
   "video.screen.more.mainAuto": "Izvēlēties pašam",
-  "video.screen.more.style": "Montāžas stils",
-  "video.screen.more.styleNone": "Bez stila",
   "video.screen.lang.ru": "Krievu",
   "video.screen.lang.lv": "Latviešu",
   "video.screen.lang.en": "Angļu",
@@ -127,5 +125,18 @@
   "video.screen.pub.err.noPlatform": "Atzīmējiet vismaz vienu tīklu.",
   "video.screen.pub.err.noTime": "Izvēlieties datumu un laiku.",
   "video.screen.pub.err.tooSoon": "Izvēlieties laiku ne agrāk kā pēc {min} minūtēm vai spiediet “Tagad”.",
-  "video.screen.pub.infoFailed": "Neizdevās noskaidrot, kuri tīkli ir pieslēgti: {why}"
+  "video.screen.pub.infoFailed": "Neizdevās noskaidrot, kuri tīkli ir pieslēgti: {why}",
+  "video.screen.pub.cantDecideOpen": "Atvērt “Lēmumi”",
+  "video.screen.pub.noSlotPick": "Izvēlēties laiku pašam",
+  "video.screen.pub.noSlotSchedule": "Iestatīt grafiku",
+  "video.screen.pub.noSlotWhy": "grafikā tuvākajām dienām nav brīva laika.",
+  "video.screen.style.brand": "Zīmola stils",
+  "video.screen.style.captionsLine": "Titri būs zīmola stilā: fonts, krāsa un augstums kā stila kartītē.",
+  "video.screen.style.clear": "Bez stila",
+  "video.screen.style.none": "Stils nav izvēlēts: montāža būs pēc jūsu teksta un zīmola krāsām.",
+  "video.screen.style.open": "Skatīt un mainīt: {label}",
+  "video.screen.style.sub": "Piespiediet, lai izvēlētos. Piespiediet izvēlēto, lai redzētu un mainītu zīmola stilu.",
+  "video.screen.style.tapOpen": "Izvēlēts. Piespiediet, lai atvērtu zīmola stilu",
+  "video.screen.style.title": "Montāžas stils",
+  "video.screen.style.what": "Kas tas ir: {text}"
 }

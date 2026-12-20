@@ -35,3 +35,21 @@ export function applySavedStyle(style: MontageStyle, s: Pick<SavedStyle, "accent
 }
 
 function local(): Storage | null { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } }
+
+/** Renames a style of this business (a name already taken by another one is refused: returns null). */
+export function renameSavedStyle(business: SavedStyle["business"], from: string, to: string, storage: Pick<Storage, "getItem" | "setItem"> | null = local()): SavedStyle[] | null {
+  const name = to.trim().slice(0, 60);
+  const all = readSavedStyles(storage);
+  if (!name || !all.some((s) => s.business === business && s.name === from)) return null;
+  if (name !== from && all.some((s) => s.business === business && s.name === name)) return null;
+  const next = all.map((s) => (s.business === business && s.name === from ? { ...s, name } : s));
+  try { storage?.setItem(KEY, JSON.stringify(next)); } catch { /* storage off */ }
+  return next;
+}
+
+/** Removes a style of this business; returns the new list. */
+export function deleteSavedStyle(business: SavedStyle["business"], name: string, storage: Pick<Storage, "getItem" | "setItem"> | null = local()): SavedStyle[] {
+  const next = readSavedStyles(storage).filter((s) => !(s.business === business && s.name === name));
+  try { storage?.setItem(KEY, JSON.stringify(next)); } catch { /* storage off */ }
+  return next;
+}

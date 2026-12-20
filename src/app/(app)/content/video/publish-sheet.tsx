@@ -161,7 +161,11 @@ export function PublishSheet({ open, onClose, business, assetId, projectId, sour
               <div className="grid gap-2" role="radiogroup">
                 {info.slot ? (
                   <Choice id="slot" checked={when.kind === "slot"} onPick={() => setWhen({ kind: "slot" })} label={t("video.screen.pub.slot", { when: slotText })} />
-                ) : <p className="text-small text-warn-text">{t("video.screen.pub.noSlot", { why: info.slotNote ?? "" })}</p>}
+                ) : (
+                  <p className="text-small text-warn-text" data-testid="pub-no-slot">{t("video.screen.pub.noSlot", { why: info.slotNote ?? t("video.screen.pub.noSlotWhy") })}{" "}
+                    <button type="button" className="link font-semibold" onClick={() => setWhen({ kind: "custom", iso: null })} data-testid="pub-no-slot-pick">{t("video.screen.pub.noSlotPick")}</button>{" · "}
+                    <Link href="/settings/schedule" className="link font-semibold">{t("video.screen.pub.noSlotSchedule")}</Link></p>
+                )}
                 <Choice id="now" checked={when.kind === "now"} onPick={() => setWhen({ kind: "now" })} label={t("video.screen.pub.now")} />
                 <Choice id="custom" checked={when.kind === "custom"} onPick={() => setWhen((w) => (w.kind === "custom" ? w : { kind: "custom", iso: null }))} label={t("video.screen.pub.custom")} />
                 {when.kind === "custom" && (
@@ -171,7 +175,7 @@ export function PublishSheet({ open, onClose, business, assetId, projectId, sour
               </div>
             </fieldset>
 
-            {!info.canDecide && <p className="rounded-xl bg-stone p-3 text-small" data-testid="pub-cant-decide">{t("video.screen.pub.cantDecide")}</p>}
+            {!info.canDecide && <p className="rounded-xl bg-stone p-3 text-small" data-testid="pub-cant-decide">{t("video.screen.pub.cantDecide")} <Link href="/decisions" className="link font-semibold">{t("video.screen.pub.cantDecideOpen")}</Link></p>}
             {err && <p role="alert" className="text-small text-bad-text" data-testid="pub-error">{err}</p>}
           </>
         )}

@@ -29,6 +29,13 @@ export function wordsText(words: readonly Word[], a: number, b: number): string 
   }
   return out;
 }
+/** Which word (0-based, within the text) the caret is in; at a gap or a line start it is the word that follows, at the very end the last one. */
+export function wordIndexAt(text: string, caret: number): number {
+  const before = text.slice(0, Math.max(0, Math.min(caret, text.length)));
+  const n = before.split(/\s+/).filter(Boolean).length;
+  return /\s$/.test(before) || before === "" ? n : n - 1;
+}
+
 export const cardEditText = (words: readonly Word[], card: Pick<Card, "from" | "to">) => wordsText(words, card.from, card.to);
 
 type Tok = { text: string; br: boolean };

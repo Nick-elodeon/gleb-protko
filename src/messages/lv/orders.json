@@ -417,6 +417,6 @@
   "orders.stageDialog.soobschenieKlientu": "Ziņa klientam",
   "orders.stageDialog.soobschenieKlientuOtpravteSami": "Ziņu klientam nosūtiet paši: no paneļa tā neiet, kamēr nav pieslēgts WhatsApp. Tekstu var labot.",
   "orders.stageDialog.uKlientaNetPrigodnogo": "Klientam nav derīga tālruņa numura: nokopējiet tekstu un nosūtiet citādi.",
-  "orders.stageDialog.uzheOtpravilPereyti": "Jau nosūtīju, pāriet",
+  "orders.stageDialog.uzheOtpravilPereyti": "Jau nosūtīju",
   "orders.stageDialog.zakazUydetIzSpiska": "Pasūtījums pāries no saraksta uz arhīvu. Atgriezt to var ar pogu «Atgriezt» uzreiz pēc atcelšanas vai pasūtījumu arhīvā."
 }

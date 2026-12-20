@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { DateSections } from "@/components/ui/date-sections";
 import { withReturnTo } from "@/lib/ui/return-to";
 import { HIDDEN_WHEN_EMPTY, LIBRARY_SORTS, SHOWN_STATUSES } from "@/lib/content/d/library-status";
+import { countsHeadline } from "@/lib/content/counts-text";
 import { LibraryToolbar } from "./library-toolbar";
 import { LibraryBulkBar } from "./library-bulk";
 import { ManageTags } from "./library-tags";
@@ -292,6 +293,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
 
   return (
     <div className="space-y-4">
+      {data?.headline && !archived && <p className="text-sm text-muted" data-testid="content-counts">{countsHeadline(data.headline)}</p>}
       <nav className="flex flex-wrap gap-1.5" aria-label={t("content.libraryView.razdely")}>
         {/* owner 09.12: «Видео» here = his video posts (drafts / approved / published) to open, edit and publish — not the montage
             start page; a new video starts from «Новое видео». */}

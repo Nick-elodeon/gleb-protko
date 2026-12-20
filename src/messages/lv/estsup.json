@@ -46,5 +46,18 @@
   "estsup.chip.remove": "Noņemt piegādātāja filtru",
   "estsup.notInPrice": "nav cenrādī",
   "estsup.rule.custom": "Sava formula…",
-  "estsup.rule.applyPlain": "Piemērot"
+  "estsup.rule.applyPlain": "Piemērot",
+  "estsup.inline.label": "Uzcenojums ×",
+  "estsup.inline.placeholder": "skaitlis",
+  "estsup.inline.live": "Iepirkums {buy} → pārdošana {sell}",
+  "estsup.inline.manual": "Ar roku ievadītās cenas nemainās.",
+  "estsup.inline.more": "Sīkāk",
+  "estsup.inline.done": "Pārrēķinātas cenas: {n}.",
+  "estsup.col.sell": "Cena tāmē",
+  "estsup.col.sellSub": "par metru, ja griež",
+  "estsup.col.sellHint": "Par metru, ja griež; par ruļļi — ruļļa kolonnā («Visas kolonnas»).",
+  "estsup.col.supplier": "Piegādātājs",
+  "estsup.col.all": "Visas kolonnas",
+  "estsup.col.fewer": "Mazāk kolonnu",
+  "estsup.card.noSupplier": "bez piegādātāja"
 }

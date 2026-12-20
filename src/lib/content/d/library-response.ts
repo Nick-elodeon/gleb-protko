@@ -6,6 +6,7 @@
 import type { Session } from "@/lib/auth";
 import type { Business } from "@/lib/db/schema";
 import { thumbKeys, libraryList, listTags } from "./library";
+import { contentCounts } from "@/lib/content/counts";
 import { LIBRARY_SORTS, type LibrarySort } from "./library-status";
 
 const csv = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : undefined);
@@ -33,6 +34,8 @@ export async function libraryResponse(s: Session, q: URLSearchParams) {
       download: i.video.fileKey ? `/api/files/${i.video.fileKey}` : null,
     } : null,
   }));
-  return { items, total: r.total, counts: r.counts, tags: await listTags(s, businesses) };
+  // the headline numbers come from the ONE definition (content/counts.ts), the same as «Очередь» and «План»
+  const headline = await contentCounts(businesses ?? s.businesses);
+  return { items, total: r.total, counts: r.counts, headline, tags: await listTags(s, businesses) };
 }
 export type LibraryResponse = Awaited<ReturnType<typeof libraryResponse>>;

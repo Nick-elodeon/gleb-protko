@@ -17,7 +17,7 @@ export type Item = {
 export const clipLength = (sec: number | null | undefined) => (sec && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60) % 60).padStart(2, "0")}` : "");
 export type Tag = { id: string; business: "polar" | "homestory"; name: string; color: string | null; n: number };
 export type Best = { id: string; business: "polar" | "homestory"; format: Fmt; brief: string; caption: string; score: number | null; reason: string; thumbAssetId: string | null };
-export type Resp = { items: Item[]; total: number; counts: Record<string, number>; tags: Tag[] };
+export type Resp = { items: Item[]; total: number; counts: Record<string, number>; headline?: import("@/lib/content/counts").ContentCounts; tags: Tag[] };
 export type Layout = "grid" | "list";
 export type { LibrarySort };
 

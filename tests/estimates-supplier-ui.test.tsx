@@ -61,8 +61,13 @@ describe("price screen: supplier prices", () => {
 
   it("columns «Цена за рулон» / «Цена за срез» with sell prices, «среза нет» when the cut is missing, «выведено» badge", async () => {
     await mount([...rows, { ...rows[0], id: "old", name: "Angelo OLD · 300", data: { ...rows[0].data, discontinued: true } }]);
+    expect(qa("th", host).map((h) => h.textContent).join("|")).not.toContain("Цена за рулон");
+    expect(qa("th", host).length).toBeLessThanOrEqual(7);
+    await click(q("[data-all-cols]")!);
+    expect(window.localStorage.getItem("estimates.prices.allCols")).toBe("1");
     const heads = qa("th", host).map((h) => h.textContent);
     expect(heads).toEqual(expect.arrayContaining(["Цена за рулон", "Цена за срез"]));
+    expect(heads.some((h) => h?.startsWith("Цена в смету"))).toBe(true);
     const r = rowOf("Angelo C11 · 320");
     expect(q('[data-col="roll"]', r)!.textContent).toContain("29,40");
     expect(q('[data-col="cut"]', r)!.textContent).toContain("47,10");
@@ -71,12 +76,28 @@ describe("price screen: supplier prices", () => {
     expect(host.textContent).toContain("выведено");
   });
 
-  it("the supplier card shows the formula; «Показать, что изменится» → was → now → apply sends the rule", async () => {
+  it("the supplier card: inline «Наценка ×» with a live line; Enter saves with the same rule text, the toast offers «Отменить»", async () => {
     await mount(rows);
     const card = q('[data-supplier="angelo"]')!;
     expect(card.textContent).toContain("Angelo");
-    expect(card.textContent).toContain("Продажа = закупка × 3");
-    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Изменить наценку")!);
+    expect(card.textContent).toContain("Ручные цены не меняются");
+    const input = q<HTMLInputElement>("[data-markup-input]", card)!;
+    expect(input.value).toBe("3");
+    expect(q("[data-markup-live]", card)!.textContent).toMatch(/Закупка .* → продажа .*/);
+    await type(input, "3,5");
+    expect(q("[data-markup-live]", card)!.textContent).toContain("→");
+    await act(async () => { input.focus(); input.blur(); });
+    await flush();
+    const sent = calls.api.filter((c) => (c.body as { op?: string })?.op === "apply");
+    expect(sent).toHaveLength(1);
+    expect((sent[0].body as { rule: unknown }).rule).toEqual({ text: "закупка × коэффициент", coef: 3.5 });
+    expect(q<HTMLInputElement>("[data-markup-input]")!.value).toBe("3,5");
+  });
+
+  it("«Подробнее» opens the dialog: «Показать, что изменится» → was → now → apply sends the rule", async () => {
+    await mount(rows);
+    const card = q('[data-supplier="angelo"]')!;
+    await click(q("[data-rule-more]", card)!);
     await type(q<HTMLInputElement>("[data-rule-coef]", document.body)!, "3,5");
     await click(q("[data-rule-check]", document.body)!);
     await flush();
@@ -88,7 +109,6 @@ describe("price screen: supplier prices", () => {
     const sent = calls.api.filter((c) => (c.body as { op?: string })?.op === "apply");
     expect(sent).toHaveLength(1);
     expect((sent[0].body as { rule: unknown }).rule).toEqual({ text: "закупка × коэффициент", coef: 3.5 });
-    expect(q('[data-supplier="angelo"]')!.textContent).toContain("3,5");
   });
 
   it("a row formula: live result while typing, saved on «Сохранить формулу»; an unreadable one cannot be saved", async () => {

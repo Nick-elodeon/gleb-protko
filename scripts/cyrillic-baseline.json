@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 22098,
+  "total": 21990,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -427,9 +427,7 @@
     "src/components/ai/human-step.tsx": 19,
     "src/components/ai/schema-form.tsx": 5,
     "src/components/ai/stt-card.tsx": 26,
-    "src/components/bookings/booking-card.tsx": 65,
     "src/components/bookings/booking-form.tsx": 57,
-    "src/components/bookings/booking-sheet.tsx": 43,
     "src/components/bookings/day-picker.tsx": 2,
     "src/components/bookings/new-booking-button.tsx": 3,
     "src/components/bookings/schedule-form.tsx": 68,

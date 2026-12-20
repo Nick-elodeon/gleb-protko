@@ -4,7 +4,7 @@
  * it), add, remove / restore, search. Saved estimates are never changed: they carry price snapshots and their own frozen rules
  * («Обновить цены из прайса» in an estimate takes the new prices on purpose).
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { useToast } from "@/components/ui/toast";
 import { Pill } from "@/components/ui";
@@ -32,6 +32,26 @@ const patternedOf = (x: CatalogRow) => typeof x.data.patterned === "boolean" ? x
 const SERVICE_KINDS: CatalogKind[] = ["service", "rail", "blind", "hardware"];
 const SERVICE_LABEL = (k: string) => ({ service: t("estimates.prices.kService"), rail: t("estimates.prices.kRail"), blind: t("estimates.prices.kBlind"), hardware: t("estimates.prices.kHardware") } as Record<string, string>)[k] ?? k;
 
+const COLS_KEY = "estimates.prices.allCols";
+/** «Все колонки» of the fabric table: kept in this browser (a blocked storage just means «not kept»). */
+function useAllCols(): [boolean, (v: boolean) => void] {
+  const [all, setAll] = useState(false);
+  useEffect(() => { try { setAll(window.localStorage.getItem(COLS_KEY) === "1"); } catch { /* storage blocked */ } }, []);
+  return [all, (v) => { setAll(v); try { window.localStorage.setItem(COLS_KEY, v ? "1" : "0"); } catch { /* storage blocked */ } }];
+}
+/** A phone (< 640px): the fabric rows become cards. No matchMedia (tests, old browsers) = the table. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const m = window.matchMedia("(max-width: 639px)");
+    const on = () => setNarrow(m.matches);
+    on(); m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
+}
+
 export function PriceScreen({ initialItems, initialRules, initialSupplierRules = {}, canWrite, canCost }: { initialItems: CatalogRow[]; initialRules: EstimateRules; initialSupplierRules?: Rules; canWrite: boolean; canCost: boolean }) {
   const toast = useToast();
   const { ask: askYes, dialog } = useConfirm();
@@ -48,6 +68,8 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
   const [noSellOnly, setNoSellOnly] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
   const ro = !canWrite;
+  const [allCols, setAllCols] = useAllCols();
+  const narrow = useNarrow();
 
   const patch = async (id: string, p: Record<string, unknown>) => {
     try {
@@ -131,6 +153,7 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
           {!ro && tab !== "roman" && <button type="button" className="btn-ghost" onClick={() => ask(tab === "service" ? "service" : (tab as CatalogKind), tab === "fabric" ? { data: { blockKind: "curtain" } } : {})}>+ {t("estimates.prices.add")}</button>}
           {!ro && <PriceImport items={items} canCost={canCost} onItems={setItems} />}
           <span className="text-micro text-muted">{t("estimates.prices.count", { n: rows.length })}</span>
+          {tab === "fabric" && !narrow && <button type="button" className="btn-quiet" aria-pressed={allCols} onClick={() => setAllCols(!allCols)} data-all-cols="">{allCols ? t("estsup.col.fewer") : t("estsup.col.all")}</button>}
           {!ro && tab === "fabric" && q.trim() && rows.length > 0 && (
             <span className="inline-flex flex-wrap items-center gap-1.5" data-group-discount="">
               <button type="button" className="btn-quiet" onClick={() => void groupDiscount(TULLE_HALF)}>{t("estux.group.half", { d: TULLE_HALF, n: rows.length })}</button>
@@ -158,29 +181,57 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
             className={clsx("chip-btn rounded-full border px-3 py-1", noSellOnly ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>{t("estsup.chip.noSell", { n: noSellCount })}</button>}
         </div>
       )}
-      {tab === "fabric" && (
+      {tab === "fabric" && narrow && (
+        <div className="space-y-2" data-fabric-cards="">
+          {rows.map((x) => (
+            <div key={x.id} className={clsx("card space-y-2 p-3", !x.active && "opacity-50")} data-fabric-card="">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} /></div>
+                {removeBtn(x)}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-micro">
+                <span className="rounded-full border border-line px-2 py-0.5 text-muted" data-supplier-chip="">{typeof x.data.supplier === "string" ? supLabel(x.data.supplier) : t("estsup.card.noSupplier")}</span>
+                {x.data.discontinued === true && <Pill>{t("estsup.discontinued")}</Pill>}{x.data.priceCheck === true && <Pill>{t("estsup.check")}</Pill>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><span className="label">{t("estsup.col.sell")}</span>
+                  <span className="flex items-center gap-1"><NumCell label={t("estsup.col.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} />{!ro && <PriceFx x={x} rules={supRules} canCost={canCost} onItem={putItem} />}</span>
+                  <span className="text-micro text-muted">{t("estsup.col.sellSub")}</span><ChangedMark x={x} rules={supRules} ro={ro} onItem={putItem} /></div>
+                {canCost && <div><span className="label">{t("estimates.prices.purchase")}</span><NumCell label={t("estimates.prices.purchase")} money disabled={ro} value={x.cost} onChange={(v) => void patch(x.id, { cost: v })} /></div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === "fabric" && !narrow && (
         <div className="card overflow-x-auto">
-          <table className="w-full min-w-[1200px] text-small">
-            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th><Th r>{t("estimates.prices.sell")}</Th><Th r>{t("estsup.col.roll")}</Th><Th r>{t("estsup.col.cut")}</Th><Th r>{t("estimates.prices.steadyDiscount")}</Th>{canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th>{t("estux.pattern.col")}</Th><Th /></tr></thead>
+          <table className={clsx("w-full text-small", allCols ? "min-w-[1200px]" : "min-w-[640px]")} data-fabric-table={allCols ? "all" : "short"}>
+            <thead><tr className="text-left text-micro text-muted"><Th>{t("estimates.prices.name")}</Th><Th>{t("estsup.col.supplier")}</Th>{allCols && <><Th>{t("estimates.prices.aliases")}</Th><Th>{t("estimates.prices.kind")}</Th></>}
+              <th className="px-2 py-1 text-right font-semibold" title={t("estsup.col.sellHint")}>{t("estsup.col.sell")}<span className="block text-micro font-normal">{t("estsup.col.sellSub")}</span></th>
+              {canCost && <Th r>{t("estimates.prices.purchase")}</Th>}<Th r>{t("estimates.prices.steadyDiscount")}</Th>
+              {allCols && <><Th r>{t("estsup.col.roll")}</Th><Th r>{t("estsup.col.cut")}</Th><Th r>{t("estimates.prices.rollWidth")}</Th><Th r>{t("estimates.prices.rollHeight")}</Th><Th r>{t("estimates.prices.ratio")}</Th><Th>{t("estux.pattern.col")}</Th></>}<Th /></tr></thead>
             <tbody>
               {rows.map((x) => (
                 <tr key={x.id} className={clsx("border-t border-line", !x.active && "opacity-50")}>
                   <td className="w-48 px-2 py-1"><TextCell label={t("estimates.prices.name")} disabled={ro} value={x.name} onChange={(v) => void patch(x.id, { name: v })} />{x.data.discontinued === true && <Pill>{t("estsup.discontinued")}</Pill>}{x.data.priceCheck === true && <Pill>{t("estsup.check")}</Pill>}</td>
-                  <td className="px-2"><TextCell label={t("estimates.prices.aliases")} disabled={ro} value={arr(x.data.aliases).join(", ")} onChange={(v) => void patch(x.id, { data: { aliases: v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 40) } })} /></td>
-                  <td className="w-32 px-2">
-                    <select aria-label={t("estimates.prices.kind")} className="w-full rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={String(x.data.blockKind ?? "curtain")} onChange={(e) => void patch(x.id, { data: { blockKind: e.target.value } })}>
-                      {BLOCK_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL(k)}</option>)}
-                    </select>
-                  </td>
-                  <td className="w-28 px-2"><span className="flex items-center gap-1"><NumCell label={t("estimates.prices.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} />{!ro && <PriceFx x={x} rules={supRules} canCost={canCost} onItem={putItem} />}</span><ChangedMark x={x} rules={supRules} ro={ro} onItem={putItem} /></td>
-                  <RollCutCells x={x} canCost={canCost} ro={ro} onItem={putItem} />
-                  <td className="w-20 px-2"><NumCell label={t("estimates.prices.steadyDiscount")} disabled={ro} value={num(x.data.discount) || null} auto={0} max={100} onChange={(v) => void patch(x.id, { data: { discount: v ?? 0 } })} /></td>
+                  <td className="w-28 px-2 text-muted" data-col="supplier">{typeof x.data.supplier === "string" ? supLabel(x.data.supplier) : "—"}</td>
+                  {allCols && <>
+                    <td className="px-2"><TextCell label={t("estimates.prices.aliases")} disabled={ro} value={arr(x.data.aliases).join(", ")} onChange={(v) => void patch(x.id, { data: { aliases: v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 40) } })} /></td>
+                    <td className="w-32 px-2">
+                      <select aria-label={t("estimates.prices.kind")} className="w-full rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={String(x.data.blockKind ?? "curtain")} onChange={(e) => void patch(x.id, { data: { blockKind: e.target.value } })}>
+                        {BLOCK_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL(k)}</option>)}
+                      </select>
+                    </td></>}
+                  <td className="w-28 px-2"><span className="flex items-center gap-1"><NumCell label={t("estsup.col.sell")} money disabled={ro} value={x.price} onChange={(v) => void patch(x.id, { price: v })} />{!ro && <PriceFx x={x} rules={supRules} canCost={canCost} onItem={putItem} />}</span><ChangedMark x={x} rules={supRules} ro={ro} onItem={putItem} /></td>
                   {canCost && <td className="w-24 px-2"><NumCell label={t("estimates.prices.purchase")} money disabled={ro} value={x.cost} onChange={(v) => void patch(x.id, { cost: v })} /></td>}
-                  <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollWidth")} disabled={ro} value={num(x.data.rollWidth)} max={10} onChange={(v) => void patch(x.id, { data: { rollWidth: v } })} /></td>
-                  <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollHeight")} disabled={ro} value={num(x.data.rollHeight)} max={10} onChange={(v) => void patch(x.id, { data: { rollHeight: v } })} /></td>
-                  <td className="w-20 px-2"><NumCell label={t("estimates.prices.ratio")} disabled={ro} value={num(x.data.fold)} max={6} onChange={(v) => void patch(x.id, { data: { fold: v } })} /></td>
-                  <td className="w-24 px-2"><label className="inline-flex items-center gap-1.5 whitespace-nowrap text-micro text-ink-2" title={t("estux.pattern.colHint")}>
-                    <input type="checkbox" aria-label={`${t("estux.pattern.col")}: ${x.name}`} disabled={ro} checked={patternedOf(x)} onChange={(e) => void patch(x.id, { data: { patterned: e.target.checked } })} />+0,50</label></td>
+                  <td className="w-20 px-2"><NumCell label={t("estimates.prices.steadyDiscount")} disabled={ro} value={num(x.data.discount) || null} auto={0} max={100} onChange={(v) => void patch(x.id, { data: { discount: v ?? 0 } })} /></td>
+                  {allCols && <>
+                    <RollCutCells x={x} canCost={canCost} ro={ro} onItem={putItem} />
+                    <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollWidth")} disabled={ro} value={num(x.data.rollWidth)} max={10} onChange={(v) => void patch(x.id, { data: { rollWidth: v } })} /></td>
+                    <td className="w-20 px-2"><NumCell label={t("estimates.prices.rollHeight")} disabled={ro} value={num(x.data.rollHeight)} max={10} onChange={(v) => void patch(x.id, { data: { rollHeight: v } })} /></td>
+                    <td className="w-20 px-2"><NumCell label={t("estimates.prices.ratio")} disabled={ro} value={num(x.data.fold)} max={6} onChange={(v) => void patch(x.id, { data: { fold: v } })} /></td>
+                    <td className="w-24 px-2"><label className="inline-flex items-center gap-1.5 whitespace-nowrap text-micro text-ink-2" title={t("estux.pattern.colHint")}>
+                      <input type="checkbox" aria-label={`${t("estux.pattern.col")}: ${x.name}`} disabled={ro} checked={patternedOf(x)} onChange={(e) => void patch(x.id, { data: { patterned: e.target.checked } })} />+0,50</label></td></>}
                   <td className="w-16 px-2 text-center">{removeBtn(x)}</td>
                 </tr>
               ))}

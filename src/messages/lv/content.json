@@ -1994,5 +1994,8 @@
   "content.brandCard.styleOpenShort": "Atvērt stilu",
   "content.brandCard.title": "Zīmola stils {name}",
   "content.brandCard.undo": "Atcelt pēdējo izmaiņu",
-  "content.brandCard.whatChanges": "Kas mainīsies klipā:"
+  "content.brandCard.whatChanges": "Kas mainīsies klipā:",
+  "content.counts.none": "Ierakstu vēl nav",
+  "content.counts.line": "{total} {total, plural, one{ieraksts} zero{ierakstu} other{ieraksti}}: {scheduled} ieplānoti, {waiting} gaida apstiprinājumu",
+  "content.counts.ideas": "Idejas (nav ieraksti): {n}"
 }

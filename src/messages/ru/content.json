@@ -1994,5 +1994,8 @@
   "content.brandCard.styleOpenShort": "Открыть стиль",
   "content.brandCard.title": "Стиль бренда {name}",
   "content.brandCard.undo": "Отменить последнее изменение",
-  "content.brandCard.whatChanges": "Что изменится в ролике:"
+  "content.brandCard.whatChanges": "Что изменится в ролике:",
+  "content.counts.none": "Постов пока нет",
+  "content.counts.line": "{total} {total, plural, one{пост} few{поста} many{постов} other{постов}}: {scheduled} запланировано, {waiting} {waiting, plural, one{ждёт} few{ждут} many{ждут} other{ждут}} одобрения",
+  "content.counts.ideas": "Идеи (не посты): {n}"
 }

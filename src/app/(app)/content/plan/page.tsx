@@ -8,6 +8,8 @@ import { ymd } from "@/lib/time";
 import { legacyPlanHref } from "@/lib/content/wp4/plan-view";
 import { latestOpenRun, latestRejectedRun, planReadinessOf, getRun, runWeekOf } from "@/lib/content/d/plan";
 import { listProposals, sideIdeas } from "@/lib/content/d/plan-proposals";
+import { contentCounts } from "@/lib/content/counts";
+import { countsHeadline } from "@/lib/content/counts-text";
 import { CalendarView } from "../calendar/calendar-view";
 import { PlanScreen } from "./plan-screen";
 import type { ProposalsData, Readiness } from "./proposals-block";
@@ -54,10 +56,12 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     canWrite ? Promise.all(s.businesses.map(async (b) => [b, await planReadinessOf(b)] as const)).then((l) => json(Object.fromEntries(l)) as Readiness).catch(() => undefined) : Promise.resolve(undefined),
   ]);
   const initial = json({ ...proposals, open, rejected }) as unknown as ProposalsData;
-  return (
+  const cc = await contentCounts(biz).catch(() => null);
+  return (<>
+    {cc && <p className="mb-3 text-sm text-muted" data-testid="content-counts">{countsHeadline(cc)}</p>}
     <PlanScreen brands={biz.map((slug) => ({ slug, name: BRAND_NAME[slug] }))} canCreate={canWrite} canWrite={canWrite}
       canApprove={s.role === "owner" || s.flags.approve} today={ymd(new Date())}
       nowTime={new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())}
       initial={initial} initialSide={json(side)} readiness={readiness} />
-  );
+  </>);
 }

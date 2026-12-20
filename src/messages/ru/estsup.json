@@ -46,5 +46,18 @@
   "estsup.chip.remove": "Убрать фильтр по поставщику",
   "estsup.notInPrice": "нет в прайсе",
   "estsup.rule.custom": "Своя формула…",
-  "estsup.rule.applyPlain": "Применить"
+  "estsup.rule.applyPlain": "Применить",
+  "estsup.inline.label": "Наценка ×",
+  "estsup.inline.placeholder": "число",
+  "estsup.inline.live": "Закупка {buy} → продажа {sell}",
+  "estsup.inline.manual": "Ручные цены не меняются.",
+  "estsup.inline.more": "Подробнее",
+  "estsup.inline.done": "Пересчитано цен: {n}.",
+  "estsup.col.sell": "Цена в смету",
+  "estsup.col.sellSub": "за метр, если резать",
+  "estsup.col.sellHint": "За метр, если резать; за рулон — в колонке рулона («Все колонки»).",
+  "estsup.col.supplier": "Поставщик",
+  "estsup.col.all": "Все колонки",
+  "estsup.col.fewer": "Меньше колонок",
+  "estsup.card.noSupplier": "без поставщика"
 }

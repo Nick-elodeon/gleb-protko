@@ -417,6 +417,6 @@
   "orders.stageDialog.soobschenieKlientu": "Сообщение клиенту",
   "orders.stageDialog.soobschenieKlientuOtpravteSami": "Сообщение клиенту отправьте сами: из панели оно не уходит, пока не подключён WhatsApp. Текст можно поправить.",
   "orders.stageDialog.uKlientaNetPrigodnogo": "У клиента нет пригодного телефона: скопируйте текст и отправьте другим способом.",
-  "orders.stageDialog.uzheOtpravilPereyti": "Уже отправил, перейти",
+  "orders.stageDialog.uzheOtpravilPereyti": "Уже отправил",
   "orders.stageDialog.zakazUydetIzSpiska": "Заказ уйдёт из списка в архив. Вернуть его можно кнопкой «Вернуть» сразу после отмены или в архиве заказов."
 }

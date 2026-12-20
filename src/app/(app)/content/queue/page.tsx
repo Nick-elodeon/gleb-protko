@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 import { GROUP_LABEL, GROUP_ORDER, groupByDay, loadJournal, loadQueue, loadResults, type QueueGroup, type ResultsPeriod } from "@/lib/content/publish/queue-view";
 import { t } from "@/i18n";
+import { contentCounts } from "@/lib/content/counts";
+import { countsHeadline } from "@/lib/content/counts-text";
 import { withReturnTo } from "@/lib/ui/return-to";
 import { NETWORK_LABEL, type Network } from "@/lib/content/publish/types";
 
@@ -73,15 +75,16 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const q = await loadQueue(biz);
+  const [q, cc] = await Promise.all([loadQueue(biz), contentCounts(biz)]);
   const only = GROUP_ORDER.includes(sp.g as QueueGroup) ? (sp.g as QueueGroup) : null;
   const canWrite = can(s, "content.write", {}), canResolve = can(s, "content.publish", {});
   const items = q.items.filter((i) => !only || i.group === only);
   return (
     <div>{head}
+      <p className="mb-3 text-sm text-muted" data-testid="content-counts">{countsHeadline(cc)}</p>
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t("content.queue.filtr")}>
         <Link href="/content/queue" className={clsx("chip min-h-[44px]", !only ? "bg-primary text-white" : "bg-surface-sunken text-ink-2")}>{t("content.queue.vse", { total: q.total })}</Link>
-        {GROUP_ORDER.map((g) => <Link key={g} href={`/content/queue?g=${g}`} className={clsx("chip min-h-[44px]", only === g ? "bg-primary text-white" : "bg-surface-sunken text-ink-2")}>{GROUP_LABEL[g]} · {q.counts[g]}</Link>)}
+        {GROUP_ORDER.map((g) => <Link key={g} href={`/content/queue?g=${g}`} className={clsx("chip min-h-[44px]", only === g ? "bg-primary text-white" : "bg-surface-sunken text-ink-2")}>{GROUP_LABEL[g]} · {g === "review" ? cc.byStatus.waitingApproval : q.counts[g]}</Link>)}
       </div>
       {items.length === 0 ? <EmptyState type={only ? "filtered" : "first"} title={only ? t("content.queue.vEtoyGruppePusto") : t("content.queue.ocheredPusta")} text={t("content.queue.odobrennyePostyPoyavyatsyaZdes")} /> : (
         <div className="space-y-6">

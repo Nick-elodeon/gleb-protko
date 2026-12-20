@@ -5,7 +5,7 @@
  * «Цена за срез» (the supplier's purchase price and the sell price the formula gives); `ChangedMark` — «изменено · вернуть расчёт».
  * The server (api/estimates/catalog/supplier) does the saving; saved estimates are never changed.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useToast } from "@/components/ui/toast";
 import { Dialog } from "@/components/ui/dialog";
@@ -25,7 +25,7 @@ type Preview = { rows: PlanRow[]; change: number; keep: number };
 export const noSellPrice = (x: CatalogRow) => x.price === null && numOf(x.data.rollSellCents) === null && numOf(x.data.cutSellCents) === null;
 const label = (key: string, rules: Rules) => rules[key]?.label ?? key.charAt(0).toUpperCase() + key.slice(1);
 
-/** The supplier's formulas (a card per supplier above the table). */
+/** The supplier's card above the table: «Наценка ×» is an inline field (Enter / leaving it saves); the dialog is behind «Подробнее». */
 export function SupplierPanel({ items, rules, canWrite, onRules, onItems, active, onPick }: { items: CatalogRow[]; rules: Rules; canWrite: boolean; onRules: (r: Rules) => void; onItems: () => void; active?: string | null; onPick?: (k: string | null) => void }) {
   const keys = useMemo(() => [...new Set(items.map((x) => x.data.supplier).filter((s): s is string => typeof s === "string"))], [items]);
   const [open, setOpen] = useState<string | null>(null);
@@ -37,17 +37,64 @@ export function SupplierPanel({ items, rules, canWrite, onRules, onItems, active
         const n = mine.length;
         const r = rules[k];
         const empty = mine.filter(noSellPrice).length;
+        const custom = !!r && wordsFormula(r.text) !== wordsFormula(DEFAULT_SUPPLIER_RULE.text);
         return (
-          <div key={k} className={clsx("card flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-small", active === k && "border-ink")} data-supplier={k}>
-            <button type="button" className="font-semibold hover:underline" aria-pressed={active === k} onClick={() => onPick?.(active === k ? null : k)} data-supplier-pick="">{label(k, rules)}</button>
-            <span className="text-muted">{t("estsup.panel.count", { n })}</span>
-            {r && <span className="font-mono">{t("estsup.panel.sellIs", { f: wordsFormula(r.text).replace(/коэффициент/g, String(r.coef).replace(".", ",")) })}</span>}
-            {!r && empty > 0 && <span className="text-warn-text" data-no-rule="">{t("estsup.panel.noSell", { n: empty, total: n })}</span>}
-            {canWrite && <button type="button" className={r ? "btn-quiet" : "btn-ghost"} onClick={() => setOpen(k)}>{r ? t("estsup.panel.change") : t("estsup.panel.set")}</button>}
+          <div key={k} className={clsx("card flex w-full flex-col gap-1 px-3 py-2 text-small sm:w-auto sm:min-w-[20rem]", active === k && "border-ink")} data-supplier={k}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button type="button" className="font-semibold hover:underline" aria-pressed={active === k} onClick={() => onPick?.(active === k ? null : k)} data-supplier-pick="">{label(k, rules)}</button>
+              <span className="text-muted">{t("estsup.panel.count", { n })}</span>
+              {custom && r && <span className="font-mono">{t("estsup.panel.sellIs", { f: wordsFormula(r.text).replace(/коэффициент/g, String(r.coef).replace(".", ",")) })}</span>}
+              {!r && empty > 0 && <span className="text-warn-text" data-no-rule="">{t("estsup.panel.noSell", { n: empty, total: n })}</span>}
+              {canWrite && <button type="button" className="btn-quiet ml-auto px-1 underline underline-offset-2" onClick={() => setOpen(k)} data-rule-more="">{t("estsup.inline.more")}</button>}
+            </div>
+            {canWrite ? <InlineMarkup supplier={k} rows={mine} rule={r} onApplied={(rs) => { onRules(rs); onItems(); }} />
+              : r && !custom && <span className="font-mono">{t("estsup.panel.sellIs", { f: wordsFormula(r.text).replace(/коэффициент/g, String(r.coef).replace(".", ",")) })}</span>}
           </div>
         );
       })}
       {open && <RuleDialog supplier={open} items={items} rule={rules[open]} name={label(open, rules)} onClose={() => setOpen(null)} onApplied={(rs) => { onRules(rs); onItems(); }} />}
+    </div>
+  );
+}
+
+const coefText = (c: number | undefined) => (c === undefined ? "" : String(c).replace(".", ","));
+
+/** «Наценка ×» [ 3 ] and the live line «Закупка → продажа» of the supplier's first row that has a purchase price. */
+function InlineMarkup({ supplier, rows, rule, onApplied }: { supplier: string; rows: CatalogRow[]; rule?: SupplierRule; onApplied: (r: Rules) => void }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState(coefText(rule?.coef));
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  useEffect(() => { setDraft(coefText(rule?.coef)); }, [rule?.coef]);
+  const c = Number(draft.replace(",", "."));
+  const valid = draft.trim() !== "" && c > 0;
+  const text = wordsFormula((rule ?? DEFAULT_SUPPLIER_RULE).text);
+  const sample = rows.find((x) => x.cost !== null || numOf(x.data.rollBuyCents) !== null || numOf(x.data.cutBuyCents) !== null);
+  const buy = sample ? (sample.cost ?? numOf(sample.data.cutBuyCents) ?? numOf(sample.data.rollBuyCents)) : null;
+  const live = valid && sample ? priceRow(sample.data, sample.cost, text, c) : null;
+  const send = (r: { text: string; coef: number }) => api<{ change: number; rules: Rules }>("/api/estimates/catalog/supplier", { method: "POST", body: { op: "apply", supplier, rule: r } });
+  const commit = async () => {
+    if (!valid) { setDraft(coefText(rule?.coef)); return; }
+    if (c === rule?.coef || lock.current) return;
+    lock.current = true;
+    const prev = rule ? { text: rule.text, coef: rule.coef } : null;
+    setBusy(true);
+    try {
+      const r = await send({ text, coef: c });
+      onApplied(r.rules);
+      const msg = t("estsup.inline.done", { n: r.change });
+      if (prev) toast.undo(msg, async () => { const b = await send(prev); onApplied(b.rules); }); else toast.ok(msg);
+    } catch (e) { toast.error(e); setDraft(coefText(rule?.coef)); } finally { lock.current = false; setBusy(false); }
+  };
+  return (
+    <div className="space-y-1" data-inline-markup="">
+      <label className="flex items-center gap-2"><span className="font-semibold">{t("estsup.inline.label")}</span>
+        <input className="input w-20 text-right tabular-nums" inputMode="decimal" value={draft} disabled={busy} placeholder={t("estsup.inline.placeholder")} aria-label={t("estsup.inline.label")}
+          aria-invalid={draft.trim() !== "" && !valid ? true : undefined}
+          onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit()}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(coefText(rule?.coef)); e.currentTarget.blur(); } }} data-markup-input="" /></label>
+      {live?.price != null && buy !== null && <p className="text-muted" aria-live="polite" data-markup-live="">{t("estsup.inline.live", { buy: eur(buy), sell: eur(live.price) })}</p>}
+      <p className="text-micro text-muted">{t("estsup.inline.manual")}</p>
     </div>
   );
 }

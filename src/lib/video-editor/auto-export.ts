@@ -30,6 +30,11 @@ export type AutoExportIn = {
    * (redesign 13.12: no hidden export on open). Left out (undefined) = the old rule.
    */
   openedVersion?: number | null;
+  /**
+   * Owner 21.12: the video is made ONCE, when the person is done editing and presses the export button — like CapCut/VEED/Descript —
+   * not after every save. true = a save never starts a render (a render already running can still be cancelled by a newer save).
+   */
+  manualOnly?: boolean;
 };
 export type AutoExportStep = { kind: "none" } | { kind: "start"; version: number } | { kind: "cancel"; version: number };
 
@@ -45,6 +50,7 @@ export function autoExportStep(i: AutoExportIn): AutoExportStep {
   if (i.exportedVersion !== null && i.exportedVersion >= i.savedVersion) return NONE;
   if (i.dirty || i.saving || i.hold) return NONE;
   if (i.failed === i.savedVersion || i.stopped === i.savedVersion) return NONE;
+  if (i.manualOnly) return NONE;
   if (i.openedVersion != null && i.savedVersion <= i.openedVersion) return NONE;
   return { kind: "start", version: i.savedVersion };
 }

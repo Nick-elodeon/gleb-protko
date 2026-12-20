@@ -18,6 +18,9 @@ describe("autoExportStep", () => {
   it("nothing when the file is current, for a viewer, while editing/saving or while the source/sound/plaques load", () => {
     expect(autoExportStep({ ...base, exportedVersion: 7 }).kind).toBe("none");
     expect(autoExportStep({ ...base, canWrite: false }).kind).toBe("none");
+    // owner 21.12: a save never starts a render by itself, only the export button does
+    expect(autoExportStep({ ...base, manualOnly: true }).kind).toBe("none");
+    expect(autoExportStep({ ...base, manualOnly: true, savedVersion: 8, running: { version: 7 } })).toEqual({ kind: "cancel", version: 7 });
     expect(autoExportStep({ ...base, dirty: true }).kind).toBe("none");
     expect(autoExportStep({ ...base, saving: true }).kind).toBe("none");
     expect(autoExportStep({ ...base, hold: true }).kind).toBe("none");

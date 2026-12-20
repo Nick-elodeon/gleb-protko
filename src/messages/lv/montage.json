@@ -513,7 +513,7 @@
   "montage.roles.understoodMoments": "; momenti: {moments}",
   "montage.build.shortNote": "Video sanāca īss ({sec} s): ierakstā atradās maz piemērotu vietu. To var papildināt redaktorā.",
   "montage.build.fallbackNote": "Paņemts runas ziņā blīvākais fragments ({sec} s). Ja vajag citu vietu, pielabojiet fragmentus redaktorā.",
-  "montage.autoExport.openHint": "Šīs versijas faila vēl nav. Nospiediet «Eksportēt video» — vai saglabājiet labojumus, un video eksportēsies pats.",
+  "montage.autoExport.openHint": "Video tiek izveidots vienreiz, kad nospiedīsiet «Eksportēt video». Labojumi saglabājas paši, strādājiet mierīgi.",
   "montage.roles.mainSilent": "Galvenais · bez runas",
   "montage.roles.mainPlain": "Galvenais video",
   "montage.preview.open": "Skatīt «{name}»",

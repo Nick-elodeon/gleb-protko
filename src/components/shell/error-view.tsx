@@ -25,7 +25,7 @@ export function ErrorView({ error, reset }: { error: Error & { digest?: string }
   return (
     <div className="mx-auto max-w-lg py-10">
       <EmptyState kind="error" title={ERROR_COPY.title}
-        text={<>{ERROR_COPY.text}{error.digest && <span className="mt-2 block text-small">{ERROR_COPY.code}: <span className="num">{error.digest}</span></span>}</>}
+        text={<>{ERROR_COPY.text}{error.digest && <span className="mt-2 block text-small">{ERROR_COPY.code}: <span className="num">{error.digest}</span> · {t("shell.errorView.nazoviteKod")}</span>}</>}
         action={<button type="button" onClick={reset} className="btn-primary min-h-[44px] focus-visible:ring-2 focus-visible:ring-ink">{ERROR_COPY.retry}</button>}
         link={<Link href="/" className="link">{ERROR_COPY.home}</Link>} />
     </div>

@@ -238,7 +238,7 @@ export function PostEditor(props: {
                 {list.length > 1 && <button type="button" className="btn-ghost min-h-[44px] !text-white" aria-label="←" onClick={() => go(-1)}>←</button>}
                 <span className="text-sm">{coverView + 1} / {list.length}</span>
                 {list.length > 1 && <button type="button" className="btn-ghost min-h-[44px] !text-white" aria-label="→" onClick={() => go(1)}>→</button>}
-                <button type="button" className="btn-primary min-h-[44px]" disabled={!!busy || o.id === props.coverId}
+                <button type="button" className="btn-ghost min-h-[44px] !text-white" disabled={!!busy || o.id === props.coverId}
                   onClick={() => { void call("cover", "POST", { action: "pick_cover", assetId: o.id }, tl("content.editor.coverPicked")); setCoverView(null); }}>
                   {o.id === props.coverId ? tl("content.editor.coverChosen") : tl("content.editor.coverMake")}
                 </button>
@@ -270,7 +270,7 @@ export function PostEditor(props: {
                 <p className="font-semibold">{tl("content.reelState.title")}</p>
                 <p className="text-muted">{tl("content.reelState.text")}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn-primary" disabled={!!busy || working} data-testid="post-montage" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{busy === "montage" ? tl("content.wp3.opening") : tl("content.wp3.montageFull")}</button>
+                  <button type="button" className="btn-ghost" disabled={!!busy || working} data-testid="post-montage" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{busy === "montage" ? tl("content.wp3.opening") : tl("content.wp3.montageFull")}</button>
                   {/* 08.12: the person may only want captions — no AI montage then (the editor makes the brand captions by itself) */}
                   <button type="button" className="btn-ghost border-2 border-ink font-semibold" disabled={!!busy || working} data-testid="post-captions-only" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(captionsOnlyHref(String(j.url))); }}>{tl("montage.reel.captionsOnly")}</button>
                 </div>
@@ -318,8 +318,8 @@ export function PostEditor(props: {
               <NotConnected what={tl("content.common.ii")} manualAction={tl("content.editor.ostanoviteZadanieIZapolnite")} href="/settings#integrations" hrefLabel={tl("content.editor.chtoPodklyuchit")} />
             )}
             <div className="flex flex-wrap gap-2">
-              {props.aiReady && <button type="button" disabled={!!busy} onClick={() => call("regen", "POST", { action: "regenerate", instruction: "" }, tl("content.editor.stuckRestarted"))} className="btn-primary">{tl("content.editor.stuckRestart")}</button>}
-              <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, tl("content.editor.generaciyaOstanovlenaMozhnoPravit"))} className={props.aiReady ? "btn-ghost" : "btn-primary"}>{tl("content.editor.pravitVruchnuyu")}</button>
+              {props.aiReady && <button type="button" disabled={!!busy} onClick={() => call("regen", "POST", { action: "regenerate", instruction: "" }, tl("content.editor.stuckRestarted"))} className="btn-ghost">{tl("content.editor.stuckRestart")}</button>}
+              <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, tl("content.editor.generaciyaOstanovlenaMozhnoPravit"))} className="btn-ghost">{tl("content.editor.pravitVruchnuyu")}</button>
             </div>
           </div>
         )}
@@ -350,7 +350,7 @@ export function PostEditor(props: {
           <div className="card grid gap-3 p-4 sm:grid-cols-2" data-testid="montage-card">
             <div className="flex items-center justify-between gap-2 sm:col-span-2">
               <div className="h2">{tl("content.editor.montazh")}</div>
-              <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(String(j.url)); }}>{tl("content.wp3.montageOpen")}</button>
+              <button type="button" className="btn-ghost px-3" disabled={!!busy} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(String(j.url)); }}>{tl("content.wp3.montageOpen")}</button>
             </div>
             <p className="text-xs text-muted sm:col-span-2">{tl("content.wp3.montageVersions")}</p>
           </div>
@@ -469,7 +469,7 @@ export function PostEditor(props: {
         <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} title={tl("content.editor.opublikovatSeychas2")} description={tl("content.editor.postUydetVInstagramSrazu")} confirmLabel={tl("content.editor.opublikovat")} busy={!!busy}
           onConfirm={async () => { await approve("now"); setNowOpen(false); }} />
         <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title={tl("content.editor.postOpublikovanVruchnuyu")} description={tl("content.editor.statusIzmenitsyaNaOpublikovan")}
-          footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>{tl("content.common.otmena")}</button><button type="button" className="btn-primary" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, tl("content.editor.otmechenoOpublikovanVruchnuyu")); if (r) setPubOpen(false); }}>{tl("content.editor.daOpublikovan")}</button></>}>
+          footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>{tl("content.common.otmena")}</button><button type="button" className="btn-ghost" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, tl("content.editor.otmechenoOpublikovanVruchnuyu")); if (r) setPubOpen(false); }}>{tl("content.editor.daOpublikovan")}</button></>}>
           <label className="label" htmlFor="pub-url">{tl("content.editor.ssylkaNaPostPo")}</label>
           <input id="pub-url" className="input" inputMode="url" placeholder="https://www.instagram.com/p/..." value={pubUrl} onChange={(e) => setPubUrl(e.target.value)} data-autofocus />
           {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad-text">{msg.text}</p>}

@@ -56,19 +56,9 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
           <InfoTip text={t("montage.start.wp1.whereVideo")} label="Куда идёт видео" />
         </p>
       )}
-      <Link href="/content/video/music" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="video-music">
-        <span><span className="block font-bold">Музыка</span><span className="block text-sm text-muted">Библиотека треков бизнеса и основной трек для новых роликов</span></span>
-        <span className="btn-ghost shrink-0">Открыть</span>
-      </Link>
-      {businesses.length > 0 && flags["content.remix"] === true && (
-        <Link href="/content/video/remix" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="video-remix">
-          <span><span className="block font-bold">Ремикс</span><span className="block text-sm text-muted">Своё видео → две-три разные версии-черновика</span></span>
-          <span className="btn-ghost shrink-0">Открыть</span>
-        </Link>
-      )}
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h2 className="h2 flex-1">{archived ? t("montage.start.wp1.archiveTitle") : "Проекты"}</h2>
+          <h2 className="h2 flex-1">{archived ? t("montage.start.wp1.archiveTitle") : t("video.page.projects")}</h2>
           <nav className="inline-flex overflow-hidden rounded-full border border-line text-sm" aria-label={t("montage.start.wp1.projectsTabs")} data-testid="video-projects-tabs">
             <Link href="/content/video" aria-current={!archived ? "page" : undefined} className={`min-h-[36px] px-3 py-1.5 font-semibold ${!archived ? "bg-ink text-white" : "bg-white text-muted hover:bg-stone"}`}>{t("montage.start.wp1.tabActive")}</Link>
             <Link href="/content/video?archived=1" aria-current={archived ? "page" : undefined} className={`min-h-[36px] px-3 py-1.5 font-semibold ${archived ? "bg-ink text-white" : "bg-white text-muted hover:bg-stone"}`} data-testid="video-archive-tab">{t("montage.start.wp1.tabArchive")}</Link>
@@ -76,7 +66,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
         </div>
         {projects.length === 0 ? (
           archived ? <EmptyState type="first" title={t("montage.start.wp1.archiveEmpty")} text={t("montage.start.wp1.archiveEmptyText")} bare className="card" />
-            : <EmptyState type="first" title="Роликов пока нет" text="Выберите видеофайл выше: проект появится здесь, версии сохраняются автоматически." bare className="card" />
+            : <EmptyState type="first" title={t("video.page.empty")} text={t("video.page.emptyText")} bare className="card" />
         ) : (
           <ul className="card divide-y divide-line" data-testid="video-projects">
             {projects.map((p) => (
@@ -84,12 +74,12 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
                 <Link href={`/content/video/${p.id}`} className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-ink">{p.title}</div>
                   <div className="mt-0.5 text-xs text-muted">
-                    {BIZ[p.business].short} · версия {p.currentVersion} · {p.durationSec ? `${Math.round(p.durationSec)} с` : "—"} · {fmtDateTime(p.updatedAt)}
+                    {BIZ[p.business].short} · {t("video.page.version", { n: p.currentVersion })} · {p.durationSec ? `${Math.round(p.durationSec)} с` : "—"} · {fmtDateTime(p.updatedAt)}
                   </div>
                 </Link>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text"}`}>{p.exportedVersion === p.currentVersion ? "Ролик актуален" : "Ролик устарел"}</span>}
-                  {p.postId && <Link href={`/content/posts/${p.postId}`} className="chip bg-stone text-ink">Reels-пост</Link>}
+                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text"}`}>{p.exportedVersion === p.currentVersion ? t("video.page.upToDate") : t("video.page.outdated")}</span>}
+                  {p.postId && <Link href={`/content/posts/${p.postId}`} className="chip bg-stone text-ink">{t("video.page.reelsPost")}</Link>}
                   {writable.has(p.business) && <ArchiveButton id={p.id} archived={archived} />}
                 </div>
               </li>
@@ -97,6 +87,10 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
           </ul>
         )}
       </div>
+      <p className="text-sm text-muted" data-testid="video-more-links">
+        <Link href="/content/video/music" className="link" data-testid="video-music" title={t("video.page.musicHint")}>{t("video.page.music")}</Link>
+        {businesses.length > 0 && flags["content.remix"] === true && (<> · <Link href="/content/video/remix" className="link" data-testid="video-remix" title={t("video.page.remixHint")}>{t("video.page.remix")}</Link></>)}
+      </p>
     </div>
   );
 }

@@ -29,7 +29,7 @@ export async function regenCheck(postId: string, slide: number): Promise<RegenCh
   const s = (p?.composition as { slides?: { visual: { strategy: string } }[] } | null)?.slides?.[slide - 1];
   if (!s) return { ...base, can: false, reason: "Такого слайда нет." };
   if (!AI_STRATEGIES.has(s.visual.strategy)) return { ...base, can: false, reason: "У этого слайда нет картинки от ИИ: фон — типографика, фото товара или ваше фото." };
-  if (!(await isGeminiImageReady(postId))) return { ...base, can: false, reason: "Картинки от ИИ сейчас недоступны (нет ключа Gemini, пауза или исчерпан лимит). Можно загрузить своё фото." };
+  if (!(await isGeminiImageReady(postId))) return { ...base, can: false, reason: "Картинки от ИИ сейчас недоступны. Можно загрузить своё фото." };
   return { ...base, can: true };
 }
 

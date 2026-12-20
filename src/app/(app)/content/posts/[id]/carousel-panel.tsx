@@ -274,7 +274,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       <section className="space-y-4" data-testid="carousel-panel">
         {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
         {generating && !stale && <GenerationLive progress={d.progress} format={format} busy={busy} onStop={() => void act({ action: "cancel" }, t("content.gen.stopped"))} />}
-        {stale && <div className="card space-y-3 p-5"><p className="text-sm">{t("content.cw.stale")}</p><button className="btn-primary" disabled={busy} onClick={() => void act({ action: "regenerate" }, t("content.cw.restarting"))} data-testid="carousel-restart">{t("content.gen.createAgain")}</button></div>}
+        {stale && <div className="card space-y-3 p-5"><p className="text-sm">{t("content.cw.stale")}</p><button className="btn-ghost" disabled={busy} onClick={() => void act({ action: "regenerate" }, t("content.cw.restarting"))} data-testid="carousel-restart">{t("content.gen.createAgain")}</button></div>}
         {!generating && d.manualTaskId && <p className="card p-4 text-sm" role="status">{t("content.cw.manual", { why: d.manualReason === "no_key" ? t("content.cw.manualNoKey") : t("content.cw.manualHuman") })} <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">{t("content.cw.manualFill")}</Link></p>}
         {!generating && !d.manualTaskId && d.progress.ended === "cancelled" && <GenerationStopped postId={postId} request={p.brief} busy={busy} back={backLink} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
         {!generating && !d.manualTaskId && d.progress.ended !== "cancelled" && <GenerationFailed postId={postId} error={p.error ?? t("content.gen.failedUnknown")} busy={busy} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
@@ -438,7 +438,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             <p className="text-sm text-ink-2">{moment!.kind === "approved" ? (moment!.when ? t("content.cw.momentWhen", { when: fmtWhen(moment!.when) }) : t("content.cw.momentApprovedBody")) : t("content.cw.momentSubmittedBody")}</p>
             {moment!.kind !== "approved" && <p className="text-xs text-muted">{t("content.cw.momentSafe")}</p>}
             <div className="flex flex-wrap gap-2">
-              {moment!.kind === "approved" ? <Link className="btn-primary" href="/content/plan?view=calendar">{t("content.cw.nextCalendar")}</Link> : <Link className="btn-primary" href="/decisions">{t("content.cw.decisions")}</Link>}
+              {moment!.kind === "approved" ? <Link className="btn-ghost" href="/content/plan?view=calendar">{t("content.cw.nextCalendar")}</Link> : <Link className="btn-ghost" href="/decisions">{t("content.cw.decisions")}</Link>}
               <Link className="btn-ghost" href="/content/carousel/new">{t("content.cw.nextCreate")}</Link>
               <Link className="btn-ghost" href={backLink.href}>{backLink.label}</Link>
             </div>
@@ -615,7 +615,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                 <section className={clsx("space-y-3 text-sm", canvasMode && "border-t border-line pt-3")} role="tabpanel">
                   <p><b>{t("content.design.title")}:</b> {designName}</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="btn-primary" disabled={busy || dirty.length > 0} onClick={() => setGalleryOpen(true)} data-testid="cw-open-gallery">{t("content.cw.changeDesign")}</button>
+                    <button type="button" className="btn-ghost" disabled={busy || dirty.length > 0} onClick={() => setGalleryOpen(true)} data-testid="cw-open-gallery">{t("content.cw.changeDesign")}</button>
                     <button type="button" className="btn-ghost" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "design", choice: "reroll" }, t("content.design.changed"))}>{t("content.design.reroll")}</button>
                     {canSetDesign && <button type="button" className="btn-ghost" disabled={busy || dirty.length > 0} title={t("content.design.pinHint")} onClick={() => void act({ action: "design", choice: "current", pin: true }, t("content.design.pinned"))}>{t("content.design.pin")}</button>}
                   </div>

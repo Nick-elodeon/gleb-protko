@@ -51,6 +51,18 @@ import { VideoHomeCard } from "@/components/today/video-card";
 
 export const dynamic = "force-dynamic";
 
+/** Phone-only quick actions «Звонок / Запись|Заказ / Оплата»: the same row in the old header and in the v2 home of owner/manager. */
+function QuickActions({ biz }: { biz: Business[] }) {
+  return (
+    <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
+      <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
+      {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
+        : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
+      <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
+    </nav>
+  );
+}
+
 function greeting(d: Date) {
   const h = Number(fmt(d, "H"));
   return h < 5 ? tl("today.page.dobroyNochi") : h < 12 ? tl("today.page.dobroeUtro") : h < 18 ? tl("today.page.dobryyDen") : tl("today.page.dobryyVecher");
@@ -82,14 +94,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     <header>
       <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
       <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
-      {!staff && !admin && (
-        <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
-          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
-          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
-            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
-          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
-        </nav>
-      )}
+      {!staff && !admin && <QuickActions biz={biz} />}
     </header>
   );
 
@@ -142,6 +147,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <header>
           <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
+          <QuickActions biz={biz} />
         </header>
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
         <OwnerToday
@@ -169,7 +175,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
       {home && <HomeBoard key={home.board.scope} {...home.board} />}
-      <section aria-label="Jarvis">
+      <section aria-label="Помощник">
         {jarvisReady ? <CommandBar /> : <NotConnected what={tl("today.page.assistentAi")} manualAction={tl("today.page.vseDannyeDostupnyV")} href="/settings#integrations" hrefLabel={tl("today.page.podklyuchitPomoschnika")} />}
       </section>
     </div>

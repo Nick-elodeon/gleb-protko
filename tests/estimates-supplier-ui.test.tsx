@@ -75,8 +75,8 @@ describe("price screen: supplier prices", () => {
     await mount(rows);
     const card = q('[data-supplier="angelo"]')!;
     expect(card.textContent).toContain("Angelo");
-    expect(card.textContent).toContain("закупка × коэффициент");
-    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Изменить формулу")!);
+    expect(card.textContent).toContain("Продажа = закупка × 3");
+    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Изменить наценку")!);
     await type(q<HTMLInputElement>("[data-rule-coef]", document.body)!, "3,5");
     await click(q("[data-rule-check]", document.body)!);
     await flush();

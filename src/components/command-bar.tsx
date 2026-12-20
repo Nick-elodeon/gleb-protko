@@ -20,13 +20,13 @@ export function CommandBar() {
     const r = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: q }) });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
-    setAnswer(r.ok ? j.answer : j.error ?? "Ошибка");
+    setAnswer(r.ok ? j.answer : "Не получилось ответить. Попробуйте ещё раз");
   }
 
   function mic() {
     const W = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
     const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
-    if (!Ctor) return setAnswer("Браузер не поддерживает голосовой ввод — используй Telegram-бот.");
+    if (!Ctor) return setAnswer("Браузер не поддерживает голосовой ввод — используйте Telegram-бот.");
     if (listening) { rec.current?.stop(); return; }
     const r = new Ctor();
     r.lang = "ru-RU"; r.interimResults = false;

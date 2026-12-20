@@ -5,7 +5,7 @@
  * «Цена за срез» (the supplier's purchase price and the sell price the formula gives); `ChangedMark` — «изменено · вернуть расчёт».
  * The server (api/estimates/catalog/supplier) does the saving; saved estimates are never changed.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { useToast } from "@/components/ui/toast";
 import { Dialog } from "@/components/ui/dialog";
@@ -21,23 +21,29 @@ const eur = (c: number | null | undefined) => (c === null || c === undefined ? "
 const numOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 export type Rules = Record<string, SupplierRule>;
 type Preview = { rows: PlanRow[]; change: number; keep: number };
+/** A row with no sell price at all (the supplier has no rule yet): price, roll sell and cut sell are all empty. */
+export const noSellPrice = (x: CatalogRow) => x.price === null && numOf(x.data.rollSellCents) === null && numOf(x.data.cutSellCents) === null;
 const label = (key: string, rules: Rules) => rules[key]?.label ?? key.charAt(0).toUpperCase() + key.slice(1);
 
 /** The supplier's formulas (a card per supplier above the table). */
-export function SupplierPanel({ items, rules, canWrite, onRules, onItems }: { items: CatalogRow[]; rules: Rules; canWrite: boolean; onRules: (r: Rules) => void; onItems: () => void }) {
+export function SupplierPanel({ items, rules, canWrite, onRules, onItems, active, onPick }: { items: CatalogRow[]; rules: Rules; canWrite: boolean; onRules: (r: Rules) => void; onItems: () => void; active?: string | null; onPick?: (k: string | null) => void }) {
   const keys = useMemo(() => [...new Set(items.map((x) => x.data.supplier).filter((s): s is string => typeof s === "string"))], [items]);
   const [open, setOpen] = useState<string | null>(null);
   if (!keys.length) return null;
   return (
     <div className="flex flex-wrap gap-2" data-supplier-panel="">
       {keys.map((k) => {
-        const n = items.filter((x) => x.data.supplier === k && x.active).length;
+        const mine = items.filter((x) => x.data.supplier === k && x.active);
+        const n = mine.length;
         const r = rules[k];
+        const empty = mine.filter(noSellPrice).length;
         return (
-          <div key={k} className="card flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-small" data-supplier={k}>
-            <b>{label(k, rules)}</b><span className="text-muted">{t("estsup.panel.count", { n })}</span>
-            {r && <span className="font-mono">{wordsFormula(r.text)} · {t("estsup.rule.coef").toLowerCase()} {String(r.coef).replace(".", ",")}</span>}
-            {canWrite && <button type="button" className="btn-quiet" onClick={() => setOpen(k)}>{t("estsup.panel.change")}</button>}
+          <div key={k} className={clsx("card flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-small", active === k && "border-ink")} data-supplier={k}>
+            <button type="button" className="font-semibold hover:underline" aria-pressed={active === k} onClick={() => onPick?.(active === k ? null : k)} data-supplier-pick="">{label(k, rules)}</button>
+            <span className="text-muted">{t("estsup.panel.count", { n })}</span>
+            {r && <span className="font-mono">{t("estsup.panel.sellIs", { f: wordsFormula(r.text).replace(/коэффициент/g, String(r.coef).replace(".", ",")) })}</span>}
+            {!r && empty > 0 && <span className="text-warn-text" data-no-rule="">{t("estsup.panel.noSell", { n: empty, total: n })}</span>}
+            {canWrite && <button type="button" className={r ? "btn-quiet" : "btn-ghost"} onClick={() => setOpen(k)}>{r ? t("estsup.panel.change") : t("estsup.panel.set")}</button>}
           </div>
         );
       })}
@@ -52,6 +58,7 @@ function RuleDialog({ supplier, items, rule, name, onClose, onApplied }: { suppl
   const [coef, setCoef] = useState(String(rule?.coef ?? 3).replace(".", ","));
   const [pv, setPv] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [custom, setCustom] = useState(() => wordsFormula((rule ?? DEFAULT_SUPPLIER_RULE).text) !== wordsFormula(DEFAULT_SUPPLIER_RULE.text));
   const c = Number(coef.replace(",", "."));
   const bad = formulaProblem(text) ? t("estsup.fx.bad") : !(c > 0) ? t("estsup.badCoef") : null;
   const rows = items.filter((x) => x.data.supplier === supplier && x.active);
@@ -59,6 +66,13 @@ function RuleDialog({ supplier, items, rule, name, onClose, onApplied }: { suppl
   const live = !bad && sample ? priceRow(sample.data, sample.cost, text, c) : null;
   const body = { supplier, rule: { text, coef: c } };
   const check = async () => { setBusy(true); try { setPv(await api<Preview>("/api/estimates/catalog/supplier", { method: "POST", body: { op: "preview", ...body } })); } catch (e) { toast.error(e); } finally { setBusy(false); } };
+  /** The «было → стало» appears by itself whenever the value reads: one click on «Применить» is enough. */
+  useEffect(() => {
+    if (bad) return;
+    let live = true;
+    const id = setTimeout(() => { api<Preview>("/api/estimates/catalog/supplier", { method: "POST", body: { op: "preview", supplier, rule: { text, coef: c } } }).then((r) => { if (live) setPv(r); }).catch(() => {}); }, 250);
+    return () => { live = false; clearTimeout(id); };
+  }, [text, c, bad, supplier]);
   const apply = async () => {
     setBusy(true);
     try { const r = await api<Preview & { rules: Rules }>("/api/estimates/catalog/supplier", { method: "POST", body: { op: "apply", ...body } }); toast.ok(t("estsup.rule.done", { n: r.change })); onApplied(r.rules); onClose(); }
@@ -68,14 +82,18 @@ function RuleDialog({ supplier, items, rule, name, onClose, onApplied }: { suppl
   return (
     <Dialog open onClose={onClose} title={t("estsup.panel.title", { name })} description={t("estsup.panel.hint")} size="lg"
       footer={<><button type="button" className="btn-ghost" onClick={onClose}>{t("estsup.rule.cancel")}</button>
-        {!pv ? <button type="button" className="btn-primary" disabled={!!bad || busy} onClick={() => void check()} data-rule-check="">{t("estsup.rule.check")}</button>
-          : <button type="button" className="btn-primary" disabled={busy || !changes.length} onClick={() => void apply()} data-rule-apply="">{t("estsup.rule.apply", { n: changes.length })}</button>}</>}>
+        <button type="button" className="btn-ghost" disabled={!!bad || busy} onClick={() => void check()} data-rule-check="">{t("estsup.rule.check")}</button>
+        <button type="button" className="btn-primary" disabled={!!bad || busy || (!!pv && !changes.length)} onClick={() => void apply()} data-rule-apply="">{pv ? t("estsup.rule.apply", { n: changes.length }) : t("estsup.rule.applyPlain")}</button></>}>
       <div className="space-y-3 text-small">
-        <label className="block"><span className="label">{t("estsup.rule.formula")}</span>
-          <input className="input w-full font-mono" value={text} aria-invalid={bad && text ? true : undefined} onChange={(e) => { setText(e.target.value); setPv(null); }} data-rule-formula="" /></label>
-        <label className="block max-w-[10rem]"><span className="label">{t("estsup.rule.coef")}</span>
-          <input className="input w-full" inputMode="decimal" value={coef} onChange={(e) => { setCoef(e.target.value); setPv(null); }} data-rule-coef="" /></label>
-        <p className="text-micro text-muted">{t("estsup.rule.words")}</p>
+        <label className="block max-w-[16rem]"><span className="label">{t("estsup.rule.coef")}</span>
+          <input autoFocus className="input w-full" inputMode="decimal" value={coef} aria-invalid={!(c > 0) ? true : undefined} onChange={(e) => { setCoef(e.target.value); setPv(null); }} data-rule-coef="" /></label>
+        {!custom ? <button type="button" className="btn-quiet px-0 underline underline-offset-2" onClick={() => setCustom(true)} data-rule-custom="">{t("estsup.rule.custom")}</button> : (
+          <>
+            <label className="block"><span className="label">{t("estsup.rule.formula")}</span>
+              <input className="input w-full font-mono" value={text} aria-invalid={bad && text ? true : undefined} onChange={(e) => { setText(e.target.value); setPv(null); }} data-rule-formula="" /></label>
+            <p className="text-micro text-muted">{t("estsup.rule.words")}</p>
+          </>
+        )}
         {bad && text && <p className="text-bad-text" role="alert">{bad}</p>}
         {live?.price != null && sample && <p data-rule-example="">{t("estsup.rule.example", { name: sample.name, buy: eur(sample.cost), sell: eur(live.price) })}</p>}
         {pv && (
@@ -149,7 +167,7 @@ export function RollCutCells({ x, canCost, ro, onItem }: { x: CatalogRow; canCos
     <td className="w-28 px-2 align-top" data-col={k}>
       {none ? <span className="text-muted">—</span> : (
         <>
-          <div className="text-right tabular-nums" title={t("estsup.sellPrice")}>{sell !== null ? eur(sell) : "—"}</div>
+          <div className="text-right tabular-nums" title={t("estsup.sellPrice")}>{sell !== null ? eur(sell) : k === "cut" && buy === null ? <span className="text-muted" data-no-cut="">{t("estsup.notInPrice")}</span> : "—"}</div>
           {k === "cut" && buy === null && roll !== null && <div className="text-right text-micro text-muted" data-cut-missing="">{t("estsup.noCut")}</div>}
           {canCost && <NumCell label={`${t("estsup.buy")}: ${k === "roll" ? t("estsup.col.roll") : t("estsup.col.cut")}`} money disabled={ro} value={buy} onChange={(v) => { if (v !== buy) void save(k, v); }} />}
         </>

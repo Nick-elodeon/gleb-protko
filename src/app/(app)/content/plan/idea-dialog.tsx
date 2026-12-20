@@ -57,7 +57,7 @@ export function IdeaDialog({ it, businesses, canWrite, busy, onClose, onReload, 
     <Dialog open onClose={onClose} focusTitle title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${proposal ? t("content.proposals.word") : IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
         <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>
-        {dirty && <button className="btn-primary min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
+        {dirty && <button className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
       </> : <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>}>
       <div className="space-y-3 text-sm">
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.tema")}</span><input className="input" value={title} maxLength={200} disabled={!canWrite || used} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -144,7 +144,7 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
       {status === "failed" && <p role="alert" className="text-sm text-bad-text">{t("content.realise.status.failed")}{st?.message ? ` — ${st.message}` : ""}</p>}
       {(status === "ready" || status === "published") && <p className="text-sm font-semibold">{status === "published" ? t("content.realise.status.published") : t("content.realise.status.ready")}</p>}
       <div className="flex flex-wrap gap-2">
-        {(status === "ready" || status === "published") && (st?.openHref ?? it.postId) && <Link className="btn-primary min-h-[44px] px-4" href={st?.openHref ?? `/content/posts/${it.postId}`} data-testid="idea-open-draft">{t("content.realise.openDraft")}</Link>}
+        {(status === "ready" || status === "published") && (st?.openHref ?? it.postId) && <Link className="btn-ghost min-h-[44px] px-4" href={st?.openHref ?? `/content/posts/${it.postId}`} data-testid="idea-open-draft">{t("content.realise.openDraft")}</Link>}
         {status === "working" && <Link className="btn-ghost min-h-[44px] px-4" href={realiseHref(it.id)}>{t("content.realise.showProgress")}</Link>}
         {canWrite && (status === "idle" || status === "failed") && (dirty
           ? <button type="button" className="btn-ghost min-h-[44px] px-4" disabled title={t("content.ieAnalyse.saveFirst")}>{t("content.realise.cta")}</button>
@@ -158,7 +158,7 @@ function RealiseBlock({ it, canWrite, dirty }: { it: IdeaView; canWrite: boolean
 /** A6: the analysis of the idea in its window — the scores with «?», or the button that makes them (and the state while it runs). */
 function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; dirty: boolean; busy: string | null; onAnalyse: () => void }) {
   const button = () => (
-    <button type="button" className="btn-quiet px-3" disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
+    <button type="button" className="btn-ghost px-3" disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
       {busy === "analyse" ? "…" : t("content.ieAnalyse.button")}
     </button>
   );

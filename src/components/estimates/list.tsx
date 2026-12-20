@@ -33,6 +33,11 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
   const pk = usePickedPhotos();
   const area = useRef<HTMLTextAreaElement>(null);
 
+  // autofocus only with a mouse/keyboard: on a phone it would pop the keyboard up and cover the list
+  useEffect(() => {
+    if (typeof window !== "undefined" && !window.matchMedia("(pointer: coarse)").matches) area.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (first) { setFirst(false); return; }
     const h = setTimeout(async () => {
@@ -73,7 +78,7 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
           <h2 className="text-title">{t("estimates.ui.makeTitle")}</h2>
           <p className="mt-1 text-small text-muted">{t("estimates.ui.fillHintList")}</p>
           <div className="relative mt-3">
-            <textarea ref={area} autoFocus className="input min-h-[120px] pb-14 text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
+            <textarea ref={area} className="input min-h-[120px] pb-14 text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && (text.trim().length >= 3 || pk.photos.length)) void create(true); }} />
             <MicButton browser corner showOff business="homestory" onText={dict.onText} onInterim={dict.onInterim} disabled={!!busy} />
@@ -105,7 +110,10 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
       </div>
 
       {items.length === 0 ? (
-        <div className="card p-8 text-center text-small text-muted">{q ? t("estimates.ui.nothingFound") : t("estimates.ui.empty")}</div>
+        <div className="card p-8 text-center text-small text-muted">
+          <p>{q ? t("estimates.ui.nothingFound") : t("estimates.ui.empty")}</p>
+          {!q && <button type="button" className="btn-ghost mt-4 min-h-[44px]" onClick={() => { area.current?.scrollIntoView({ block: "center" }); area.current?.focus(); }}>{t("estimates.ui.createFirst")}</button>}
+        </div>
       ) : (
         <div className="card divide-y divide-line">
           {items.map((e) => (

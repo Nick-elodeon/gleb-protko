@@ -14,7 +14,7 @@ import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS, type BlockKind, type CatalogKind, type EstimateRules } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
 import { PriceImport } from "./price-import";
-import { ChangedMark, PriceFx, RollCutCells, SupplierPanel, type Rules } from "./supplier-price";
+import { ChangedMark, PriceFx, RollCutCells, SupplierPanel, noSellPrice, type Rules } from "./supplier-price";
 import { DEFAULT_SMART_RULES } from "@/lib/estimates/smart/rules";
 import { TULLE_HALF } from "@/lib/estimates/ux-chips";
 import { t } from "@/i18n";
@@ -41,6 +41,9 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
   const reloadItems = async () => { try { setItems((await api<{ items: CatalogRow[] }>("/api/estimates/catalog")).items); } catch (e) { toast.error(e); } };
   const [tab, setTab] = useState<Tab>("fabric");
   const [q, setQ] = useState("");
+  /** Filter of the fabric table: one supplier («Angelo ×») and / or only the rows with no sell price. */
+  const [supFilter, setSupFilter] = useState<string | null>(null);
+  const [noSellOnly, setNoSellOnly] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
   const ro = !canWrite;
 
@@ -93,11 +96,14 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
   const rows = useMemo(() => {
     const n = q.trim().toLowerCase();
     return items.filter((x) => kinds[tab].includes(x.kind) && (showRemoved || x.active)
+      && (tab !== "fabric" || ((!supFilter || x.data.supplier === supFilter) && (!noSellOnly || noSellPrice(x))))
       && (!n || x.name.toLowerCase().includes(n) || arr(x.data.aliases).some((a) => a.toLowerCase().includes(n)) || String(x.data.section ?? "").toLowerCase().includes(n)));
-  }, [items, tab, q, showRemoved]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, tab, q, showRemoved, supFilter, noSellOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const TABS: [Tab, string][] = [["fabric", t("estimates.prices.tFabric")], ["tape", t("estimates.prices.tTape")], ["service", t("estimates.prices.tService")], ["tkalns", "Tkalns"], ["roman", t("estimates.prices.tRoman")],
     ["rates", t("estimates.prices.tRates")], ["montage", t("estimates.prices.tMontage")], ["delivery", t("estimates.prices.tDelivery")]];
+  const noSellCount = useMemo(() => items.filter((x) => x.kind === "fabric" && x.active && noSellPrice(x)).length, [items]);
+  const supLabel = (k: string) => supRules[k]?.label ?? k.charAt(0).toUpperCase() + k.slice(1);
   const catalogTab = ["fabric", "tape", "service", "tkalns", "roman"].includes(tab);
   const removeBtn = (x: CatalogRow) => ro ? null : x.active
     ? <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} title={t("estimates.ui.remove")} onClick={() => { if (window.confirm(t("estimates.prices.removeConfirm", { name: x.name }))) void patch(x.id, { active: false }); }}>✕</button>
@@ -140,7 +146,14 @@ export function PriceScreen({ initialItems, initialRules, initialSupplierRules =
       )}
 
 
-      {tab === "fabric" && <SupplierPanel items={items} rules={supRules} canWrite={canWrite && canCost} onRules={setSupRules} onItems={() => void reloadItems()} />}
+      {tab === "fabric" && <SupplierPanel items={items} rules={supRules} canWrite={canWrite && canCost} onRules={setSupRules} onItems={() => void reloadItems()} active={supFilter} onPick={setSupFilter} />}
+      {tab === "fabric" && (supFilter || noSellCount > 0) && (
+        <div className="flex flex-wrap items-center gap-2 text-small" data-table-filters="">
+          {supFilter && <button type="button" className="chip-btn rounded-full border border-ink bg-ink px-3 py-1 text-white" onClick={() => setSupFilter(null)} aria-label={t("estsup.chip.remove")} data-chip-supplier="">{supLabel(supFilter)} ×</button>}
+          {(noSellCount > 0 || noSellOnly) && <button type="button" aria-pressed={noSellOnly} onClick={() => setNoSellOnly((v) => !v)} data-chip-nosell=""
+            className={clsx("chip-btn rounded-full border px-3 py-1", noSellOnly ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>{t("estsup.chip.noSell", { n: noSellCount })}</button>}
+        </div>
+      )}
       {tab === "fabric" && (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[1200px] text-small">

@@ -24,6 +24,7 @@
   "shell.dateInput.pick": "Выбрать дату в календаре",
   "shell.errorView.chtoToPoshloNe": "Что-то пошло не так",
   "shell.errorView.kodSboya": "Код сбоя",
+  "shell.errorView.nazoviteKod": "Назовите этот код — найдём причину",
   "shell.errorView.naGlavnuyu": "На главную",
   "shell.errorView.poprobovatSnova": "Попробовать снова",
   "shell.errorView.ssylkaUstarelaIliAdres": "Ссылка устарела или адрес набран с ошибкой. Всё нужное можно найти в списке разделов.",

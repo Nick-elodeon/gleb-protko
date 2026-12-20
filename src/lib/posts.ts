@@ -468,7 +468,7 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   // draft/rejected with a finished render may be approved directly (the owner changed his mind, or edited a draft by hand)
   const okStatus = ["ready", "pending_approval", "failed", "approved", "scheduled"].includes(post.status)
     || (["draft", "rejected"].includes(post.status) && post.outputAssetIds.length > 0);
-  if (!okStatus) throw new UserError(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`, 409);
+  if (!okStatus) throw new UserError(["approved", "scheduled"].includes(post.status) ? "Пост уже одобрен" : "Пост ещё готовится. Одобрить можно, когда он будет готов", 409);
   if (!post.outputAssetIds.length) throw new UserError("Пост ещё готовится. Подождите минуту и нажмите ещё раз.", 409);
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);

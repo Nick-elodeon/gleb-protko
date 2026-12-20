@@ -24,6 +24,7 @@
   "shell.dateInput.pick": "Izvēlēties datumu kalendārā",
   "shell.errorView.chtoToPoshloNe": "Kaut kas nogāja greizi",
   "shell.errorView.kodSboya": "Kļūdas kods",
+  "shell.errorView.nazoviteKod": "Nosauciet šo kodu — atradīsim cēloni",
   "shell.errorView.naGlavnuyu": "Uz sākumu",
   "shell.errorView.poprobovatSnova": "Mēģināt vēlreiz",
   "shell.errorView.ssylkaUstarelaIliAdres": "Saite ir novecojusi vai adrese ievadīta nepareizi. Visu vajadzīgo var atrast sadaļu sarakstā.",

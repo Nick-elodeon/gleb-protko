@@ -179,6 +179,7 @@
   "estimates.ui.duplicate": "Dublēt",
   "estimates.ui.duplicated": "Tāmes kopija izveidota",
   "estimates.ui.early": "Priekšlaicīga izpilde",
+  "estimates.ui.createFirst": "Izveidot pirmo tāmi",
   "estimates.ui.empty": "Tāmju vēl nav. Izveidojiet pirmo: tukšu vai no apraksta.",
   "estimates.ui.estimateN": "Tāme Nr.{number}",
   "estimates.ui.fActive": "Darbā",

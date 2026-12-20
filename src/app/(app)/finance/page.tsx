@@ -115,10 +115,10 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
           {debtRows.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-body" data-debts-strip>
               <span>Должны: <b>{eur(sumCents(debtRows.map((d) => d.debtCents)))}</b> · заказов: <b>{debtRows.length}</b></span>
-              {isOwner && remindable > 0 && <RemindDebtsButton n={remindable} className="btn-primary ml-auto" />}
+              {isOwner && remindable > 0 && <RemindDebtsButton n={remindable} className="btn-ghost ml-auto" />}
             </div>
           )}
-          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ и нажмите «Принять оплату». Нет в списке: откройте «Заказы».</p>}
+          {sp.pay === "1" && canPay && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ и нажмите «Принять оплату». Нет в списке: откройте «Заказы».</p>}
           {v2 && <p className="mb-3 text-xs text-muted" data-owed-caption>{numCaption(owed)}</p>}
           {(v2 ? owed.items.length : debtRows.length) === 0 ? <Empty title="Долгов нет" text="Все заказы и счета оплачены полностью." /> : (
             <ul className="card divide-y divide-line">

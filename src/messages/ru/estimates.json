@@ -179,6 +179,7 @@
   "estimates.ui.duplicate": "Дублировать",
   "estimates.ui.duplicated": "Копия сметы создана",
   "estimates.ui.early": "Досрочное выполнение",
+  "estimates.ui.createFirst": "Создать первую смету",
   "estimates.ui.empty": "Смет пока нет. Создайте первую: пустую или из описания.",
   "estimates.ui.estimateN": "Смета №{number}",
   "estimates.ui.fActive": "Рабочие",

@@ -51,18 +51,23 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   const tabs = <Tabs active={`?p=${pipe.key}`} items={pipes.map((p) => ({ href: `?p=${p.key}`, label: p.label, count: openByPipe.find((r) => r.business === p.business && r.pk === p.key)?.n ?? 0 }))} />;
   const stageLabel = (stage: string) => pipe.stages.find((s) => `${pipe.key}:${s.key}` === stage)?.label ?? stage.split(":")[1] ?? stage;
   const views = (
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t("orders.bitrix.deals.viewLabel")}>
-      <Link href={`?p=${pipe.key}`} className={sp.view === "list" ? "btn-ghost min-h-[40px]" : "btn-primary min-h-[40px]"}>{t("orders.bitrix.deals.board")}</Link>
-      <Link href={`?p=${pipe.key}&view=list`} className={sp.view === "list" ? "btn-primary min-h-[40px]" : "btn-ghost min-h-[40px]"}>{t("orders.bitrix.deals.list")}</Link>
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+      <div className="inline-flex rounded-[10px] border border-line bg-stone p-0.5" role="group" aria-label={t("orders.bitrix.deals.viewLabel")}>
+      <Link href={`?p=${pipe.key}`} aria-current={sp.view === "list" ? undefined : "page"} className={sp.view === "list" ? "btn min-h-[40px] text-muted hover:text-ink" : "btn min-h-[40px] bg-white text-ink shadow-sm"}>{t("orders.bitrix.deals.board")}</Link>
+      <Link href={`?p=${pipe.key}&view=list`} aria-current={sp.view === "list" ? "page" : undefined} className={sp.view === "list" ? "btn min-h-[40px] bg-white text-ink shadow-sm" : "btn min-h-[40px] text-muted hover:text-ink"}>{t("orders.bitrix.deals.list")}</Link>
+      </div>
       {ext && <Pill tone="info">{t("orders.bitrix.fromBitrix")}</Pill>}
     </div>
   );
   const header = (
     <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{pipe.label}: {t("clients.deals.vRaboteNa", { length: openAgg.n })}<Money short value={openAgg.sum} />{t("clients.deals.vyigrano", { length: wonAgg.n })}</> : <>{pipe.label}: {t("clients.deals.vRaboteVyigrano", { length: openAgg.n, length2: wonAgg.n })}</>}
-      actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">{t("clients.common.novyyKontakt")}</Link>} />
+      actions={<>
+        <Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">{t("clients.common.novyyKontakt")}</Link>
+        {!sp.new && <Link href={`/crm/deals?new=1&p=${pipe.key}`} className="btn-primary min-h-[44px]">{t("clients.dealActions.novayaSdelka")}</Link>}
+      </>} />
   );
 
-  const newDeal = (
+  const newDeal = !sp.new ? null : (
     <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new}
       options={pipes.flatMap((p) => { const f = p.stages.find((s) => s.semantics === "process"); return f ? [{ key: p.key, business: p.business, label: p.label, first: f.key }] : []; })} />
   );
@@ -84,10 +89,10 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
         {tabs}
         {views}
         <nav className="mb-3 flex flex-wrap gap-1.5" aria-label={t("orders.bitrix.deals.stages")}>
-          <Link href={`?p=${pipe.key}&view=list`} className={!stageFilter ? "btn-primary min-h-[36px] px-3 text-sm" : "btn-ghost min-h-[36px] px-3 text-sm"}>{t("orders.bitrix.deals.allStages")} <span className="num">{byStage.reduce((a, r) => a + r.n, 0)}</span></Link>
+          <Link href={`?p=${pipe.key}&view=list`} className={!stageFilter ? "btn-ghost min-h-[36px] !border-ink px-3 text-sm" : "btn-ghost min-h-[36px] px-3 text-sm"}>{t("orders.bitrix.deals.allStages")} <span className="num">{byStage.reduce((a, r) => a + r.n, 0)}</span></Link>
           {pipe.stages.map((s) => {
             const a = agg((r) => r.stage === `${pipe.key}:${s.key}`);
-            return <Link key={s.key} href={`?p=${pipe.key}&view=list&s=${s.key}`} className={stageFilter === `${pipe.key}:${s.key}` ? "btn-primary min-h-[36px] px-3 text-sm" : "btn-ghost min-h-[36px] px-3 text-sm"}>{s.label} <span className="num">{a.n}</span>{totals && a.sum > 0 && <> · <Money value={a.sum} /></>}</Link>;
+            return <Link key={s.key} href={`?p=${pipe.key}&view=list&s=${s.key}`} className={stageFilter === `${pipe.key}:${s.key}` ? "btn-ghost min-h-[36px] !border-ink px-3 text-sm" : "btn-ghost min-h-[36px] px-3 text-sm"}>{s.label} <span className="num">{a.n}</span>{totals && a.sum > 0 && <> · <Money value={a.sum} /></>}</Link>;
           })}
         </nav>
         {rows.length === 0 ? <p className="text-sm text-muted">{t("clients.deals.pokaNet")}</p> : (

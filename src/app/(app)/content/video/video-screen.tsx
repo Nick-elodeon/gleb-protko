@@ -21,10 +21,14 @@ import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import type { VideoJobView } from "@/lib/video-editor/video-job";
 import { adviceFor, aheadOf, JOBS_KEY, kindOfFile, knownStage, LAST_BIZ_KEY, mediaUrl, offerFor, pickBusiness, readStoredJobs, type AdviceKey, type JobMode, type ScreenKind, type StoredJob } from "@/lib/video-editor/video-screen";
 import { PublishSheet } from "./publish-sheet";
+import { BrandStylePreview, useBrandCard } from "@/components/content/brand-style-card";
+import { summaryOf, type StyleSummary } from "@/lib/content/brand-card";
 
 type Lang = "lv" | "ru" | "en";
 type BizId = "polar" | "homestory";
-type Props = { businesses: Array<{ id: BizId; name: string }>; languages?: Record<string, Lang>; preferred?: JobMode | null };
+type Props = { businesses: Array<{ id: BizId; name: string }>; languages?: Record<string, Lang>; preferred?: JobMode | null;
+  /** the brand style of each business in short (thumbnails of the style chips); the full pack opens in the card on a tap */
+  styles?: Partial<Record<BizId, StyleSummary>> };
 
 type Entry = { key: string; file: File; name: string; bytes: number; kind: ScreenKind; duration: number | null; state: "queued" | "up" | "done" | "err"; pct: number; error?: string; materialId?: string; assetId?: string };
 type JobBody = Record<string, unknown>;
@@ -63,8 +67,10 @@ function stageText(s: string | undefined): string {
 }
 const langName = (l: Lang) => (l === "ru" ? t("video.screen.lang.ru") : l === "lv" ? t("video.screen.lang.lv") : t("video.screen.lang.en"));
 
-export function VideoScreen({ businesses, languages, preferred = null }: Props) {
+export function VideoScreen({ businesses, languages, preferred = null, styles: stylesProp }: Props) {
   const router = useRouter();
+  const [styles, setStyles] = useState(stylesProp ?? {});
+  const card = useBrandCard({ businessName: (b) => businesses.find((x) => x.id === b)?.name, onSaved: (b, pack) => { setStyles((x) => ({ ...x, [b]: summaryOf(pack) })); router.refresh(); } });
   const pickInput = useRef<HTMLInputElement>(null);
   const [business, setBusiness] = useState<BizId>(businesses[0].id);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -343,6 +349,10 @@ export function VideoScreen({ businesses, languages, preferred = null }: Props) 
                 </div>
               )}
 
+              {offer.videos > 0 && mode && (
+                <StylePicker mode={mode} view={styles[business]} styleId={styleId} onPick={setStyleId} onOpen={() => card.show(business)} sample={brief} />
+              )}
+
               <details className="card px-4 py-3" data-testid="video-more">
                 <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">{t("video.screen.more")}</summary>
                 <div className="grid gap-3 pb-2 pt-1 sm:grid-cols-2">
@@ -365,12 +375,6 @@ export function VideoScreen({ businesses, languages, preferred = null }: Props) 
                       </select>
                     </Field>
                   )}
-                  <Field label={t("video.screen.more.style")}>
-                    <select className="input min-h-[48px]" value={styleId ?? ""} onChange={(e) => setStyleId(e.target.value || null)}>
-                      <option value="">{t("video.screen.more.styleNone")}</option>
-                      {MONTAGE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                    </select>
-                  </Field>
                 </div>
               </details>
 
@@ -397,11 +401,44 @@ export function VideoScreen({ businesses, languages, preferred = null }: Props) 
         </section>
       )}
 
+      {card.element}
       {pubJob?.view?.result && (
         <PublishSheet open onClose={() => setPublishFor(null)} business={pubJob.business} assetId={pubJob.view.result.assetId}
           projectId={pubJob.view.result.projectId} sourceAssetId={pubJob.sourceAssetId} />
       )}
     </div>
+  );
+}
+
+/**
+ * «Стиль»: montage — chips (the brand style first + the presets), each with a thumbnail in the brand's colours and fonts; a tap picks, a tap on
+ * the picked one (and the link under them) opens the brand style card. Captions — one line that opens the same card.
+ */
+export function StylePicker({ mode, view, styleId, onPick, onOpen, sample }: { mode: JobMode; view?: StyleSummary; styleId: string | null; onPick: (id: string | null) => void; onOpen: () => void; sample: string }) {
+  const sel = MONTAGE_PRESETS.find((p) => p.id === styleId) ?? null;
+  const open = (
+    <button type="button" className="link text-small font-semibold" onClick={onOpen} data-testid="video-style-open">{t("video.screen.style.open", { label: view?.label ?? t("video.screen.style.brand") })}</button>
+  );
+  if (mode === "captions") return <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="video-style-captions">{view && <div className="w-12 shrink-0"><BrandStylePreview view={view} sample="Aa" compact /></div>}<div className="min-w-0 flex-1"><p className="text-body">{t("video.screen.style.captionsLine")}</p>{open}</div></div>;
+  return (
+    <section className="card space-y-3 p-4" data-testid="video-styles" aria-label={t("video.screen.style.title")}>
+      <div><h3 className="h2">{t("video.screen.style.title")}</h3><p className="text-small text-muted">{t("video.screen.style.sub")}</p></div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={t("video.screen.style.title")}>
+        {MONTAGE_PRESETS.map((pr) => {
+          const on = styleId === pr.id;
+          return (
+            <button key={pr.id} type="button" role="radio" aria-checked={on} data-testid={`video-style-${pr.id}`}
+              onClick={() => (on ? onOpen() : onPick(pr.id))} title={on ? t("video.screen.style.tapOpen") : pr.label}
+              className={clsx("flex min-h-[64px] items-center gap-2 rounded-xl border p-2 text-left", on ? "border-primary bg-primary/10" : "border-line bg-white hover:bg-stone-2")}>
+              <span className="w-10 shrink-0">{view ? <BrandStylePreview view={view} sample={pr.id === "brand" ? "Aa" : pr.label.split(" ")[0] ?? "Aa"} compact /> : <span className="block h-12 rounded-lg bg-stone" aria-hidden="true" />}</span>
+              <span className="min-w-0 text-small font-semibold leading-tight">{pr.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-small text-muted" data-testid="video-style-what">{sel ? t("video.screen.style.what", { text: sel.request.split(/(?<=[.!?])\s/u)[0] ?? "" }) : t("video.screen.style.none")}</p>
+      <div className="flex flex-wrap items-center gap-3">{open}{sel && <button type="button" className="btn-quiet min-h-[40px] text-small" onClick={() => onPick(null)} data-testid="video-style-clear">{t("video.screen.style.clear")}</button>}</div>
+    </section>
   );
 }
 

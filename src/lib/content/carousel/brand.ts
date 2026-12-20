@@ -13,7 +13,7 @@ import { DEFAULT_BRAND, HOMESTORY_BRAND } from "@/lib/brand-defaults";
 import { withTx, mutate, diff, type Actor } from "@/lib/mutate";
 import { UserError } from "@/lib/crm/errors";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
-import { resolveStylePack, packPaletteList, stylePackOverrides, STYLE_PACK_VERSION, type StylePack } from "@/lib/content/style-pack";
+import { resolveStylePack, packPaletteList, stylePackOverrides, deepMerge, StylePackSchema, STYLE_PACK_VERSION, type StylePack } from "@/lib/content/style-pack";
 import { learnStateOf, appliedLearned } from "@/lib/content/style-learn";
 import { brandDesignOf, savedStylesOf, styleTextOf, type BrandDesign, type SavedStyle } from "./design";
 
@@ -157,6 +157,13 @@ export async function saveKit(business: Business, input: unknown, actor: Actor):
   }
   if (patch.stylePack !== undefined) {
     const learned = learnedBaseOf(before);
+    // a section that is not valid is refused with its reason (it used to be dropped silently, and the owner's earlier edit of it with it)
+    const current = stylePackOf(business, before);
+    for (const [k, v] of Object.entries(patch.stylePack)) {
+      if (k === "version" || k === "label" || k === "provisional") continue;
+      const ok = StylePackSchema.safeParse(deepMerge(current, { [k]: v }));
+      if (!ok.success) { const i = ok.error.issues[0]; throw new UserError(`Стиль не сохранён: «${i?.path.join(".") ?? k}» — ${i?.message ?? "недопустимое значение"}.`, 422); }
+    }
     const merged = resolveStylePack(business, { ...((before.kitAssets as { stylePack?: Record<string, unknown> }).stylePack ?? {}), ...patch.stylePack }, learned);
     set.kitAssets = { ...before.kitAssets, ...(set.kitAssets ?? {}), stylePack: { ...stylePackOverrides(business, merged, learned), version: STYLE_PACK_VERSION } };
   }

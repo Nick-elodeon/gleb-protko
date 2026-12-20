@@ -4,6 +4,8 @@ import { api, errorMessage } from "@/lib/api-client";
 import { applyEdl, EdlSchema, type Edl } from "@/lib/video-editor/edl";
 import type { Ed } from "./ed";
 import { t as tl } from "@/i18n";
+import { useRouter } from "next/navigation";
+import { useBrandCard } from "@/components/content/brand-style-card";
 
 type Result = { mode: "ai" | "manual"; edl: Edl; issues?: string[]; text?: string; framesSent: number; framesRefused: number };
 function plural(n: number, one: string, few: string, many: string) {
@@ -40,6 +42,8 @@ async function sampleFrames(file: File, duration: number, max = 64): Promise<{ t
 
 /** «ИИ-монтаж»: Claude proposes the cut (EDL) in the brand style; the person edits the draft and applies it to the project. */
 export function EdlPanel({ ed }: { ed: Ed }) {
+  const router = useRouter();
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: ed.proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
   const [goal, setGoal] = useState("");
   const [format, setFormat] = useState<keyof typeof FORMATS>((ed.proj.frame?.format && ed.proj.frame.format !== "source" ? ed.proj.frame.format : ed.brandStyle.frame.format === "source" ? "reel" : ed.brandStyle.frame.format) as keyof typeof FORMATS);
   const [frames, setFrames] = useState(true);
@@ -85,6 +89,9 @@ export function EdlPanel({ ed }: { ed: Ed }) {
     <div className="space-y-4" data-testid="edl-panel">
       <section className="card space-y-2 p-3">
         <h3 className="h2">{tl("content.panelEdl.iiMontazh")}</h3>
+        <p className="text-sm" data-testid="edl-style">{tl("content.brandCard.edlStyle")}{" "}
+          <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(ed.project.business)} data-testid="edl-style-open">{ed.brandStyle.label}</button></p>
+        {card.element}
         <p className="text-xs text-muted">{tl("content.panelEdl.iiChitaetRasshifrovkuI")}</p>
         <p className="text-xs text-muted">{tl("content.panelEdl.esliRazreshiteIiPosmotrit")}</p>
         <label className="block"><span className="label">{tl("content.panelEdl.zadachaRolikaNeobyazatelno")}</span>

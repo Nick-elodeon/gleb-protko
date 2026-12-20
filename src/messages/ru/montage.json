@@ -550,5 +550,15 @@
   "montage.preview.photoFull": "Уже выбрано {n} фото: уберите одно, чтобы выбрать другое.",
   "montage.preview.photo": "Фото",
   "montage.preview.busy": "Сейчас идёт сборка: выбор не меняется.",
-  "montage.preview.readOnly": "Только просмотр: менять ролик нельзя."
+  "montage.preview.readOnly": "Только просмотр: менять ролик нельзя.",
+  "montage.start.mineCancel": "Отмена",
+  "montage.start.mineDeleteAria": "Удалить стиль «{name}»",
+  "montage.start.mineRename": "Переименовать",
+  "montage.start.mineRenameAria": "Переименовать стиль «{name}»",
+  "montage.start.mineRenameOk": "Готово",
+  "montage.start.mineRenameTaken": "Стиль с таким названием уже есть. Выберите другое название.",
+  "montage.start.scriptWhyHidden": "Поле сценария скрыто: видео взято из «Материалов», а сценарий и расшифровку можно дать только к видео с этого устройства. Загрузите файл с устройства, если нужен свой текст.",
+  "montage.start.styleLine": "Стиль бренда: {label}.",
+  "montage.start.styleOpen": "Посмотреть и изменить стиль",
+  "montage.start.styleOpenAria": "Открыть стиль бренда {name}: посмотреть и изменить"
 }

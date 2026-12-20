@@ -47,8 +47,6 @@
   "video.screen.more.auto": "Определить самому",
   "video.screen.more.main": "Основное видео (где говорят)",
   "video.screen.more.mainAuto": "Выбрать самому",
-  "video.screen.more.style": "Стиль монтажа",
-  "video.screen.more.styleNone": "Без стиля",
   "video.screen.lang.ru": "Русский",
   "video.screen.lang.lv": "Латышский",
   "video.screen.lang.en": "Английский",
@@ -127,5 +125,18 @@
   "video.screen.pub.err.noPlatform": "Отметьте хотя бы одну сеть.",
   "video.screen.pub.err.noTime": "Выберите дату и время.",
   "video.screen.pub.err.tooSoon": "Выберите время не раньше чем через {min} минут или нажмите «Сейчас».",
-  "video.screen.pub.infoFailed": "Не удалось узнать, какие сети подключены: {why}"
+  "video.screen.pub.infoFailed": "Не удалось узнать, какие сети подключены: {why}",
+  "video.screen.pub.cantDecideOpen": "Открыть «Решения»",
+  "video.screen.pub.noSlotPick": "Выбрать время самому",
+  "video.screen.pub.noSlotSchedule": "Настроить расписание",
+  "video.screen.pub.noSlotWhy": "в расписании не осталось времени на ближайшие дни.",
+  "video.screen.style.brand": "Стиль бренда",
+  "video.screen.style.captionsLine": "Титры будут в стиле бренда: шрифт, цвет и высота как в карточке стиля.",
+  "video.screen.style.clear": "Без стиля",
+  "video.screen.style.none": "Стиль не выбран: монтаж пойдёт по вашему тексту и цветам бренда.",
+  "video.screen.style.open": "Посмотреть и изменить: {label}",
+  "video.screen.style.sub": "Нажмите, чтобы выбрать. Нажмите на выбранный, чтобы увидеть и изменить стиль бренда.",
+  "video.screen.style.tapOpen": "Выбран. Нажмите, чтобы открыть стиль бренда",
+  "video.screen.style.title": "Стиль монтажа",
+  "video.screen.style.what": "Что это: {text}"
 }

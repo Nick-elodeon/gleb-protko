@@ -28,7 +28,8 @@ import { wordsFromPaste } from "@/lib/video-editor/transcript";
 import { withWords } from "@/lib/video-editor/engine";
 import type { MontageProject, Palette, MontageStyle } from "@/lib/montage/types";
 import { Icon } from "@/components/ui";
-import { applySavedStyle, readSavedStyles, type SavedStyle } from "@/lib/video-editor/saved-styles";
+import { applySavedStyle, deleteSavedStyle, readSavedStyles, renameSavedStyle, type SavedStyle } from "@/lib/video-editor/saved-styles";
+import { useBrandCard } from "@/components/content/brand-style-card";
 import { t } from "@/i18n";
 import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-editor/speech-source";
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
@@ -127,6 +128,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [restored, setRestored] = useState(false);
   const [saved, setSaved] = useState<SavedStyle[]>([]);
   const [savedPick, setSavedPick] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameTo, setRenameTo] = useState("");
+  const [renameErr, setRenameErr] = useState("");
+  const card = useBrandCard({ businessName: (b) => businesses.find((x) => x.id === b)?.name, onSaved: () => router.refresh() });
   /** the person's taps on the line «что будет сделано» (a link «+ Создать → Только титры» starts as captions only) */
   const [overrides, setOverrides] = useState<IntentOverrides>(() => (pre?.mode === "captions" ? { whole: true, wholeAt: 0, plaques: false, broll: false } : {}));
   /** the AI reading of the text (null = not asked / not back yet); `for` = the text it was read from */
@@ -670,6 +675,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
                 className={clsx("chip min-h-[36px] border px-3 text-sm", styleId === pr.id ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2")}>{pr.label}</button>
             ))}
           </div>
+          <p className="text-xs text-muted" data-testid="start-style-line">{t("montage.start.styleLine", { label: defaults[business]?.label ?? "" })}{" "}
+            <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(business)} data-testid="start-style-open">{t("montage.start.styleOpen")}</button></p>
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
@@ -723,28 +730,51 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
               {businesses.map((b) => {
                 const st = style(b.id), on = business === b.id;
                 return (
-                  <button key={b.id} type="button" role="radio" aria-checked={on} data-testid={`start-style-${b.id}`} disabled={running}
-                    className={clsx("flex min-h-[72px] flex-col items-start gap-1 rounded-xl border p-3 text-left", on ? "border-ink ring-2 ring-ink" : "border-line hover:bg-stone")}
-                    onClick={() => setBusiness(b.id)}>
-                    <span className="flex w-full items-center gap-2">
+                  <div key={b.id} className={clsx("flex flex-col rounded-xl border", on ? "border-ink ring-2 ring-ink" : "border-line")}>
+                    <button type="button" role="radio" aria-checked={on} data-testid={`start-style-${b.id}`} disabled={running}
+                      className="flex min-h-[48px] w-full items-center gap-2 rounded-t-xl p-3 text-left hover:bg-stone" onClick={() => setBusiness(b.id)}>
                       <b className="flex-1">{b.name}</b>
-                      {st?.palette && <span className="flex gap-1" aria-hidden="true">{[st.palette.dark, st.palette.accent, st.palette.light].map((c, k) => <i key={k} className="h-5 w-5 rounded-md border border-line" style={{ background: c }} />)}</span>}
                       {on && <Icon name="check" className="h-4 w-4" />}
-                    </span>
-                    <span className="text-xs text-muted">{[defaults[b.id]?.label, st?.fontFamily ? firstFamily(st.fontFamily) : ""].filter(Boolean).join(" · ")}</span>
-                  </button>
+                    </button>
+                    {/* the style itself is its own tap: it opens the card (what is inside, change it); picking the business stays above */}
+                    <button type="button" data-testid={`start-style-open-${b.id}`} onClick={() => card.show(b.id)}
+                      className="flex min-h-[48px] w-full flex-col items-start gap-1 rounded-b-xl border-t border-line p-3 text-left hover:bg-stone" aria-label={t("montage.start.styleOpenAria", { name: b.name })}>
+                      <span className="flex w-full items-center gap-2">
+                        {st?.palette && <span className="flex gap-1" aria-hidden="true">{[st.palette.dark, st.palette.accent, st.palette.light].map((c, k) => <i key={k} className="h-5 w-5 rounded-md border border-line" style={{ background: c }} />)}</span>}
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted">{[defaults[b.id]?.label, st?.fontFamily ? firstFamily(st.fontFamily) : ""].filter(Boolean).join(" · ")}</span>
+                        <span className="shrink-0 text-xs font-semibold text-primary">{t("montage.start.styleOpen")}</span>
+                      </span>
+                    </button>
+                  </div>
                 );
               })}
             </div>
           </div>
           {mine.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="start-saved-styles">
+            <div className="space-y-1.5 text-sm" data-testid="start-saved-styles">
               <span className="text-muted">{t("montage.start.mine")}</span>
-              {mine.map((x) => (
-                <button key={x.name} type="button" aria-pressed={savedPick === x.name} onClick={() => setSavedPick(savedPick === x.name ? null : x.name)}
-                  className={clsx("chip-btn inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3 font-semibold", savedPick === x.name ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>
-                  <i className="h-3 w-3 rounded-full border border-line" style={{ background: x.accent }} aria-hidden="true" />{x.name}</button>
-              ))}
+              <ul className="flex flex-wrap gap-2">
+                {mine.map((x) => (
+                  <li key={x.name} className="inline-flex items-center overflow-hidden rounded-full border border-line bg-white">
+                    {renaming === x.name ? (
+                      <form className="flex items-center gap-1 px-2" onSubmit={(e) => { e.preventDefault(); const r = renameSavedStyle(x.business, x.name, renameTo); if (!r) { setRenameErr(t("montage.start.mineRenameTaken")); return; } setSaved(r); if (savedPick === x.name) setSavedPick(renameTo.trim().slice(0, 60)); setRenaming(null); setRenameErr(""); }}>
+                        <input className="input !h-9 !w-40" value={renameTo} maxLength={60} autoFocus aria-label={t("montage.start.mineRenameAria", { name: x.name })} onChange={(e) => setRenameTo(e.target.value)} data-testid="start-saved-rename-input" />
+                        <button type="submit" className="btn-quiet min-h-[36px] !px-2" data-testid="start-saved-rename-ok">{t("montage.start.mineRenameOk")}</button>
+                        <button type="button" className="btn-quiet min-h-[36px] !px-2" onClick={() => { setRenaming(null); setRenameErr(""); }}>{t("montage.start.mineCancel")}</button>
+                      </form>
+                    ) : (
+                      <>
+                        <button type="button" aria-pressed={savedPick === x.name} onClick={() => setSavedPick(savedPick === x.name ? null : x.name)}
+                          className={clsx("chip-btn inline-flex min-h-[36px] items-center gap-2 px-3 font-semibold", savedPick === x.name ? "bg-ink text-white" : "hover:bg-stone")}>
+                          <i className="h-3 w-3 rounded-full border border-line" style={{ background: x.accent }} aria-hidden="true" />{x.name}</button>
+                        <button type="button" className="min-h-[36px] px-2 text-muted hover:text-ink" onClick={() => { setRenaming(x.name); setRenameTo(x.name); setRenameErr(""); }} aria-label={t("montage.start.mineRenameAria", { name: x.name })} data-testid="start-saved-rename">{t("montage.start.mineRename")}</button>
+                        <button type="button" className="min-h-[36px] px-2 text-muted hover:text-bad-text" onClick={() => { setSaved(deleteSavedStyle(x.business, x.name)); if (savedPick === x.name) setSavedPick(null); }} aria-label={t("montage.start.mineDeleteAria", { name: x.name })} data-testid="start-saved-delete"><Icon name="x" className="h-4 w-4" /></button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {renameErr && <p role="alert" className="text-xs text-bad-text">{renameErr}</p>}
             </div>
           )}
           {mainItem?.kind !== "material" && (<>
@@ -762,9 +792,11 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
             </div>
             <p className="text-xs text-muted">{t("montage.start.wp1.scriptOnlyMain")}</p>
           </>)}
+          {mainItem?.kind === "material" && <p className="text-xs text-muted" data-testid="start-script-why">{t("montage.start.scriptWhyHidden")}</p>}
           <button type="button" className="btn-ghost min-h-[44px]" disabled={running} onClick={() => void openMain("manual")} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
         </div>
       </details>
+      {card.element}
     </section>
   );
 }

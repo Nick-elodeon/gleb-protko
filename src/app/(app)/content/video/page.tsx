@@ -16,6 +16,7 @@ import { recentVideoMaterials } from "@/lib/video-editor/from-materials";
 import { speechWordCounts } from "@/lib/video-editor/speech-store";
 import { captionLangFromLink, speechLangFromLink } from "@/lib/video-editor/new-video";
 import { t } from "@/i18n";
+import { summaryOf } from "@/lib/content/brand-card";
 
 export const dynamic = "force-dynamic";
 
@@ -34,13 +35,14 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   const linked = sp.old === "1" || !!(sp.asset || sp.brief || sp.capLang || sp.speechLang || sp.lang);
   const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));
   const defaults = linked ? Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, { ...(await projectDefaults(b)), label: (await stylePackFor(b)).pack.label }] as const))) : {};
+  const styles = linked ? {} : Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, summaryOf((await stylePackFor(b)).pack)] as const)));
   const writable = new Set(businesses);
   const materials = linked && businesses.length ? await recentVideoMaterials(s, 300) : [];
   const speech = linked ? await speechWordCounts(materials.map((m) => m.assetId)).catch(() => new Map<string, number>()) : new Map<string, number>();
   return (
     <div className="space-y-5">
       {businesses.length > 0 && !linked ? (
-        <VideoScreen businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preferred={sp.mode === "captions" || sp.mode === "montage" ? sp.mode : null} />
+        <VideoScreen businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} styles={styles} preferred={sp.mode === "captions" || sp.mode === "montage" ? sp.mode : null} />
       ) : businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString(), speechWords: speech.get(m.assetId), ...(m.lost ? { lost: true } : {}) }))}

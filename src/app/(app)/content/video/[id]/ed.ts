@@ -23,6 +23,8 @@ export type Ed = {
   ai: EditorProps["ai"];
   brand: EditorProps["brand"];
   brandStyle: EditorProps["brandStyle"];
+  /** server URL of the source video (null when the project has none): the brand card shows the style on its first second */
+  sourceUrl?: string | null;
   file: File | null;
   /** the whole server copy is still downloading (owner 12.12: the player streams it meanwhile): its line, «Загружаю видео с сервера · 45 %» */
   sourceLoading: string;

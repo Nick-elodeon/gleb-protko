@@ -8,10 +8,12 @@ import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { EntriesPanel, type EntriesTab } from "./entries-panel";
 import { t as tl } from "@/i18n";
+import type { StylePack } from "@/lib/content/style-pack";
+import { BrandStyleEditor } from "@/components/content/brand-style-card";
 
 type Kit = { name: string; handle: string; address: string; websiteUrl: string | null; bookingUrl: string; palette: string[]; logoAssetId: string | null; tone: string; rules: string[]; forbiddenClaims: string; about: string; hashtags: string[];
   /** The brand style pack in force (summary only). */
-  style?: { label: string; provisional: boolean; palette: Record<string, string>; fonts: { heading: string; body: string }; voice: { coverFormula: string; slides: { min: number; max: number } }; video: { aspect: string; subtitles: { look: string } } };
+  style?: StylePack;
   styleCustomized?: boolean; styleOwnerSections?: string[]; aiNotes?: string };
 type Learned = {
   status: string; error: string | null; applied?: number | null; finishedAt: string | null;
@@ -23,6 +25,11 @@ type Item = { id: string; title: string; status: string; priceCents: number | nu
 type Counts = { candidate: number; active: number; hidden: number; gone: number; activePriced: number };
 const STATUS: Record<string, string> = { get candidate() { return tl("content.knowledgeView.kandidat"); }, get active() { return tl("content.knowledgeView.podtverzhden"); }, get hidden() { return tl("content.knowledgeView.skryt"); }, get gone() { return tl("content.knowledgeView.snyat"); } };
 const SRC_STATUS: Record<string, string> = { get idle() { return tl("content.knowledgeView.zhdet"); }, get crawling() { return tl("content.knowledgeView.idetObhod"); }, get done() { return tl("content.knowledgeView.gotovo"); }, get failed() { return tl("content.knowledgeView.oshibka"); } };
+
+const READY_JUMP: Record<string, { tab: "brand" | "catalog"; field?: string; href?: string } | undefined> = {
+  style: { tab: "brand", field: "k-p" }, voice: { tab: "brand", field: "k-r" }, context: { tab: "brand", field: "k-ab" }, contacts: { tab: "brand", field: "k-a" },
+  catalog: { tab: "catalog" }, publishing: { tab: "brand", href: "/settings/integrations" },
+};
 
 export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: boolean; initialTab?: string; business: "polar" | "homestory"; businesses: ("polar" | "homestory")[]; kit: Kit; readiness: Readiness; tones: { id: string; label: string; text: string }[]; sources: Source[]; items: Item[]; counts: Counts; logos: { id: string; key: string }[]; learned?: Learned }) {
   const router = useRouter();
@@ -98,6 +105,11 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
     const r = await api<{ profile: { name: string | null; description: string | null; themeColor: string | null; contacts: { address: string | null } } }>(`/api/content/brand${q}`, { method: "POST", body: { business: p.business, url: kit.websiteUrl ?? "" } });
     setKit((k) => ({ ...k, about: k.about || r.profile.description || "", address: k.address || r.profile.contacts.address || "", paletteText: k.paletteText || r.profile.themeColor || "" }));
   }, tl("content.knowledgeView.predlozheniyaSSaytaPodstavleny"));
+  /** a readiness item opens the place where it is fixed: its tab, then its field */
+  const jump = (to: typeof tab, field?: string) => {
+    setTab(to);
+    if (field) setTimeout(() => { const el = document.getElementById(field); el?.scrollIntoView?.({ block: "center", behavior: "smooth" }); el?.focus?.(); }, 60);
+  };
   const items = p.items.filter((i) => filter === "all" || i.status === filter);
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -107,8 +119,15 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
         {p.businesses.length > 1 && p.businesses.map((b) => <a key={b} href={`/content/knowledge?business=${b}`} className={clsx("chip border px-3 py-1.5", b === p.business ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</a>)}
         <span className={clsx("ml-auto text-sm font-bold", p.readiness.ready ? "text-ok-text" : "text-warn-text")} data-testid="readiness">{tl("content.knowledgeView.gotovnostIz", { done: p.readiness.done, required: p.readiness.required })}</span>
       </div>
-      <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-        {p.readiness.items.map((i) => <li key={i.key} className={clsx("rounded-lg border px-3 py-2 text-xs", i.done ? "border-ok/30 bg-ok/5" : "border-line bg-white")}><b>{i.done ? "✓" : "○"} {i.label}</b>{!i.done && <div className="text-muted">{i.hint}</div>}</li>)}
+      <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3" data-testid="readiness-items">
+        {p.readiness.items.map((i) => {
+          const to = READY_JUMP[i.key];
+          const body = <><b>{i.done ? "✓" : "○"} {i.label}</b>{!i.done && <div className="text-muted">{i.hint}{to ? <span className="ml-1 font-semibold text-primary">{tl("content.brandCard.readyDo")}</span> : null}</div>}</>;
+          const cls = clsx("block w-full rounded-lg border px-3 py-2 text-left text-xs", i.done ? "border-ok/30 bg-ok/5" : "border-line bg-white", !i.done && to && "hover:bg-stone-2");
+          return <li key={i.key}>{!i.done && to?.href ? <a href={to.href} className={cls} data-testid={`ready-${i.key}`}>{body}</a>
+            : !i.done && to ? <button type="button" className={cls} data-testid={`ready-${i.key}`} onClick={() => jump(to.tab, to.field)}>{body}</button>
+            : <div className={cls}>{body}</div>}</li>;
+        })}
       </ul>
       <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={tl("content.knowledgeView.razdely")}>
         {([["brand", tl("content.knowledgeView.firmennyyStil")], ["document", tl("content.knowledgeView.dokumenty")], ["rule", tl("content.knowledgeView.pravila")], ["lesson", tl("content.knowledgeView.uroki")], ["design", tl("content.knowledgeView.urokiDizayna")], ["catalog", tl("content.knowledgeView.katalog")], ...(p.editor ? [["fonts", tl("content.knowledgeView.shrifty")], ["photos", tl("content.knowledgeView.foto")]] as const : [])] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")}>{l}</button>)}
@@ -143,16 +162,19 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
             <div><label className="label" htmlFor="k-f">{tl("content.knowledgeView.chegoNelzyaObeschat")}</label><textarea id="k-f" className="input resize-y" rows={2} value={kit.forbiddenClaims} onChange={(e) => setKit({ ...kit, forbiddenClaims: e.target.value })} /></div>
             <div><label className="label" htmlFor="k-ab">{tl("content.knowledgeView.oBrendeZnakovDlya")}</label><textarea id="k-ab" className="input resize-y" rows={3} value={kit.about} onChange={(e) => setKit({ ...kit, about: e.target.value })} /></div>
           </div>
-          {p.kit.style && (
-            <div className="rounded-xl border border-line bg-stone-2/40 p-3 md:col-span-2" data-testid="brand-style">
-              <div className="flex flex-wrap items-center gap-2">
-                <b className="text-sm">{tl("content.knowledgeView.stilBrenda")}</b>
-                <span className="text-xs text-muted">{p.kit.style.label}{p.kit.styleCustomized ? tl("content.knowledgeView.estVashiPravki") : ""}</span>
-                <span className="ml-auto flex gap-1">{Object.entries(p.kit.style.palette).filter(([k]) => ["surface", "alt", "ink", "accent"].includes(k)).map(([k, c]) => <span key={k} className="h-5 w-5 rounded border border-line" style={{ background: c }} title={`${k} ${c}`} />)}</span>
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                {tl("content.knowledgeView.shriftyKaruselSlaydovVideo", { heading: p.kit.style.fonts.heading, body: p.kit.style.fonts.body, min: p.kit.style.voice.slides.min, max: p.kit.style.voice.slides.max })}{p.kit.style.video.aspect === "reel" ? "9:16" : p.kit.style.video.aspect}{tl("content.knowledgeView.titryOblozhka", { look: p.kit.style.video.subtitles.look, coverFormula: p.kit.style.voice.coverFormula })}
-              </p>
+          <div className="rounded-xl border border-line bg-stone-2/40 p-3 md:col-span-2" data-testid="brand-style" id="brand-style">
+            <div className="flex flex-wrap items-center gap-2">
+              <b className="text-sm">{tl("content.knowledgeView.stilBrenda")}</b>
+              <span className="text-xs text-muted">{p.kit.style?.label ?? ""}{p.kit.styleCustomized ? tl("content.knowledgeView.estVashiPravki") : ""}</span>
+            </div>
+            {p.kit.style ? (
+              <div className="mt-2 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <BrandStyleEditor key={p.business + (p.kit.style.label)} business={p.business} brandName={p.kit.name}
+                  data={{ style: p.kit.style, customized: Boolean(p.kit.styleCustomized), ownerSections: p.kit.styleOwnerSections ?? [], canWrite: p.canWrite, name: p.kit.name,
+                    learned: { status: p.learned?.status ?? "idle", error: p.learned?.error, applied: p.learned?.applied, finishedAt: p.learned?.finishedAt, versions: (p.learned?.versions ?? []).map((v) => ({ v: v.v, at: v.at, source: v.source, posts: v.posts, label: v.label })) } }}
+                  sample={tl("content.brandCard.sample")} onSaved={() => router.refresh()}
+                  onLearn={() => void run(() => api(`/api/content/brand/style${q}`, { method: "POST", body: { action: "learn" } }), tl("content.knowledgeView.izuchenieStilyaPostavlenoV"))} />
+                <div>
               <p className="mt-1 text-xs text-muted">{tl("content.knowledgeView.novyeKaruseliIRoliki")}</p>
               <p className="mt-1 text-xs text-muted">{tl("content.knowledgeView.lyuboySlaydIRolik")}</p>
               <p className="mt-1 text-xs text-muted">{tl("content.knowledgeView.stilIzuchaetsyaPoInstagram")}</p>
@@ -184,8 +206,18 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
               })()}
               <button type="button" className="btn-ghost mt-2" disabled={busy} data-testid="apply-brand-style"
                 onClick={() => run(async () => { const r = await api<{ kit: { palette: string[] } }>(`/api/content/brand/style${q}`, { method: "POST", body: { action: "apply" } }); setKit((k) => ({ ...k, paletteText: r.kit.palette.join(", ") })); }, tl("content.knowledgeView.stilBrendaPrimenenVashi"))}>{tl("content.knowledgeView.sbrositMoiPravkiStilya")}</button>
-            </div>
-          )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 space-y-2 text-sm" data-testid="brand-style-none">
+                <p>{tl("content.brandCard.noStyle")}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !p.canWrite} data-testid="learn-style" onClick={() => run(() => api(`/api/content/brand/style${q}`, { method: "POST", body: { action: "learn" } }), tl("content.knowledgeView.izuchenieStilyaPostavlenoV"))}>{tl("content.brandCard.learn.go")}</button>
+                  <button type="button" className="btn-ghost min-h-[44px]" disabled={busy || !p.canWrite} onClick={() => run(() => api(`/api/content/brand/style${q}`, { method: "POST", body: { action: "apply" } }), tl("content.knowledgeView.stilBrendaPrimenenVashi"))}>{tl("content.brandCard.noStyleDefault")}</button>
+                </div>
+              </div>
+            )}
+          </div>
           <div className="md:col-span-2"><label className="label" htmlFor="k-ai">{tl("content.knowledgeView.pravkiDlyaIi")}</label>
             <textarea id="k-ai" className="input resize-y" rows={3} maxLength={2000} value={kit.aiNotes} onChange={(e) => setKit({ ...kit, aiNotes: e.target.value })} data-testid="ai-notes"
               placeholder={tl("content.knowledgeView.naprimerMensheTekstaNa")} />

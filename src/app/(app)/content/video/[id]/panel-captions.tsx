@@ -14,6 +14,9 @@ import { FONT_GROUPS, plaqueFontOptions } from "@/lib/video-editor/plaques";
 import { withAccent } from "@/lib/montage/styles";
 import { groupIdOf, saveStyle } from "@/lib/video-editor/saved-styles";
 import type { Ed } from "./ed";
+import { useRouter } from "next/navigation";
+import { useBrandCard } from "@/components/content/brand-style-card";
+import { brandStyleChanges } from "@/lib/content/brand-card";
 
 const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Для ленты, 4:5", square: "Квадрат 1:1", source: "Как в файле" };
 const GROUP_LABEL: Record<string, string> = { word: "По одному слову", count2: "По 2 слова", count3: "По 3 слова", phrase: "Фразы", pause: "По паузам", sentence: "Предложениями" };
@@ -50,6 +53,12 @@ function SaveAsStyle({ ed }: { ed: Ed }) {
 
 export function CaptionsPanel({ ed }: { ed: Ed }) {
   const { proj } = ed;
+  const router = useRouter();
+  const [review, setReview] = useState(false);
+  const card = useBrandCard({ businessName: () => ed.project.businessName, videoUrl: ed.sourceUrl ?? null, sample: proj.words.slice(0, 6).map((w) => w.text).join(" "), onSaved: () => router.refresh() });
+  const changes = brandStyleChanges({ style: proj.style, frame: proj.frame }, ed.brandStyle);
+  const chgLabel = (k: string) => (k === "font" ? t("content.brandCard.chg.font") : k === "accent" ? t("content.brandCard.chg.accent") : k === "look" ? t("content.brandCard.chg.look") : k === "group" ? t("content.brandCard.chg.group") : k === "frame" ? t("content.brandCard.chg.frame") : t("content.brandCard.chg.plaque"));
+  const changeText = (k: string, v: string) => (k === "group" ? (GROUP_LABEL[v] ?? v) : k === "frame" ? (FORMAT_LABEL[v as FrameFormat] ?? v) : v);
   const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
   const frame = proj.frame ?? { format: "source" as const, fit: "cover" as const, pan: 0.5 };
   const currentGroup = Object.entries(GROUP_PRESETS).find(([, g]) => JSON.stringify(g) === JSON.stringify(proj.style.group))?.[0] ?? "phrase";
@@ -58,12 +67,28 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
       <section className="card p-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="h2 flex-1">Комплекты монтажа</h3>
-          <button type="button" className="btn-ghost min-h-[40px] text-sm" disabled={!ed.canWrite} data-testid="apply-brand-style"
-            title={ed.brandStyle.label}
-            onClick={() => { set((p) => ({ ...p, style: ed.brandStyle.style, frame: ed.brandStyle.frame, cards: p.words.length ? groupWords(p.words, ed.brandStyle.style.group) : p.cards })); ed.say(`Применён стиль бренда: ${ed.brandStyle.label}`, "ok"); }}>
-            Применить стиль бренда
+          <button type="button" className="btn-ghost min-h-[40px] text-sm" disabled={!ed.canWrite} data-testid="apply-brand-style" aria-expanded={review}
+            title={ed.canWrite ? ed.brandStyle.label : t("content.brandCard.readOnlyVideo")} onClick={() => setReview((v) => !v)}>
+            {t("content.brandCard.applyBrand")}
           </button>
         </div>
+        <p className="text-xs text-muted" data-testid="brand-style-line">{t("content.brandCard.styleLine", { label: ed.brandStyle.label })}{" "}
+          <button type="button" className="font-semibold text-primary underline" onClick={() => card.show(ed.project.business)} data-testid="brand-style-open">{t("content.brandCard.styleOpen")}</button></p>
+        {!ed.canWrite && <p className="text-xs text-muted" data-testid="brand-apply-why">{t("content.brandCard.readOnlyVideo")}</p>}
+        {review && ed.canWrite && (
+          <div className="mt-2 space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3" role="group" aria-label={t("content.brandCard.whatChanges")} data-testid="brand-apply-review">
+            <p className="text-sm font-semibold">{changes.length ? t("content.brandCard.whatChanges") : t("content.brandCard.nothingChanges")}</p>
+            {changes.length > 0 && <ul className="space-y-0.5 text-sm" data-testid="brand-apply-changes">{changes.map((c) => <li key={c.key}><span className="text-muted">{chgLabel(c.key)}:</span> {changeText(c.key, c.from)} → <b>{changeText(c.key, c.to)}</b></li>)}</ul>}
+            <p className="text-xs text-muted">{t("content.brandCard.keepsText")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary min-h-[40px]" data-testid="brand-apply-go"
+                onClick={() => { set((p) => ({ ...p, style: ed.brandStyle.style, frame: ed.brandStyle.frame, cards: p.words.length ? groupWords(p.words, ed.brandStyle.style.group) : p.cards })); ed.say(t("content.brandCard.applied", { label: ed.brandStyle.label }), "ok"); setReview(false); }}>{t("content.brandCard.applyGo")}</button>
+              <button type="button" className="btn-ghost min-h-[40px]" onClick={() => card.show(ed.project.business)}>{t("content.brandCard.styleOpenShort")}</button>
+              <button type="button" className="btn-quiet min-h-[40px]" onClick={() => setReview(false)}>{t("content.brandCard.resetNo")}</button>
+            </div>
+          </div>
+        )}
+        {card.element}
         <p className="text-xs text-muted">Вид титров и разбивка на карточки одним нажатием. Цвета и шрифт берутся из бренда «{ed.project.businessName}».</p>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(Object.keys(MONTAGE_KITS) as KitId[]).map((k) => (

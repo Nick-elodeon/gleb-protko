@@ -74,6 +74,9 @@ function Row({ a, mode, onOpen, onDone }: { a: ApprovalView; mode: Mode; onOpen:
   const { busy, run } = useSubmit();
   const left = mode === "pending" ? leftLabel(a.expiresAt) : null;
   const bad = a.checks.filter((c) => !c.ok);
+  const isPost = a.kind === "post.publish";
+  const thumb = isPost && typeof a.preview.imageKey === "string" ? a.preview.imageKey : null;
+  const caption = isPost && typeof a.preview.text === "string" ? a.preview.text.trim() : "";
   const quick = mode === "pending" && a.green && a.canDecide;
   const approve = () => run(async () => {
     try {
@@ -84,16 +87,19 @@ function Row({ a, mode, onOpen, onDone }: { a: ApprovalView; mode: Mode; onOpen:
   });
   return (
     <li className={clsx("relative flex flex-wrap items-center gap-x-3 gap-y-2 py-3 pl-5 pr-4 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full", RISK_BAR[a.risk], a.stale && "bg-warn/5")}>
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left" aria-label={t("decisions.board.otkryt", { title: a.title })}>
-        <span className="flex items-center gap-2">{a.business && <BizDot biz={a.business} />}<span className="truncate font-medium">{a.title}</span></span>
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-left" aria-label={t("decisions.board.otkryt", { title: a.title })}>
+        {thumb && <img src={`/api/files/${thumb}`} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-line object-cover" />}
+        <span className="min-w-0 flex-1"><span className="flex items-center gap-2">{a.business && <BizDot biz={a.business} />}<span className="truncate font-medium">{a.title}</span></span>
         <span className="mt-0.5 block text-sm text-muted">
           {mode === "pending" ? [a.requestedByName ? t("decisions.board.ot", { requestedByName: a.requestedByName }) : t("decisions.board.avtomatika"), left].filter(Boolean).join(" · ") : resultLine(a)}
           {a.stale && mode === "pending" && <b className="ml-2 text-warn-text">{t("decisions.board.ustarel")}</b>}
           {bad.length > 0 && mode === "pending" && <span className="ml-2 text-bad-text">✘ {bad[0].label}{bad.length > 1 ? ` +${bad.length - 1}` : ""}</span>}
         </span>
+        {caption && mode === "pending" && <span className="mt-0.5 line-clamp-2 block whitespace-pre-line text-sm">{caption}</span>}
+        </span>
       </button>
       {quick ? (
-        <button type="button" className="btn-primary min-h-[44px] max-sm:w-full" disabled={busy} onClick={approve}>{a.primary}</button>
+        <button type="button" className="btn-primary min-h-[44px] max-sm:w-full" disabled={busy} onClick={approve}>{isPost ? t("decisions.approvalCard.odobritIZaplanirovat") : a.primary}</button>
       ) : mode === "pending" ? (
         <button type="button" className="btn-ghost min-h-[44px] max-sm:w-full" onClick={onOpen}>{a.canDecide ? t("decisions.board.reshit") : t("common.common.otkryt")}</button>
       ) : (

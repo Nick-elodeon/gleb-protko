@@ -65,16 +65,27 @@ function InlineMarkup({ supplier, rows, rule, onApplied }: { supplier: string; r
   const [draft, setDraft] = useState(coefText(rule?.coef));
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  useEffect(() => { setDraft(coefText(rule?.coef)); }, [rule?.coef]);
-  const c = Number(draft.replace(",", "."));
-  const valid = draft.trim() !== "" && c > 0;
+  useEffect(() => { setDraft(toDraft(rule?.coef)); }, [rule?.coef]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Display/input only: «в N раз» = the coefficient itself; «+N %» = coef 1 + N/100. The stored value is always the coefficient. */
+  const [mode, setMode] = useState<"times" | "pct">("times");
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  const toDraft = (coef: number | undefined) => (coef === undefined ? "" : mode === "pct" ? String(round((coef - 1) * 100)).replace(".", ",") : coefText(coef));
+  const num = Number(draft.replace(",", "."));
+  const c = mode === "pct" ? round(1 + num / 100) : num;
+  const valid = draft.trim() !== "" && Number.isFinite(num) && c > 0;
+  const switchMode = (m: "times" | "pct") => {
+    if (m === mode) return;
+    const cur = valid ? c : rule?.coef;
+    setMode(m);
+    setDraft(cur === undefined ? "" : m === "pct" ? String(round((cur - 1) * 100)).replace(".", ",") : coefText(cur));
+  };
   const text = wordsFormula((rule ?? DEFAULT_SUPPLIER_RULE).text);
   const sample = rows.find((x) => x.cost !== null || numOf(x.data.rollBuyCents) !== null || numOf(x.data.cutBuyCents) !== null);
   const buy = sample ? (sample.cost ?? numOf(sample.data.cutBuyCents) ?? numOf(sample.data.rollBuyCents)) : null;
   const live = valid && sample ? priceRow(sample.data, sample.cost, text, c) : null;
   const send = (r: { text: string; coef: number }) => api<{ change: number; rules: Rules }>("/api/estimates/catalog/supplier", { method: "POST", body: { op: "apply", supplier, rule: r } });
   const commit = async () => {
-    if (!valid) { setDraft(coefText(rule?.coef)); return; }
+    if (!valid) { setDraft(toDraft(rule?.coef)); return; }
     if (c === rule?.coef || lock.current) return;
     lock.current = true;
     const prev = rule ? { text: rule.text, coef: rule.coef } : null;
@@ -84,15 +95,23 @@ function InlineMarkup({ supplier, rows, rule, onApplied }: { supplier: string; r
       onApplied(r.rules);
       const msg = t("estsup.inline.done", { n: r.change });
       if (prev) toast.undo(msg, async () => { const b = await send(prev); onApplied(b.rules); }); else toast.ok(msg);
-    } catch (e) { toast.error(e); setDraft(coefText(rule?.coef)); } finally { lock.current = false; setBusy(false); }
+    } catch (e) { toast.error(e); setDraft(toDraft(rule?.coef)); } finally { lock.current = false; setBusy(false); }
   };
   return (
     <div className="space-y-1" data-inline-markup="">
-      <label className="flex items-center gap-2"><span className="font-semibold">{t("estsup.inline.label")}</span>
-        <input className="input w-20 text-right tabular-nums" inputMode="decimal" value={draft} disabled={busy} placeholder={t("estsup.inline.placeholder")} aria-label={t("estsup.inline.label")}
+      <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2"><span className="font-semibold">{t(mode === "pct" ? "estsup.inline.labelPct" : "estsup.inline.label")}</span>
+        <input className="input w-20 text-right tabular-nums" inputMode="decimal" value={draft} disabled={busy} placeholder={t("estsup.inline.placeholder")} aria-label={t(mode === "pct" ? "estsup.inline.labelPct" : "estsup.inline.label")}
           aria-invalid={draft.trim() !== "" && !valid ? true : undefined}
           onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit()}
-          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(coefText(rule?.coef)); e.currentTarget.blur(); } }} data-markup-input="" /></label>
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(toDraft(rule?.coef)); e.currentTarget.blur(); } }} data-markup-input="" /></label>
+        <div role="group" aria-label={t("estsup.inline.modeLabel")} className="inline-flex overflow-hidden rounded-lg border border-line text-micro" data-markup-mode="">
+          {(["times", "pct"] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => switchMode(m)}
+              className={mode === m ? "min-h-9 bg-ink px-2.5 text-white" : "min-h-9 px-2.5 text-ink-2 hover:bg-stone"}>{t(m === "times" ? "estsup.inline.modeTimes" : "estsup.inline.modePct")}</button>
+          ))}
+        </div>
+        <button type="button" className="btn-ghost min-h-9" disabled={busy || !valid} onMouseDown={(e) => e.preventDefault()} onClick={() => void commit()} data-markup-apply="">{t("estsup.inline.apply")}</button>
+      </div>
       {live?.price != null && buy !== null && <p className="text-muted" aria-live="polite" data-markup-live="">{t("estsup.inline.live", { buy: eur(buy), sell: eur(live.price) })}</p>}
       <p className="text-micro text-muted">{t("estsup.inline.manual")}</p>
     </div>

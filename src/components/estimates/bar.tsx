@@ -58,7 +58,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
     <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] max-sm:bottom-[calc(7.5rem_+_env(safe-area-inset-bottom))] max-sm:pb-2 print:hidden" data-bar="" data-bar-details={details ? "" : undefined}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:gap-x-2">
         <div className="pr-2 max-sm:min-w-0 max-sm:pr-0">
-          <div className="text-micro text-muted">Kopējā summa <span className="text-muted max-sm:hidden">({t("estimates.bar.withVat")})</span></div>
+          <div className="text-micro text-muted">{t("estimates.bar.total")} <span className="text-muted max-sm:hidden">({t("estimates.bar.withVat")})</span></div>
           <div className="text-title font-bold tabular-nums" aria-live="polite" data-total="">{eur(r.totalWithDiscount)}</div>
         </div>
         <button type="button" className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg border border-line text-ink-2 sm:hidden" aria-expanded={details}
@@ -66,10 +66,10 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           <span aria-hidden className="text-micro">{details ? "▾" : "▴"}</span>
         </button>
         <div className={clsx("pr-1", rest)} data-bar-rest="">
-          <div className="text-micro text-muted">t.sk. PVN</div>
+          <div className="text-micro text-muted">{t("estimates.bar.vat")}</div>
           <div className="text-body tabular-nums">{eur(r.vat)}</div>
         </div>
-        <Edit cls={rest} label="Atlaide" value={doc.discount ? `−${pct(doc.discount)} % = −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
+        <Edit cls={rest} label="Atlaide" text={t("estimates.bar.discount")} value={doc.discount ? `−${pct(doc.discount)} % = −${eur(r.discount)}` : "0 %"} ro={ro} title={t("estimates.bar.discountTitle")}>
           <label className="flex items-center justify-between gap-3">
             <span>{t("estimates.ui.discount")}</span>
             <span className="w-24"><NumCell look="box" label={t("estimates.ui.discount")} suffix="%" plain disabled={ro} value={doc.discount || null} auto={0} max={100} onChange={(v) => setDoc((d) => { d.discount = v ?? 0; })} /></span>
@@ -83,23 +83,23 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           {doc.discount > 0 && <p className="mt-2 text-micro text-muted tabular-nums">{eur(r.total)} − {pct(doc.discount)} % ({eur(r.discount)}) = {eur(r.totalWithDiscount)}</p>}
         </Edit>
         <span className={clsx("text-micro text-muted", rest)}>{t("estimates.bar.incl")}</span>
-        <Edit cls={rest} label="Montāža" value={doc.montageMode === "with" ? eur(r.montage) : "Bez montāžas"} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
+        <Edit cls={rest} label="Montāža" text={t("estimates.bar.montage")} value={doc.montageMode === "with" ? eur(r.montage) : t("estimates.bar.noMontage")} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
           <fieldset className="space-y-1">
-            <legend className="sr-only">Montāža</legend>
+            <legend className="sr-only">{t("estimates.bar.montage")}</legend>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
               <input type="radio" name="est-montage" disabled={ro} checked={doc.montageMode === "with"} onChange={() => setDoc((d) => { d.montageMode = "with"; })} />
-              <span className="flex-1">Ar montāžu</span><span className="tabular-nums text-muted">{eur(r.montage)}</span>
+              <span className="flex-1">{t("estimates.bar.withMontage")}</span><span className="tabular-nums text-muted">{eur(r.montage)}</span>
             </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
               <input type="radio" name="est-montage" disabled={ro} checked={doc.montageMode === "without"} onChange={() => setDoc((d) => { d.montageMode = "without"; })} />
-              <span className="flex-1">Bez montāžas</span>
+              <span className="flex-1">{t("estimates.bar.noMontage")}</span>
             </label>
           </fieldset>
           <p className="mt-2 text-micro text-muted">{t("estimates.ui.montageRule", { perMeter: eur(rules.montage.perMeter), blinds: eur(rules.montage.blinds), min: eur(rules.montage.blindsMin) })} {t("estimates.bar.montageWhere")}</p>
         </Edit>
-        <Edit cls={rest} label="Piegāde" value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360} openTick={deliveryTick}>
+        <Edit cls={rest} label="Piegāde" text={t("estimates.bar.delivery")} value={deliveryText} ro={ro} warn={noPrice} title={t("estimates.bar.deliveryTitle")} width={360} openTick={deliveryTick}>
           <fieldset className="space-y-0.5" data-zones="">
-            <legend className="sr-only">Piegāde</legend>
+            <legend className="sr-only">{t("estimates.bar.delivery")}</legend>
             {rules.delivery.flatMap((z) => {
               const places = z.price !== null && z.key !== "riga" ? placesOf(z.label) : [z.key === "riga" ? "Rīga" : z.label];
               return places.map((pl) => {
@@ -114,7 +114,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
             })}
             <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-1.5 hover:bg-stone">
               <input type="radio" name="est-delivery" disabled={ro} checked={doc.delivery.mode === "client"} onChange={() => setDoc((d) => { d.delivery.mode = "client"; })} />
-              <span className="flex-1">Klients pats</span><span className="text-muted">0 €</span>
+              <span className="flex-1">{t("estimates.bar.selfPickup")}</span><span className="text-muted">0 €</span>
             </label>
           </fieldset>
           {doc.delivery.mode === "company" && (zone?.price === null || doc.delivery.price !== null) && (
@@ -138,7 +138,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
         <div className="flex items-center gap-2 max-sm:ml-auto">
           <div ref={pdfBtn} className="flex">
             <button type="button" className="btn-primary min-h-11 rounded-r-none" title={t("estimates.ui.sendHint")} onClick={() => download(pdfLang)} data-pdf="">
-              <span className="max-sm:hidden">{t("estimates.bar.pdf")} <span className="ml-1 rounded bg-white/20 px-1 text-micro">{pdfLang.toUpperCase()}</span></span>
+              <span className="max-sm:hidden">{t("estimates.bar.pdfClient")} <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.ui.pdfLang")}>{t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}</span></span>
               <span className="sm:hidden">{t("estmob.bar.pdf")}</span>
             </button>
             <Menu label={t("estimates.ui.pdfLang")} className="min-h-11 rounded-l-none rounded-r-[10px] border-l border-white/30 bg-ink px-2 text-white hover:bg-ink-2 hover:text-white"
@@ -181,7 +181,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
 }
 
 /** A total of the bar that opens a small card above the bar to change it: a real button (44 px, a border on hover, a chevron). */
-function Edit({ label, value, ro, title, children, width = 300, warn, openTick = 0, cls }: { label: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean;
+function Edit({ label, text, value, ro, title, children, width = 300, warn, openTick = 0, cls }: { label: string; /** shown name (translated); `label` stays the stable key */ text?: string; value: string; ro: boolean; title: string; children: ReactNode; width?: number; warn?: boolean;
   /** Phone: the class that hides it in the compact row. */ cls?: string;
   /** Changes → the card opens (the PDF check's «Показать» of the delivery). */ openTick?: number }) {
   const btn = useRef<HTMLButtonElement>(null);
@@ -192,7 +192,7 @@ function Edit({ label, value, ro, title, children, width = 300, warn, openTick =
       <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} title={title} onClick={() => setOpen((v) => !v)} data-bar-edit={label}
         className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left transition-colors hover:border-ink/40 hover:bg-stone/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink", open ? "border-ink/40 bg-stone/60" : "border-line/70", cls)}>
         <span>
-          <span className="block text-micro text-muted">{label}</span>
+          <span className="block text-micro text-muted">{text ?? label}</span>
           <span className={clsx("block text-body tabular-nums", warn && "text-warn-text")}>{value}</span>
         </span>
         <span aria-hidden className="text-micro text-muted">▾</span>

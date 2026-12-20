@@ -56,10 +56,10 @@ export const dynamic = "force-dynamic";
 /** Phone-only quick actions «Звонок / Запись|Заказ / Оплата»: the same row in the old header and in the v2 home of owner/manager. */
 function QuickActions({ biz, quiet = false }: { biz: Business[]; /** v2: the one btn-primary of the first screen is «Сделать сейчас» */ quiet?: boolean }) {
   return (
-    <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
+    <nav aria-label={tl("today.page.bystryeDeystviya")} className={`mt-4 grid gap-2 sm:hidden ${biz.length > 1 ? "grid-cols-4" : "grid-cols-3"}`}>
       <Link href="/inbox/new" className={`${quiet ? "btn-ghost" : "btn-primary"} min-h-[56px] flex-col gap-0.5 text-small`}><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
-      {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
-        : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
+      {biz.includes("polar") && <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>}
+      {biz.includes("homestory") && <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
       <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
     </nav>
   );

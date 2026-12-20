@@ -134,9 +134,9 @@ describe("18 · one place for each", () => {
 
   it("«Изделие» of the whole estimate is in «Ещё поля»; the window keeps its own", async () => {
     await mount(filled());
-    expect(host.textContent).not.toContain("Izstrādājuma veids");
+    expect(host.textContent).not.toContain("Вид изделия");
     await click(qa("button").find((b) => /Ещё поля/.test(b.textContent ?? ""))!);
-    expect(host.textContent).toContain("Izstrādājuma veids");
+    expect(host.textContent).toContain("Вид изделия");
     expect(qa("section[id^='win-'] label").some((l) => /Изделие/.test(l.textContent ?? ""))).toBe(true);
   });
 });

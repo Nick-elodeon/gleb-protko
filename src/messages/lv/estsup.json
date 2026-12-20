@@ -59,5 +59,10 @@
   "estsup.col.supplier": "Piegādātājs",
   "estsup.col.all": "Visas kolonnas",
   "estsup.col.fewer": "Mazāk kolonnu",
-  "estsup.card.noSupplier": "bez piegādātāja"
+  "estsup.card.noSupplier": "bez piegādātāja",
+  "estsup.inline.modeTimes": "N reizes",
+  "estsup.inline.modePct": "+N %",
+  "estsup.inline.apply": "Lietot",
+  "estsup.inline.modeLabel": "Kā norādīt uzcenojumu",
+  "estsup.inline.labelPct": "Uzcenojums +%"
 }

@@ -59,5 +59,10 @@
   "estsup.col.supplier": "Поставщик",
   "estsup.col.all": "Все колонки",
   "estsup.col.fewer": "Меньше колонок",
-  "estsup.card.noSupplier": "без поставщика"
+  "estsup.card.noSupplier": "без поставщика",
+  "estsup.inline.modeTimes": "в N раз",
+  "estsup.inline.modePct": "+N %",
+  "estsup.inline.apply": "Применить",
+  "estsup.inline.modeLabel": "Как задать наценку",
+  "estsup.inline.labelPct": "Наценка +%"
 }

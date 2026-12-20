@@ -164,8 +164,8 @@ describe("10 · the estimate on a phone", () => {
     expect(phoneHidden(q("[data-pdf]"))).toBe(false);
     expect(phoneHidden(q("[data-pdf-share]"))).toBe(false);
     expect(q("[data-pdf-share]")!.getAttribute("aria-label")).toBe("Поделиться");
-    // a wide screen keeps «Скачать PDF LV»; a phone says «PDF»
-    expect(q("[data-pdf]")!.innerHTML).toMatch(/Скачать PDF <span[^>]*>LV<\/span>/);
+    // a wide screen keeps «PDF для клиента · Язык: LV»; a phone says «PDF»
+    expect(q("[data-pdf]")!.innerHTML).toMatch(/PDF для клиента <span[^>]*>Язык: LV<\/span>/);
     const rest = () => [...qa("[data-bar-rest]"), ...qa("[data-bar-edit]")];
     expect(rest().length).toBe(5);
     for (const el of rest()) expect(phoneHidden(el), el.dataset.barEdit ?? "rest").toBe(true);

@@ -7,6 +7,8 @@ import { DateTimeField } from "@/components/ui/date-time-field";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { parseMoney } from "@/lib/money";
+import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
+import { t } from "@/i18n";
 
 export type FormService = { key: string; name: string; resourceKey: string; durationMin: number; price: number | null };
 export type FormResource = { key: string; name: string; capacity: number };
@@ -123,6 +125,22 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
 
+  const timeBox = useRef<HTMLDivElement>(null);
+  const rigaDay = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(d);
+  const pickDay = (offset: 0 | 1) => {
+    const hadTime = !!startsAt;
+    const base = startsAt ? new Date(startsAt) : new Date(Math.ceil((Date.now() + 60_000) / 3600_000) * 3600_000);
+    const hm = toRigaLocalInput(base).split("T")[1] ?? "12:00";
+    const today = rigaDay(new Date());
+    const day = offset === 0 ? today : rigaDay(new Date(new Date(`${today}T12:00:00Z`).getTime() + 86400_000));
+    const iso = rigaLocalToIso(`${day}T${hm}`);
+    if (!iso) return;
+    setStartsAt(iso);
+    if (!hadTime) requestAnimationFrame(() => { const el = timeBox.current?.querySelector<HTMLInputElement>('input[aria-label$="время, 24 часа"]'); el?.focus(); el?.select(); });
+  };
+  const pickedDay = startsAt ? rigaDay(new Date(startsAt)) : "";
+  const chipCls = (on: boolean) => clsx("min-h-[44px] rounded-full border px-3.5 text-sm font-semibold", on ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:bg-stone");
+
   const resName = (k: string) => resources.find((r) => r.key === k)?.name ?? k;
 
   return (
@@ -186,9 +204,11 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
               {resources.map((r) => <option key={r.key} value={r.key}>{r.name} (мест: {r.capacity})</option>)}
             </select>
           </div>
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-2" ref={timeBox}>
             <DateTimeField label="Начало" required value={startsAt} onChange={setStartsAt} />
-            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Быстрое время">
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t("bookings.form.quickDay")}>
+              <button type="button" aria-pressed={pickedDay === rigaDay(new Date())} className={chipCls(pickedDay === rigaDay(new Date()))} onClick={() => pickDay(0)}>{t("bookings.form.today")}</button>
+              <button type="button" aria-pressed={pickedDay === rigaDay(new Date(Date.now() + 86400_000))} className={chipCls(pickedDay === rigaDay(new Date(Date.now() + 86400_000)))} onClick={() => pickDay(1)}>{t("bookings.form.tomorrow")}</button>
               <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { const t = new Date(Math.ceil((Date.now() + 3600_000) / 300_000) * 300_000); setStartsAt(t.toISOString()); }}>Через час</button>
               {startsAt && <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { setStartsAt(new Date(new Date(startsAt).getTime() + 86400_000).toISOString()); }}>Завтра в то же время</button>}
             </div>
@@ -208,6 +228,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
                 className={clsx("min-h-[44px] rounded-[10px] border px-2 text-sm font-semibold transition", payMode === k ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-ink hover:bg-stone")}>{l}</button>
             ))}
           </div>
+          {payMode === "onsite" && <p className="mt-2 text-xs text-muted">{t("bookings.form.onsiteHint")}</p>}
           {payMode === "paid" && (
             <div className="mt-3 grid grid-cols-2 gap-2">
               <div><label className="label" htmlFor="f-amount">Сумма, €</label><input id="f-amount" className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="25" /></div>

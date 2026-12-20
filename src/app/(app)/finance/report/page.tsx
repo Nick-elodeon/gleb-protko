@@ -18,6 +18,7 @@ import { monthRange, rangeLabel } from "@/lib/numbers/period";
 import { adSpend } from "@/lib/numbers/spend";
 import { altegioUnpaidEstimate, revenueSources } from "@/lib/numbers/revenue";
 import { rangeBounds } from "@/lib/numbers/period";
+import { getSetting } from "@/lib/settings";
 import { owedV1 } from "@/lib/numbers/debt";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { ReportNotes } from "@/components/money/report-view";
@@ -55,7 +56,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const v2 = flags["ui.owner_v2"] === true;
   const notes: ReportNotes = {
     v2,
-    owed: v2 ? await owedV1(bizList, today) : null,
+    owed: v2 ? await owedV1(bizList, today) : null, today, debtText: v2 ? (await getSetting("rules")).debt.text : undefined,
     period: nRange.label,
     adSpend: can(session, "ads.read") && adsRange.to >= adsRange.from ? await adSpend(adScope(session, biz === "both" ? "all" : biz), adsRange) : null,
     altegio: await altegioUnpaidEstimate(bizList, nRange),
@@ -94,12 +95,15 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
 
       <ReportBody cmp={cmp} notes={notes} />
 
-      <section aria-label="Выгрузка" className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
-        <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}`}>Экспорт CSV</a>
-        <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}&detail=1`}>Документы CSV</a>
-        <a className="font-semibold text-primary" href={`/api/money/package?period=${period.key}&business=${biz}`}>Пакет для бухгалтера (ZIP)</a>
-        <span className="text-xs text-muted">Скачивания пишутся в журнал.<InfoTip text="CSV: «;», UTF-8, десятичная запятая. Формат под программу бухгалтера выбирает владелец." /></span>
-      </section>
+      <details className="text-sm" data-export-menu>
+        <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center font-semibold text-muted hover:text-primary">{t("numbers.owedBlock.export")}</summary>
+        <div className="card mt-1 flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3" aria-label="Выгрузка">
+          <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}`}>Экспорт CSV</a>
+          <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}&detail=1`}>Документы CSV</a>
+          <a className="font-semibold text-primary" href={`/api/money/package?period=${period.key}&business=${biz}`}>Пакет для бухгалтера (ZIP)</a>
+          <span className="text-xs text-muted">Скачивания пишутся в журнал.<InfoTip text="CSV: «;», UTF-8, десятичная запятая. Формат под программу бухгалтера выбирает владелец." /></span>
+        </div>
+      </details>
     </div>
   );
 }

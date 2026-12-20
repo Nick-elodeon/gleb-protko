@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { adviceFor, aheadOf, approveBody, kindOfFile, knownStage, mediaUrl, offerFor, pickBusiness, readStoredJobs, JOBS_KEY } from "@/lib/video-editor/video-screen";
+import { adviceFor, aheadOf, approveBody, defaultMode, kindOfFile, knownStage, mediaUrl, offerFor, pickBusiness, readStoredJobs, JOBS_KEY } from "@/lib/video-editor/video-screen";
 import { defaultPlatforms } from "@/lib/video-editor/video-publish";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }) }));
@@ -15,6 +15,14 @@ const { VideoHomeCard } = await import("@/components/today/video-card");
 const { CREATE_ACTIONS_V2, ALL_SECTIONS, CONTENT_TABS } = await import("@/components/nav-config");
 
 describe("что предложить после загрузки", () => {
+  it("defaultMode: одно видео → сразу главный режим, иначе выбор за человеком", () => {
+    expect(defaultMode(offerFor([{ kind: "video" }]))).toBe("captions");
+    expect(defaultMode(offerFor([{ kind: "video" }], "montage"))).toBe("montage");
+    expect(defaultMode(offerFor([{ kind: "video" }, { kind: "video" }]))).toBeNull();
+    expect(defaultMode(offerFor([{ kind: "video" }, { kind: "photo" }]))).toBeNull();
+    expect(defaultMode(offerFor([{ kind: "photo" }]))).toBeNull();
+    expect(defaultMode(offerFor([]))).toBeNull();
+  });
   it("одно видео: две равные карточки, «Титры» первой; ссылка ?mode=montage ставит «Монтаж» первым", () => {
     const o = offerFor([{ kind: "video" }]);
     expect(o).toMatchObject({ layout: "single", primary: "captions", captions: true, montage: true });
@@ -109,7 +117,7 @@ describe("экран: старт", () => {
   it("карточки режимов: крупные, у нескольких файлов «Монтаж» отмечен как лучший, титры — «к каждому»", () => {
     const one = renderToStaticMarkup(<><ModeCard mode="captions" multi={false} best={false} active={false} onPick={() => undefined} /><ModeCard mode="montage" multi={false} best={false} active={false} onPick={() => undefined} /></>);
     expect(one).toContain("Добавить подписи к готовому видео");
-    expect(one).toContain("Собрать ролик с плашками и музыкой");
+    expect(one).toContain("Сделать ролик с плашками и музыкой");
     const many = renderToStaticMarkup(<><ModeCard mode="montage" multi best active={false} onPick={() => undefined} /><ModeCard mode="captions" multi best={false} active={false} onPick={() => undefined} /></>);
     expect(many).toContain("Лучше всего подходит");
     expect(many).toContain("Титры к каждому");
@@ -161,7 +169,7 @@ describe("экран: ожидание, готово, ошибка", () => {
     expect(html).toContain("Попробуйте видео, где слышно голос");
     expect(html).toContain('data-testid="video-retry"');
     const gone = renderToStaticMarkup(<JobCard job={{ ...row, failed: "Задача не найдена (сервер перезапускался?). Запустите ещё раз." }} canRetry={false} onRetry={noop} onDismiss={noop} onFix={noop} fixing={false} onPublish={noop} />);
-    expect(gone).toContain("Сервер перезапускался");
+    expect(gone).toContain("Запустите её ещё раз, файлы сохранены");
     expect(gone).not.toContain('data-testid="video-retry"');
     expect(gone).toContain('data-testid="video-dismiss"');
   });
@@ -181,7 +189,8 @@ describe("«Видео» в меню и на главной", () => {
   });
   it("главная показывает карточку всем, кто может делать видео (во всех трёх видах главной)", () => {
     const src = readFileSync("src/app/(app)/page.tsx", "utf8");
-    expect((src.match(/\{videoCard\}/g) ?? []).length).toBe(3);
+    expect((src.match(/\{videoCard\}/g) ?? []).length).toBe(2);
+    expect(src).toContain("videoCardQuiet");
     expect(src).toContain('"content.video"');
   });
 });

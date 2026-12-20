@@ -27,8 +27,8 @@ const view = { id: "00000000-0000-4000-8000-000000000001", number: 425, status: 
 describe("estimate screens", () => {
   it("editor: the Tāme structure, cleaner — head, windows, «Papildus pakalpojumi», notes, payments, the bar; totals equal the calculator", () => {
     const html = renderToStaticMarkup(<EstimateEditor initial={view} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
-    const order = ["Смета №425", "Pasūtītājs", "Logs 1", "Помещение", "Изделие", "Ширина окна", "Высота", "Карниз", "Кол-во окон", "Ткань и работа",
-      "Nosaukums", "Skaits", "Kopā, €", "Карниз и монтаж", "Montāža", "Papildus pakalpojumi", "Stāvu skaits", "Piezīmes", "Оплаты", "Kopējā summa", "t.sk. PVN", "Atlaide", "Montāža", "Piegāde", "Скачать PDF"]
+    const order = ["Смета №425", "Заказчик", "Logs 1", "Помещение", "Изделие", "Ширина окна", "Высота", "Карниз", "Кол-во окон", "Ткань и работа",
+      "Nosaukums", "Skaits", "Kopā, €", "Карниз и монтаж", "Montāža", "Papildus pakalpojumi", "Stāvu skaits", "Piezīmes", "Оплаты", "Итого", "в т.ч. НДС (PVN)", "Скидка", "Монтаж", "Доставка", "PDF для клиента"]
       .reduce<number[]>((out, x) => [...out, html.indexOf(x, (out[out.length - 1] ?? 0) + 1)], []);
     expect(order.every((i) => i > 0), JSON.stringify(order)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -40,9 +40,9 @@ describe("estimate screens", () => {
     // Atlaide / Montāža / Piegāde: real buttons with a chevron; Montāža and Piegāde are parts of the total («в т. ч.»)
     for (const x of ["Atlaide", "Piegāde", "Montāža"]) expect(bar, x).toMatch(new RegExp(`data-bar-edit="${x}" class="[^"]*min-h-11[^"]*"`));
     expect(bar.indexOf("в т. ч.")).toBeLessThan(bar.indexOf('data-bar-edit="Montāža"'));
-    expect(bar).toContain("Kopējā summa <span");
+    expect(bar).toContain("Итого <span");
     // one primary «Скачать PDF ▾» (LV by default) instead of «PDF LV» + «Скачать для клиента»
-    expect(bar).toMatch(/Скачать PDF <span[^>]*>LV<\/span>/);
+    expect(bar).toMatch(/PDF для клиента <span[^>]*>Язык: LV<\/span>/);
     for (const x of ["PDF LV", "Скачать для клиента"]) expect(html, x).not.toContain(x);
     // one line of add-actions under the window (distinct: a product row, a rail row, a row for the whole estimate), the right-edge buttons
     for (const x of ["+ тюль", "+ портьеры", "+ римская", "+ жалюзи", "+ в карниз и монтаж", "+ на всю смету (замер, выезд)", "Помощник", "Вопросы", "Жалюзи", "Маржа"]) expect(html, x).toContain(x);

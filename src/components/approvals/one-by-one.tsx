@@ -54,7 +54,7 @@ export function OneByOne({ items, onClose, owner }: { items: ApprovalView[]; onC
               <button type="button" className="btn-primary min-h-[56px] text-base" disabled={busy || cur.stale} onClick={() => act("decide", { decision: "approve", editedPayload: cur.editable.includes("when") ? { when: String((cur.payload as { when?: string }).when ?? "slot"), ...(cur.editable.includes("channels") ? { channels: (cur.payload as { channels?: string[] }).channels ?? ["instagram"] } : {}) } : undefined }, t("decisions.common.utverzhdeno"))}>{t("decisions.oneByOne.odobrit")}</button>
               {cur.entity ? <Link href={cur.entity.href} className="btn-ghost min-h-[56px] text-base">{t("decisions.oneByOne.pravit")}</Link> : <span />}
               <button type="button" className="btn-danger min-h-[56px] text-base" disabled={busy} onClick={() => setRejecting(true)}>{t("decisions.common.otklonit")}</button>
-              <Drop label={t("decisions.common.otlozhit")} big>{(close) => (
+              <Drop label={t("decisions.approvalCard.napomnitPozzhe")} big>{(close) => (
                 <>
                   <MenuItem onClick={() => { close(); act("snooze", { preset: "tomorrow" }, t("common.common.otlozhenoDoZavtra")); }}>{t("decisions.common.doZavtra")}</MenuItem>
                   <MenuItem onClick={() => { close(); act("snooze", { preset: "monday" }, t("decisions.oneByOne.otlozhenoDoPonedelnika")); }}>{t("decisions.common.doPonedelnika")}</MenuItem>

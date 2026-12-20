@@ -573,5 +573,14 @@
   "decisions.decisionCard.riskWhy.medium": "ir risks — pārbaudiet detaļas",
   "decisions.decisionCard.openCalendar": "Atvērt kalendārā",
   "decisions.decisionCard.moreEffect": "Kā tas darbojas",
-  "decisions.decisionCard.moreWhy": "No kurienes tas"
+  "decisions.decisionCard.moreWhy": "No kurienes tas",
+  "decisions.approvalCard.napomnitPozzhe": "Atgādināt vēlāk",
+  "decisions.approvalCard.odobrenoVyydet": "Apstiprināts. Iznāks {when}. Atcelt var līdz publicēšanai",
+  "decisions.approvalCard.odobritIZaplanirovat": "Apstiprināt un ieplānot",
+  "decisions.approvalCard.predprosmotrPosta": "Ieraksts",
+  "decisions.approvalCard.srazuPosleOdobreniya": "uzreiz pēc apstiprināšanas",
+  "decisions.approvalCard.vBlizhayshieSvobodnoeVremya": "tuvākajā brīvajā laikā",
+  "decisions.approvalCard.vyydetKogda": "Iznāks: {when}",
+  "decisions.approvalCard.vyydetSrazu": "Iznāks uzreiz pēc apstiprināšanas",
+  "decisions.approvalCard.vyydetVBlizhayshee": "Iznāks tuvākajā brīvajā laikā"
 }

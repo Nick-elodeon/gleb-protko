@@ -43,6 +43,11 @@ export function offerFor(files: ReadonlyArray<{ kind: ScreenKind }>, preferred?:
   };
 }
 
+/** Какой режим выбрать сразу: одно видео → главный (титры, если не просили иное), чтобы кнопка «Сделать» была под файлом; несколько файлов или фото → пусть выберет человек. */
+export function defaultMode(offer: Pick<Offer, "layout" | "primary" | "videos">): JobMode | null {
+  return offer.layout === "single" && offer.videos === 1 ? offer.primary : null;
+}
+
 export type StageKey = "prepare" | "speech" | "choose" | "render" | "save" | "plaques" | "queued";
 /** Какой этап показать: то, что пришло от сервера; неизвестное — «Готовлю». */
 export const knownStage = (s: string | undefined | null): StageKey => (["queued", "speech", "choose", "render", "save", "plaques"] as const).find((k) => k === s) ?? "prepare";

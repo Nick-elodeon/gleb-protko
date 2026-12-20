@@ -573,5 +573,14 @@
   "decisions.decisionCard.riskWhy.medium": "есть риск — проверьте детали",
   "decisions.decisionCard.openCalendar": "Открыть в календаре",
   "decisions.decisionCard.moreEffect": "Как это работает",
-  "decisions.decisionCard.moreWhy": "Откуда это"
+  "decisions.decisionCard.moreWhy": "Откуда это",
+  "decisions.approvalCard.napomnitPozzhe": "Напомнить позже",
+  "decisions.approvalCard.odobrenoVyydet": "Одобрено. Выйдет {when}. Отменить можно до выхода",
+  "decisions.approvalCard.odobritIZaplanirovat": "Одобрить и запланировать",
+  "decisions.approvalCard.predprosmotrPosta": "Пост",
+  "decisions.approvalCard.srazuPosleOdobreniya": "сразу после одобрения",
+  "decisions.approvalCard.vBlizhayshieSvobodnoeVremya": "в ближайшее свободное время",
+  "decisions.approvalCard.vyydetKogda": "Выйдет: {when}",
+  "decisions.approvalCard.vyydetSrazu": "Выйдет сразу после одобрения",
+  "decisions.approvalCard.vyydetVBlizhayshee": "Выйдет в ближайшее свободное время"
 }

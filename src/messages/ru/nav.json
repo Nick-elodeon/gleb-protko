@@ -90,7 +90,7 @@
   "nav.navConfig.platezhi": "Платежи",
   "nav.navConfig.postIliStoris": "Пост или сторис",
   "nav.navConfig.postIzFoto": "Карусель из фото",
-  "nav.navConfig.postyKResheniyu": "Посты к решению",
+  "nav.navConfig.postyKResheniyu": "Ждут вас",
   "nav.navConfig.profil": "Профиль",
   "nav.navConfig.putDoOplaty": "Путь до оплаты",
   "nav.navConfig.rashodIi": "Расход ИИ",
@@ -136,5 +136,7 @@
   "nav.navConfig.reklamaMeta": "Реклама Meta: обзор",
   "nav.navConfig.lentaThreads": "Лента Threads",
   "nav.navConfig.newPost": "Новый пост",
-  "nav.nav.overdueTip": "{label}: {n} — столько задач команды просрочено (все задачи, не только ваши)"
+  "nav.nav.overdueTip": "{label}: {n} — столько задач команды просрочено (все задачи, не только ваши)",
+  "nav.navConfig.smeta": "Смета",
+  "nav.navConfig.smetaHint": "Расчёт для клиента"
 }

@@ -109,6 +109,7 @@ export const CREATE_ACTIONS: Action[] = [
   { href: "/crm/contacts?new=1", get label() { return tl("nav.navConfig.klient"); }, icon: "users" },
   { href: "/crm/deals?new=1", get label() { return tl("nav.navConfig.sdelka"); }, icon: "deal" },
   { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
+  { href: "/orders/estimates", get label() { return tl("nav.navConfig.smeta"); }, icon: "order", only: "homestory", get hint() { return tl("nav.navConfig.smetaHint"); } },
   { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
   // ONE entry «Видео»: титры или монтаж выбираются на самом экране
   { href: "/content/video", get label() { return tl("video.nav.video"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("video.nav.createHint"); } },
@@ -266,6 +267,7 @@ export const CREATE_ACTIONS_V2: Action[] = [
   { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
   { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat" },
   { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
+  { href: "/orders/estimates", get label() { return tl("nav.navConfig.smeta"); }, icon: "order", only: "homestory", get hint() { return tl("nav.navConfig.smetaHint"); } },
   { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
   { href: "/finance/invoices/new", get label() { return tl("nav.navConfig.schet"); }, icon: "euro", more: true },
   { href: "/finance/expenses/new", get label() { return tl("common.common.rashod"); }, icon: "euro", get hint() { return tl("nav.navConfig.fotoCheka"); }, more: true },
@@ -304,7 +306,7 @@ export const ALL_SECTIONS: AllSection[] = [
   { id: "bookings", get title() { return tl("nav.navConfig.zapisiPolar2"); }, needs: "bookings", only: "polar", rows: [
     { href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }, { href: "/bookings/new", get label() { return tl("nav.navConfig.novayaZapis"); } }] },
   { id: "orders", get title() { return tl("nav.navConfig.zakazyISdelkiHomestory"); }, needs: "orders", only: "homestory", rows: [
-    { href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdyNaDen"); } }, { href: "/orders/estimates", get label() { return tl("estimates.ui.title"); } }, { href: "/orders/new", get label() { return tl("nav.navConfig.novyyZakaz"); } }] },
+    { href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdyNaDen"); } }, { href: "/orders/estimates", get label() { return tl("nav.navConfig.smeta"); } }, { href: "/orders/new", get label() { return tl("nav.navConfig.novyyZakaz"); } }] },
 ];
 export function allSections(allowed: NavItemId[], scope: Scope, features: Record<string, boolean> | undefined, canDo: (action: string) => boolean): AllSection[] {
   return ALL_SECTIONS

@@ -90,7 +90,7 @@
   "nav.navConfig.platezhi": "Maksājumi",
   "nav.navConfig.postIliStoris": "Ieraksts vai stāsts",
   "nav.navConfig.postIzFoto": "Karuselis no foto",
-  "nav.navConfig.postyKResheniyu": "Ieraksti lēmumam",
+  "nav.navConfig.postyKResheniyu": "Gaida jūs",
   "nav.navConfig.profil": "Profils",
   "nav.navConfig.putDoOplaty": "Ceļš līdz apmaksai",
   "nav.navConfig.rashodIi": "MI izmaksas",
@@ -136,5 +136,7 @@
   "nav.navConfig.reklamaMeta": "Meta reklāma: pārskats",
   "nav.navConfig.lentaThreads": "Threads plūsma",
   "nav.navConfig.newPost": "Jauns ieraksts",
-  "nav.nav.overdueTip": "{label}: {n} — tik komandas uzdevumu ir nokavēti (visi uzdevumi, ne tikai jūsu)"
+  "nav.nav.overdueTip": "{label}: {n} — tik komandas uzdevumu ir nokavēti (visi uzdevumi, ne tikai jūsu)",
+  "nav.navConfig.smeta": "Tāme",
+  "nav.navConfig.smetaHint": "Aprēķins klientam"
 }

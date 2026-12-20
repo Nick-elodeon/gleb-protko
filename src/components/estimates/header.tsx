@@ -44,20 +44,20 @@ export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, o
       </div>
       <div className="rounded-2xl border border-line bg-white px-4 py-3">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
-          <div className={field}><span id="est-client-l">Pasūtītājs</span><ClientField contactId={contactId} name={doc.client.name} ro={ro} act={act} onClient={onClient} setName={(v) => setDoc((d) => { d.client.name = v; })} /></div>
-          <label className={field}>Tālrunis<TextCell look="box" label={t("estimates.ui.phone")} disabled={ro} value={doc.client.phone} placeholder="—" onChange={(v) => setDoc((d) => { d.client.phone = v; })} /></label>
-          <label className={field}>Adrese<TextCell look="box" label={t("estimates.ui.address")} disabled={ro} value={doc.client.address} placeholder="—" onChange={(v) => setDoc((d) => { d.client.address = v; })} /></label>
+          <div className={field}><span id="est-client-l">{t("estimates.head.client")}</span><ClientField contactId={contactId} name={doc.client.name} ro={ro} act={act} onClient={onClient} setName={(v) => setDoc((d) => { d.client.name = v; })} /></div>
+          <label className={field}>{t("estimates.head.phone")}<TextCell look="box" label={t("estimates.ui.phone")} disabled={ro} value={doc.client.phone} placeholder="—" onChange={(v) => setDoc((d) => { d.client.phone = v; })} /></label>
+          <label className={field}>{t("estimates.head.address")}<TextCell look="box" label={t("estimates.ui.address")} disabled={ro} value={doc.client.address} placeholder="—" onChange={(v) => setDoc((d) => { d.client.address = v; })} /></label>
           <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)}
             className="self-end rounded-lg px-2.5 py-1.5 text-small text-ink-2 hover:bg-stone focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink">{more ? t("estimates.head.less") : t("estimates.head.moreFields")} <span aria-hidden>{more ? "▴" : "▾"}</span></button>
         </div>
         {more && (
           <div className="mt-3 space-y-3 border-t border-line pt-3">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <label className={field}>Pasūtījuma numurs<TextCell look="box" label={t("estimates.ui.orderNo")} disabled={ro} value={doc.orderNo} onChange={(v) => setDoc((d) => { d.orderNo = v; })} /></label>
-              <label className={field}>Pasūtījuma datums<input type="date" aria-label={t("estimates.ui.orderDate")} disabled={ro} value={doc.orderDate} onChange={(e) => setDoc((d) => { d.orderDate = e.target.value; })}
+              <label className={field}>{t("estimates.head.orderNo")}<TextCell look="box" label={t("estimates.ui.orderNo")} disabled={ro} value={doc.orderNo} onChange={(v) => setDoc((d) => { d.orderNo = v; })} /></label>
+              <label className={field}>{t("estimates.head.orderDate")}<input type="date" aria-label={t("estimates.ui.orderDate")} disabled={ro} value={doc.orderDate} onChange={(e) => setDoc((d) => { d.orderDate = e.target.value; })}
                 className="w-full rounded-md border border-field-line bg-white px-2 py-1 text-small text-ink outline-none focus:border-ink focus:ring-2 focus:ring-ink/15" /></label>
-              <label className={field}>Priekšlaicīga izpilde<TextCell look="box" label={t("estimates.ui.early")} disabled={ro} value={doc.early} onChange={(v) => setDoc((d) => { d.early = v; })} /></label>
-              <label className={field} title={t("estuxe.head.productHint")}>Izstrādājuma veids<TextCell look="box" label={t("estimates.ui.productType")} list="est-products" disabled={ro} value={doc.productType} placeholder={autoKind || "—"} onChange={(v) => setDoc((d) => { d.productType = v; })} /></label>
+              <label className={field}>{t("estimates.head.early")}<TextCell look="box" label={t("estimates.ui.early")} disabled={ro} value={doc.early} onChange={(v) => setDoc((d) => { d.early = v; })} /></label>
+              <label className={field} title={t("estuxe.head.productHint")}>{t("estimates.head.productType")}<TextCell look="box" label={t("estimates.ui.productType")} list="est-products" disabled={ro} value={doc.productType} placeholder={autoKind || "—"} onChange={(v) => setDoc((d) => { d.productType = v; })} /></label>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
               <OrderLink orderId={orderId} orderNumber={orderNumber} disabled={ro} onLinked={onOrder} act={act} />

@@ -19,7 +19,7 @@ import { probeVideoFile } from "@/lib/video-editor/client/media";
 import { NEW_VIDEO_LIMITS, uploadPercent } from "@/lib/video-editor/new-video";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import type { VideoJobView } from "@/lib/video-editor/video-job";
-import { adviceFor, aheadOf, JOBS_KEY, kindOfFile, knownStage, LAST_BIZ_KEY, mediaUrl, offerFor, pickBusiness, readStoredJobs, type AdviceKey, type JobMode, type ScreenKind, type StoredJob } from "@/lib/video-editor/video-screen";
+import { adviceFor, aheadOf, defaultMode, JOBS_KEY, kindOfFile, knownStage, LAST_BIZ_KEY, mediaUrl, offerFor, pickBusiness, readStoredJobs, type AdviceKey, type JobMode, type ScreenKind, type StoredJob } from "@/lib/video-editor/video-screen";
 import { PublishSheet } from "./publish-sheet";
 import { BrandStylePreview, useBrandCard } from "@/components/content/brand-style-card";
 import { summaryOf, type StyleSummary } from "@/lib/content/brand-card";
@@ -76,7 +76,8 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
   const [entries, setEntries] = useState<Entry[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [drag, setDrag] = useState(false);
-  const [mode, setMode] = useState<JobMode | null>(null);
+  const [picked, setMode] = useState<JobMode | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [brief, setBrief] = useState("");
   const [speech, setSpeech] = useState<Lang | "auto">("auto");
   const [capLang, setCapLang] = useState<Lang>("ru");
@@ -208,6 +209,9 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
   const allDone = entries.length > 0 && entries.every((e) => e.state === "done");
   const upIdx = entries.findIndex((e) => e.state === "up" || e.state === "queued");
   const offer = offerFor(entries, preferred);
+  // one video: the main mode is chosen at once, so «Сделать титры» stands right under the file
+  const mode: JobMode | null = picked ?? defaultMode(offer);
+  const otherMode: JobMode = mode === "montage" ? "captions" : "montage";
   const hasJobs = jobs.length > 0;
 
   function reset() { setEntries([]); setMode(null); setBrief(""); setProblems([]); setStartErr(""); setStyleId(null); setMainKey(""); }
@@ -275,17 +279,20 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
         <p className="sub mt-1">{t("video.screen.lead")}</p>
       </header>
 
-      {businesses.length > 1 && !hasJobs && (
+      {businesses.length > 1 && !hasJobs && (entries.length === 0 ? (
         <div role="radiogroup" aria-label={t("video.screen.biz.label")} className="flex flex-wrap gap-2" data-testid="video-biz">
           {businesses.map((b) => (
-            <button key={b.id} type="button" role="radio" aria-checked={business === b.id} disabled={entries.length > 0}
+            <button key={b.id} type="button" role="radio" aria-checked={business === b.id}
               onClick={() => chooseBusiness(b.id)} data-testid={`video-biz-${b.id}`}
-              className={clsx("min-h-[48px] rounded-full border px-5 text-body font-semibold", business === b.id ? "border-primary bg-primary text-white" : "border-line bg-white text-ink", entries.length > 0 && "opacity-60")}>
+              className={clsx("min-h-[48px] rounded-full border px-5 text-body font-semibold", business === b.id ? "border-primary bg-primary text-white" : "border-line bg-white text-ink")}>
               {b.name}
             </button>
           ))}
         </div>
-      )}
+      ) : (
+        // the files already live in this business's «Материалы»: it cannot change without losing them
+        <p className="text-body text-muted" data-testid="video-biz-fixed">{t("video.screen.biz.for", { name: businesses.find((b) => b.id === business)?.name ?? "" })}</p>
+      ))}
 
       {/* 1. the drop zone */}
       {!hasJobs && (
@@ -333,12 +340,16 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
         <section className="space-y-4" data-testid="video-choose" aria-live="polite">
           {offer.videos === 0 ? <p className="card p-4 text-body" data-testid="video-photo-only">{t("video.screen.photoOnly")}</p> : (
             <>
-              <h2 className="h2">{offer.layout === "single" ? t("video.screen.choose.single") : t("video.screen.choose.multi")}</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(offer.primary === "montage" ? (["montage", "captions"] as const) : (["captions", "montage"] as const)).map((m) => (
-                  <ModeCard key={m} mode={m} multi={offer.layout === "multi"} best={offer.layout === "multi" && m === "montage"} active={mode === m} onPick={() => setMode(m)} />
-                ))}
-              </div>
+              {offer.layout === "multi" && (
+                <>
+                  <h2 className="h2">{t("video.screen.choose.multi")}</h2>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(offer.primary === "montage" ? (["montage", "captions"] as const) : (["captions", "montage"] as const)).map((m) => (
+                      <ModeCard key={m} mode={m} multi best={m === "montage"} active={mode === m} onPick={() => setMode(m)} />
+                    ))}
+                  </div>
+                </>
+              )}
               {offer.photos > 0 && <p className="text-small text-muted" data-testid="video-photo-note">{t("video.screen.photoNote", { n: offer.photos })}</p>}
 
               {mode === "montage" && (
@@ -349,42 +360,61 @@ export function VideoScreen({ businesses, languages, preferred = null, styles: s
                 </div>
               )}
 
-              {offer.videos > 0 && mode && (
-                <StylePicker mode={mode} view={styles[business]} styleId={styleId} onPick={setStyleId} onOpen={() => card.show(business)} sample={brief} editor={card.element} editorOpen={card.open} />
-              )}
-
-              {/* the languages are plain choices: they stand on the screen, not behind «Ещё настройки» */}
-              <section className="card px-4 py-3" data-testid="video-more" aria-label={t("video.screen.more")}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label={t("video.screen.more.speech")}>
-                    <select className="input min-h-[48px]" value={speech} onChange={(e) => setSpeech(e.target.value as Lang | "auto")}>
-                      <option value="auto">{t("video.screen.more.auto")}</option>
-                      {(["ru", "lv", "en"] as const).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={t("video.screen.more.captions")}>
-                    <select className="input min-h-[48px]" value={capLang} onChange={(e) => setCapLang(e.target.value as Lang)}>
-                      {(["ru", "lv", "en"] as const).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
-                    </select>
-                  </Field>
-                  {mainOptions.length > 1 && (
-                    <Field label={t("video.screen.more.main")}>
-                      <select className="input min-h-[48px]" value={mainKey} onChange={(e) => setMainKey(e.target.value)}>
-                        <option value="">{t("video.screen.more.mainAuto")}</option>
-                        {mainOptions.map((v) => <option key={v.key} value={v.key}>{v.name}</option>)}
-                      </select>
-                    </Field>
-                  )}
-                </div>
-              </section>
-
               {mode && (
                 <button type="button" className="btn-primary min-h-[56px] w-full text-h" disabled={starting} data-testid="video-make"
                   onClick={() => (mode === "montage" ? makeMontage() : makeCaptions())}>
-                  {mode === "captions" && videos.length > 1 ? t("video.screen.make.each", { n: videos.length }) : t("video.screen.make")}
+                  {mode === "captions" && videos.length > 1 ? t("video.screen.make.each", { n: videos.length }) : offer.layout === "single" ? (mode === "captions" ? t("video.screen.make.captions") : t("video.screen.make.montage")) : t("video.screen.make")}
                 </button>
               )}
               {startErr && <ErrorBox message={startErr} advice={adviceText(adviceFor(startErr))} />}
+              {offer.layout === "single" && mode && (
+                <button type="button" className="link text-small font-semibold" onClick={() => setMode(otherMode)} data-testid={`video-switch-${otherMode}`}>
+                  {otherMode === "montage" ? t("video.screen.switch.montage") : t("video.screen.switch.captions")}
+                </button>
+              )}
+
+              {/* style and languages: collapsed, the defaults are enough (speech: auto, style: the business's) */}
+              {mode && (
+                <div className="card px-4 py-3" data-testid="video-settings">
+                  <button type="button" className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left" aria-expanded={moreOpen} aria-controls="video-settings-body"
+                    onClick={() => setMoreOpen((x) => !x)} data-testid="video-more-toggle">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{t("video.screen.settings")}</span>
+                      <span className="block text-small text-muted" data-testid="video-settings-summary">
+                        {t("video.screen.settings.summary", { speech: speech === "auto" ? t("video.screen.settings.auto") : langName(speech), style: (MONTAGE_PRESETS.find((p) => p.id === styleId)?.label ?? styles[business]?.label ?? t("video.screen.style.brand")) })}
+                        {mode === "montage" ? t("video.screen.settings.summaryCaps", { lang: langName(capLang) }) : ""}
+                      </span>
+                    </span>
+                    <Icon name="chevron" className={clsx("h-5 w-5 shrink-0 text-muted transition-transform", moreOpen ? "-rotate-90" : "rotate-90")} />
+                  </button>
+                  <div id="video-settings-body" hidden={!moreOpen} className="mt-3 space-y-4">
+                    <StylePicker mode={mode} view={styles[business]} styleId={styleId} onPick={setStyleId} onOpen={() => card.show(business)} sample={brief} editor={card.element} editorOpen={card.open} />
+                    <section data-testid="video-more" aria-label={t("video.screen.more")}>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label={t("video.screen.more.speech")}>
+                          <select className="input min-h-[48px]" value={speech} onChange={(e) => setSpeech(e.target.value as Lang | "auto")}>
+                            <option value="auto">{t("video.screen.more.auto")}</option>
+                            {(["ru", "lv", "en"] as const).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+                          </select>
+                        </Field>
+                        <Field label={t("video.screen.more.captions")}>
+                          <select className="input min-h-[48px]" value={capLang} onChange={(e) => setCapLang(e.target.value as Lang)}>
+                            {(["ru", "lv", "en"] as const).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+                          </select>
+                        </Field>
+                        {mainOptions.length > 1 && (
+                          <Field label={t("video.screen.more.main")}>
+                            <select className="input min-h-[48px]" value={mainKey} onChange={(e) => setMainKey(e.target.value)}>
+                              <option value="">{t("video.screen.more.mainAuto")}</option>
+                              {mainOptions.map((v) => <option key={v.key} value={v.key}>{v.name}</option>)}
+                            </select>
+                          </Field>
+                        )}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </section>

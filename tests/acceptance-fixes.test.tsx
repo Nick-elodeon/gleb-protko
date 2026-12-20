@@ -84,3 +84,20 @@ describe("defect 3 + 9: the report shows ONE «Нам должны» with the fi
     expect(h).toContain("PVN начисленный");
   });
 });
+
+describe("report «Нам должны»: opens in place into the debtors, one definition with /finance", () => {
+  const period = { key: "2026-11", kind: "month", label: "Ноябрь 2026", months: ["2026-11"], from: "2026-11-01", to: "2026-11-30" } as never;
+  const r = assemblePnl({ period, mode: "cash", business: "both", today: "2026-11-20", payments: [], invoices: [], orders: [], expenses: [], open: [], categories: [] });
+  const item = (o: object) => ({ kind: "order", id: "o1", number: "№12", business: "homestory", contactId: "c1", name: "Анна Берзиня", phone: "+37120000000", language: "ru", totalCents: 100_000, paidCents: 0, debtCents: 100_000, stage: "ready", ready: true, ageDays: 9, dueDate: null, overdue: false, href: "/orders/o1", ...o });
+  const owed = { value: 130_000, unit: "eur", period: { from: "2026-11-20", to: "2026-11-20", label: "на 20.11" }, source: "заказы и счета", scope: "homestory", parts: [], lateCents: 130_000, orders: 1,
+    items: [item({}), item({ kind: "invoice", id: "i1", number: "A-7", name: "ООО Тест", debtCents: 30_000, ready: false, dueDate: "2026-11-10", overdue: true, href: "/finance/invoices/i1" })] } as never;
+  const h = renderToStaticMarkup(<ReportBody cmp={{ current: r, previous: r, prevLabel: "Октябрь" }} notes={{ period: "ноябрь", adSpend: null, altegio: null, v2: true, owed, today: "2026-11-20", debtText: "{имя}, долг {сумма}" }} />).replace(/\s/g, " ");
+  it("the list is inside the block, the reminder is only for orders, link to all payments", () => {
+    expect(h).toContain("Анна Берзиня");
+    expect(h).toContain("счёт просрочен на 10 дн.");
+    expect(h).toContain("заказ готов, оплаты нет");
+    expect(h.match(/>Напомнить</g)?.length).toBe(1);
+    expect(h).toContain('href="/finance"');
+    expect(h).toContain("Все платежи");
+  });
+});

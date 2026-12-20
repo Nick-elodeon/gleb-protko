@@ -2,7 +2,8 @@ import Link from "next/link";
 import { fmtMoney } from "@/lib/money";
 import type { DocRef, Line, PnlComparison } from "@/lib/reports/pnl";
 import { numCaption, type Num } from "@/lib/numbers/types";
-import type { Owed } from "@/lib/numbers/debt";
+import type { Owed, OwedItem } from "@/lib/numbers/debt";
+import { OwedBlock } from "@/components/money/owed-block";
 import { InfoTip } from "@/components/ui/info-tip";
 import { noSourceHref, type RevenueSources } from "@/lib/numbers/revenue";
 import type { Business } from "@/lib/db/schema";
@@ -62,7 +63,7 @@ function Total({ label, cents, prev, strong }: { label: string; cents: number; p
 
 /** Numbers the report prints beside the P&L with their own period and source: ad spend of the cabinets (not in the P&L yet) and the Altegio estimate (not in the revenue). */
 export type ReportNotes = {
-  period: string; adSpend: Num | null; altegio: Num | null; /** `ui.owner_v2`: owner words and ONE «Нам должны» (same function as «Сегодня»). */ v2?: boolean; owed?: Owed | null;
+  period: string; adSpend: Num | null; altegio: Num | null; /** `ui.owner_v2`: owner words and ONE «Нам должны» (same function as «Сегодня»). */ v2?: boolean; owed?: (Owed & { items?: OwedItem[] }) | null; /** Today (yyyy-mm-dd) and the «debt» reminder template: for the list of debtors inside «Нам должны». */ today?: string; debtText?: string;
   /** Is there any source of revenue (payments, paid invoices or orders, Altegio). None and the revenue is 0 → no «result» with a minus, a note instead. */
   revenueSource?: RevenueSources; noSourceBiz?: Business[];
 };
@@ -145,11 +146,7 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
       <section aria-labelledby="ar-h" data-section="receivables">
         {notes?.v2 && notes.owed && notes.owed.value != null ? (
           <>
-            <h2 id="ar-h" className="mb-2 text-lg font-semibold">Нам должны <InfoTip id="num.owed" /></h2>
-            <div className="card px-4 py-3" data-owed>
-              <div className="num text-display" data-total>{eur(notes.owed.value)}{notes.owed.lateCents > 0 && <span className="ml-2 block text-small font-normal text-muted sm:inline">из них просрочено {eur(notes.owed.lateCents)}</span>}</div>
-              <div className="text-small text-muted">{numCaption(notes.owed)}</div>
-            </div>
+            <OwedBlock owed={notes.owed} today={notes.today ?? r.receivables.asOf} debtText={notes.debtText} />
             <details className="card mt-2 overflow-hidden">
               <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm">Выставленные счета без оплаты: {r.receivables.docs.length} на {eur(r.receivables.totalCents)}<InfoTip text="Только выставленные счета обоих бизнесов. В «Нам должны» к ним добавлены заказы без счёта, а счёт к заказу не считается дважды." /></summary>
               {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}

@@ -7,15 +7,22 @@ import { usablePasses } from "@/lib/crm/passes";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import { BookingForm } from "@/components/bookings/booking-form";
 import { t } from "@/i18n";
+import { getSession } from "@/lib/auth";
+import { SwitchToPolar } from "./switch-to-polar";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewBooking({ searchParams }: { searchParams: Promise<{ d?: string; time?: string; contact?: string; resource?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
-  if (scope === "homestory") return (
-    <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">{t("bookings.common.zapisiEstTolkoV")}</h1><p className="sub mt-2">{t("bookings.common.pereklyuchiteNapravlenieNaPolar")}</p></div>
-  );
+  if (scope === "homestory") {
+    const session = await getSession();
+    return (
+      <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">{t("bookings.common.zapisiEstTolkoV")}</h1><p className="sub mt-2">{t("bookings.common.pereklyuchiteNapravlenieNaPolar")}</p>
+        {session?.businesses.includes("polar") && <SwitchToPolar />}
+      </div>
+    );
+  }
   const cfg = await polarConfig();
   let contact = null;
   if (sp.contact && /^[0-9a-f-]{36}$/i.test(sp.contact)) {

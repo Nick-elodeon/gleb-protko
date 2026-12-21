@@ -11,9 +11,9 @@ describe("parser input accepts the whole fabric catalog", () => {
     const r = EstimateParseInput.safeParse({ text: "Гостиная, окно 2.5 на 2.6, шторы", fabrics: names });
     expect(r.success).toBe(true);
   });
-  it("leaves room to grow (twice the current catalog)", () => {
+  it("leaves room to grow (any size)", () => {
     const n = SUPPLIER_SEEDS.reduce((a, f) => a + supplierRows(f).length, 0);
-    const r = EstimateParseInput.safeParse({ text: "Окно 2 на 2", fabrics: Array.from({ length: n * 2 }, (_, i) => `t${i}`) });
+    const r = EstimateParseInput.safeParse({ text: "Окно 2 на 2", fabrics: Array.from({ length: Math.max(n * 20, 20000) }, (_, i) => `t${i}`) });
     expect(r.success).toBe(true);
   });
 });

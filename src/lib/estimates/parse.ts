@@ -27,7 +27,7 @@ import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type E
 const meters = z.number().positive().max(30).nullable().default(null);
 const BLIND_KINDS = ["plise", "rullo", "zebra", "kasete", "koka", "alu", "vert", "other"] as const;
 
-export const EstimateParseInput = z.object({ text: z.string().trim().min(3).max(6000), fabrics: z.array(z.string()).max(200).default([]), repair: z.string().max(1500).optional(),
+export const EstimateParseInput = z.object({ text: z.string().trim().min(3).max(6000), fabrics: z.array(z.string()).max(3000).default([]), repair: z.string().max(1500).optional(),
   // learning (src/lib/estimates/learn.ts): the owner's estimate lessons and the most similar past estimates
   hints: z.object({ rules: z.array(z.string()).max(12).default([]), examples: z.array(z.object({ text: z.string(), result: z.string() })).max(3).default([]) }).optional() });
 export type EstimateParseInput = z.infer<typeof EstimateParseInput>;
@@ -621,7 +621,7 @@ export async function parseToDoc(text: string, ctx: { rules: EstimateRules; cata
   // the catalog grew past the agent's 200-name limit (supplier price lists): names said in the text go first, the rest is cut
   const lowered = text.toLowerCase();
   const allFabrics = ctx.catalog.filter((c) => c.kind === "fabric").map((c) => c.name);
-  const fabrics = allFabrics.length <= 200 ? allFabrics : [...allFabrics.filter((n) => lowered.includes(n.toLowerCase())), ...allFabrics.filter((n) => !lowered.includes(n.toLowerCase()))].slice(0, 200);
+  const fabrics = allFabrics.length <= 3000 ? allFabrics : [...allFabrics.filter((n) => lowered.includes(n.toLowerCase())), ...allFabrics.filter((n) => !lowered.includes(n.toLowerCase()))].slice(0, 3000);
   const entity = ctx.entityId ? { type: "estimate", id: ctx.entityId } : null;
   // learning: the owner's estimate lessons and similar past estimates (a failure never stops the parse)
   const hints = await import("./learn").then((m) => m.parserHints(text, ctx.entityId ?? null)).catch((e) => { console.error("[estimate-learn] hints", (e as Error).message); return null; });

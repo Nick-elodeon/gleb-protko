@@ -618,7 +618,10 @@ async function withSupplierBlinds(out: EstimateParseOutput, rules: EstimateRules
 
 /** Text → document (appended to `base` when given). One repair round on validation errors, then the simple parser. */
 export async function parseToDoc(text: string, ctx: { rules: EstimateRules; catalog: readonly CatalogItem[]; actor: Actor; entityId?: string | null; base?: EstimateDoc }): Promise<ParseResult> {
-  const fabrics = ctx.catalog.filter((c) => c.kind === "fabric").map((c) => c.name);
+  // the catalog grew past the agent's 200-name limit (supplier price lists): names said in the text go first, the rest is cut
+  const lowered = text.toLowerCase();
+  const allFabrics = ctx.catalog.filter((c) => c.kind === "fabric").map((c) => c.name);
+  const fabrics = allFabrics.length <= 200 ? allFabrics : [...allFabrics.filter((n) => lowered.includes(n.toLowerCase())), ...allFabrics.filter((n) => !lowered.includes(n.toLowerCase()))].slice(0, 200);
   const entity = ctx.entityId ? { type: "estimate", id: ctx.entityId } : null;
   // learning: the owner's estimate lessons and similar past estimates (a failure never stops the parse)
   const hints = await import("./learn").then((m) => m.parserHints(text, ctx.entityId ?? null)).catch((e) => { console.error("[estimate-learn] hints", (e as Error).message); return null; });

@@ -120,7 +120,7 @@ export async function parserHints(text: string, excludeId?: string | null): Prom
 export async function captureDraft(estimateId: string, o: { sourceText: string; doc: EstimateDoc; preNotes?: string; lessonIds?: string[]; append?: boolean }, now = new Date()): Promise<void> {
   const draft = shapeOf(o.doc) as unknown as Record<string, unknown>;
   const [prev] = await db().select({ sourceText: EL().sourceText, preNotes: EL().preNotes }).from(EL()).where(eq(EL().estimateId, estimateId));
-  const sourceText = (o.append && prev?.sourceText ? `${prev.sourceText}\n${o.sourceText}` : o.sourceText).slice(0, 6000);
+  const sourceText = (o.append && prev?.sourceText ? `${prev.sourceText}\n${o.sourceText}` : o.sourceText).slice(0, 30000);
   const preNotes = o.append && prev ? prev.preNotes : o.preNotes ?? "";
   const set = { sourceText, preNotes, draft, base: null, lessonIds: o.lessonIds ?? [], dueAt: null, updatedAt: now };
   await db().insert(EL()).values({ estimateId, ...set, createdAt: now }).onConflictDoUpdate({ target: EL().estimateId, set });
@@ -146,7 +146,7 @@ export async function noteEdit(estimateId: string, o: { final?: boolean; now?: D
 // ------------------------------------------------------------------ learn
 
 export const EstimateLearnInput = z.object({
-  sourceText: z.string().max(6000),
+  sourceText: z.string().max(30000),
   draft: z.array(z.string()).max(60),
   final: z.array(z.string()).max(60),
   diff: z.array(z.string()).max(60),
@@ -219,7 +219,7 @@ export async function learnOne(row: EstimateLearning, now = new Date()): Promise
   const known = await estimateLessons(40);
   const refs = known.map((l, i) => ({ ref: `r${i + 1}`, id: l.id, rule: l.rule }));
   const input: EstimateLearnInput = {
-    sourceText: row.sourceText.slice(0, 6000), draft: shapeLines(asShape(row.draft)).slice(0, 60), final: shapeLines(final).slice(0, 60), diff: diff.slice(0, 60),
+    sourceText: row.sourceText.slice(0, 30000), draft: shapeLines(asShape(row.draft)).slice(0, 60), final: shapeLines(final).slice(0, 60), diff: diff.slice(0, 60),
     known: refs.map((r) => ({ ref: r.ref, rule: r.rule })),
   };
   const res = await runAgent<EstimateLearnInput, EstimateLearnOutput>("estimate_learner", { type: "estimate", id: e.id }, input, SYSTEM, { business: "homestory", noManualStep: true });

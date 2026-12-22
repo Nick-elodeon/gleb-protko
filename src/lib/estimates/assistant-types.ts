@@ -108,6 +108,6 @@ export type AssistantProposeResponse = { proposal: AssistantProposal; history: A
 export type AssistantApplyResponse<E = unknown> = { estimate: E; lessonId: string | null; reapplied: boolean; proposal: AssistantProposal; history: AssistantHistoryItem[] };
 export type AssistantHistoryResponse = { history: AssistantHistoryItem[] };
 
-export const ASSISTANT_MAX_TEXT = 6000;
+export const ASSISTANT_MAX_TEXT = 30000;
 export const ASSISTANT_MAX_IMAGES = 4;
 export const ASSISTANT_HISTORY = 30;

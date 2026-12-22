@@ -52,7 +52,7 @@ const FINAL = new Set<string>(["ready", "sent", "accepted"]);
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("duplicate") }),
   z.object({ action: z.literal("status"), status: z.enum(ESTIMATE_STATUSES) }),
-  z.object({ action: z.literal("parse"), text: z.string().trim().min(3).max(6000), mode: z.enum(["append", "replace"]).default("append"), rev: z.number().int().min(1) }),
+  z.object({ action: z.literal("parse"), text: z.string().trim().min(3).max(30000), mode: z.enum(["append", "replace"]).default("append"), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("link_order"), orderId: z.string().uuid().nullable() }),
   // «Привязать клиента» in the editor's head: the estimate is kept in the client's card
   z.object({ action: z.literal("link_contact"), contactId: z.string().uuid().nullable() }),

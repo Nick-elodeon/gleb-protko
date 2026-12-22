@@ -56,7 +56,7 @@ export type AssistantInput = z.infer<typeof AssistantInput>;
 
 export const AssistantOutput = z.object({
   summary: z.string().max(300).default("").meta({ title: "Что сделаю", description: "Одна строка по-русски: что изменится в смете («Высота окна 1 → 2.79 м, ткань и сумма пересчитаны»)" }),
-  description: z.string().max(6000).default("").meta({ title: "Описание новых окон", description: "Только если нужно ДОБАВИТЬ окна/позиции из описания или с фото эскиза: текст, как человек описал бы их (комнаты, размеры, ткани, сборка, полотна, карниз, монтаж, доставка, клиент). Иначе пусто" }),
+  description: z.string().max(30000).default("").meta({ title: "Описание новых окон", description: "Только если нужно ДОБАВИТЬ окна/позиции из описания или с фото эскиза: текст, как человек описал бы их (комнаты, размеры, ткани, сборка, полотна, карниз, монтаж, доставка, клиент). Иначе пусто" }),
   ops: z.array(ModelOp).max(40).default([]).meta({ title: "Правки", description: "Правки текущей сметы по порядку" }),
   clientName: z.string().max(160).default("").meta({ title: "Имя клиента", description: "Только если в просьбе сказано поменять/вписать имя клиента" }),
   clientPhone: z.string().max(60).default("").meta({ title: "Телефон клиента", description: "Только если сказано" }),
@@ -334,7 +334,7 @@ async function describe(e: Estimate, text: string, ctx: { rules: EstimateRules; 
   if (JSON.stringify(r.doc.delivery) !== JSON.stringify(e.doc.delivery)) set.delivery = r.doc.delivery;
   if (r.doc.discount !== e.doc.discount) set.discount = r.doc.discount;
   if (r.doc.notes.trim()) set.notes = r.doc.notes.trim();
-  return { op: "addPositions", positions: r.doc.positions, dropUnused: true, set, source: text.slice(0, 6000), lessonIds: r.lessonIds ?? [], note: r.mode === "simple" ? r.reasonText : null };
+  return { op: "addPositions", positions: r.doc.positions, dropUnused: true, set, source: text.slice(0, 30000), lessonIds: r.lessonIds ?? [], note: r.mode === "simple" ? r.reasonText : null };
 }
 
 const rowView = (r: EstimateAssistantRow): AssistantHistoryItem => {

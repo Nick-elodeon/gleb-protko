@@ -23,7 +23,7 @@ const Body = z.object({
   orderId: z.string().uuid().nullable().optional(),
   contactId: z.string().uuid().nullable().optional(),
   /** Description to fill from (typed on the site). */
-  text: z.string().trim().max(6000).optional(),
+  text: z.string().trim().max(30000).optional(),
   language: z.enum(ESTIMATE_LANGS).optional(),
 });
 

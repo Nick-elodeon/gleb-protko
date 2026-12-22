@@ -7,6 +7,7 @@
  * manual_pending) and a task `kind='ai_step'` for a person, with a form from the output schema and a prefill from facts.
  * Nothing is invented: the manual step starts empty except for facts.
  */
+import { parseClamped } from "./clamp";
 import { currentRunSince, currentSignal, isRunCancelled, throwIfCancelled } from "./cancel";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -278,6 +279,11 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
       if (typeof v === "string" && /^\s*[\[{]/.test(v)) { try { fixed[k] = JSON.parse(v); changed = true; } catch { /* keep */ } }
     }
     if (changed) { const again = def.output.safeParse(fixed); if (again.success) { res = again; raw = fixed; } }
+  }
+  // too long (text or list): cut to the schema's size instead of throwing the whole answer away
+  if (!res.success) {
+    const c = parseClamped(def.output, raw);
+    if (c.res.success) { res = c.res as unknown as typeof res; raw = c.value as typeof raw; }
   }
   // Ссылки на правила Глеба {r:x}: неизвестная ссылка — ошибка валидации; из текста ссылки убираются до проверок агента.
   let ruleIssues: string[] = [];

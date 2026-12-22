@@ -67,7 +67,7 @@ export const ItemSet = z.object({
 }).partial();
 export type ItemSet = z.infer<typeof ItemSet>;
 
-const opFromDescription = z.object({ op: z.literal("fromDescription"), text: z.string().trim().min(3).max(6000).meta({ description: "Описание НОВЫХ окон словами человека (или расшифровка эскиза с фото: все размеры и подписи текстом)" }) });
+const opFromDescription = z.object({ op: z.literal("fromDescription"), text: z.string().trim().min(3).max(30000).meta({ description: "Описание НОВЫХ окон словами человека (или расшифровка эскиза с фото: все размеры и подписи текстом)" }) });
 const opSetPosition = z.object({
   op: z.literal("setPosition"), pos,
   room: z.string().max(120).optional(), windows: z.number().int().min(1).max(50).optional(),

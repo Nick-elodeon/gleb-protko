@@ -380,7 +380,7 @@ export async function createEstimate(input: CreateInput, actor: { id?: string | 
       const [r] = await db().insert(schema.estimates).values({
         number, status: input.status ?? "draft", title: titleOf(doc), clientName: doc.client.name.slice(0, 160), doc, totalCents: total,
         contactId: link.contactId, orderId: input.orderId ?? null, dealId: input.dealId ?? link.dealId, source: input.source ?? "manual",
-        sourceText: (input.sourceText ?? "").slice(0, 6000), createdBy: actor.id ?? null, rulesSnap: (input.rulesSnap ?? rules) as unknown as Record<string, unknown>,
+        sourceText: (input.sourceText ?? "").slice(0, 30000), createdBy: actor.id ?? null, rulesSnap: (input.rulesSnap ?? rules) as unknown as Record<string, unknown>,
       }).returning();
       return r;
     } catch (e) {

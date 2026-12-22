@@ -226,7 +226,13 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const dropA = sv(ctx, "curtain.dropAllowance", { d: d0, top: R.topAllowance, hem, ...kindV }, Math.max(d0, dHem), cD);
   const rollSaid = it.rollWidth && it.rollWidth > 0 ? it.rollWidth : cat?.roll ?? undefined;
   // a said fabric width is the drop width and the turning test: the roll's height must hold the curtain with its allowance
-  const maxH = rollSaid !== undefined ? rq(rollSaid - dropA) : base.maxH;
+  // a roll width that came only from the catalog (not from the text) must not make the turning test stricter than the learned family
+  // limit (смета №443 → №444: Elara roll 2.9, height 2.8 — the sheet cuts across; roll − 0.2 = 2.7 cut it by drops, 12 m instead of 8.5):
+  // the curtain needs only the top allowance of the roll, so the limit is the larger of the two
+  const rollFromText = !!(it.rollWidth && it.rollWidth > 0);
+  const maxH = rollSaid === undefined ? base.maxH
+    : rollFromText || base.maxH === undefined ? rq(rollSaid - dropA)
+    : Math.max(base.maxH, rq(rollSaid - R.topAllowance));
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
   if (!it.cut && !unnamed && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
     ctx.assumptions.push({ key: "cut", position: ctx.pi, item: ii, text: why("ask.cut", { fabric: it.fabric, h: fmt(Hmax), cut: why(cut === "width" ? "opt.cutWidth" : "opt.cutHeight") }), options: [{ value: "width", label: why("opt.cutWidth") }, { value: "height", label: why("opt.cutHeight") }] });

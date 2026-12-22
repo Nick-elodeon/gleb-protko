@@ -319,7 +319,9 @@ export function enforceSaid(text: string, out: EstimateParseOutput): EstimatePar
     // a window's own words win over the model's answer; words for the whole text fill only what is empty
     const own = w?.panels ?? null;
     const said = own ?? (single || wins.length > 1 ? all : null);
-    if (!said) return;
+    // nothing about panels in the text: the model has no basis for «2 полотна» on a tulle — it stays at the rule (one panel, owner 08.12;
+    // смета №443: the sheet sews a tulle with 2 side edges, the model's «2 panels» made it 4 → 25.4 m of sewing instead of 19.8)
+    if (!said) { for (const b of p.blocks) if (b.kind === "tulle") b.panels = null; return; }
     for (const b of p.blocks) if (isCurtainBlock(b) && (own || b.panels === null || b.panels === undefined)) b.panels = said;
   });
   o.notes = ownText(o.notes, text);

@@ -39,7 +39,7 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
   return (
     <div className="mx-auto w-full max-w-[1320px]">
       <EstimateEditor key={e.id}
-        initial={{ id: e.id, number: e.number, status: e.status, rev: e.rev, orderId: e.orderId, orderNumber: order?.number ?? null, quoteId: e.quoteId, contactId: e.contactId, doc: e.doc, updatedAt: e.updatedAt.toISOString() }}
+        initial={{ id: e.id, number: e.number, status: e.status, rev: e.rev, orderId: e.orderId, orderNumber: order?.number ?? null, quoteId: e.quoteId, contactId: e.contactId, doc: e.doc, updatedAt: e.updatedAt.toISOString(), sourceText: e.sourceText }}
         rules={cost ? rules : stripCostRules(rules)} catalog={cat} canWrite={canWriteEstimates(s)} canCost={cost} canRules={canEditRules(s)} requisites={requisites} learned={learned} oldRules={oldRules} pricesChanged={priceNote} />
     </div>
   );

@@ -46,7 +46,7 @@ import { t } from "@/i18n";
 import { useConfirm } from "@/components/ui/confirm";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
-type View = { id: string; number: number; status: EstimateStatus; rev: number; orderId: string | null; orderNumber: number | null; quoteId: string | null; contactId?: string | null; doc: EstimateDoc; updatedAt: string };
+type View = { id: string; number: number; status: EstimateStatus; rev: number; orderId: string | null; orderNumber: number | null; quoteId: string | null; contactId?: string | null; doc: EstimateDoc; updatedAt: string; sourceText?: string };
 type Saved = { doc: EstimateDoc; rev: number };
 
 /** Learning: the rules the last parse of the description had, and whether there is a description to parse again. */
@@ -713,6 +713,26 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
       <datalist id="est-extras">{extrasCat.map((f) => <option key={f.id} value={f.name}>{f.price ? `${eur(f.price)} / ${f.unit}` : ""}</option>)}</datalist>
       <datalist id="est-rooms">{["Virtuve", "Guļamistaba", "Viesistaba", "Dzīvojamā istaba", "Bērnu istaba", "Kabinets", "Gaitenis"].map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="est-products">{["Aizkari", "Žalūzijas", "Romiešu aizkari", "Aizkari, žalūzijas", "Aizkari, romiešu aizkari", "Rullo žalūzijas"].map((x) => <option key={x} value={x} />)}</datalist>
+
+      {initial.sourceText && (() => {
+        const empty = doc.positions.filter((p) => r.warnings.some((x) => x.positionId === p.id && x.code === "no_size")).length;
+        const bad = canWrite && doc.positions.length > 0 && empty * 2 >= doc.positions.length;
+        return (
+          <div className="space-y-2" data-source-text="">
+            {bad && (
+              <div role="alert" className="card border-bad/40 bg-bad/5 p-3 text-small" data-parse-empty="">
+                {t("estimates.src.empty", { empty, total: doc.positions.length })}
+                {learned.hasText && <button type="button" className="btn-ghost ml-2" onClick={() => void reparse()}>{t("estimates.learn.reparse")}</button>}
+              </div>
+            )}
+            <details className="rounded-2xl border border-line bg-white px-4 py-2 text-small" open={bad}>
+              <summary className="cursor-pointer text-muted">{t("estimates.src.title")}</summary>
+              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words font-sans text-ink" data-source-pre="">{initial.sourceText}</pre>
+              <button type="button" className="btn-quiet mt-1" onClick={() => { void navigator.clipboard?.writeText(initial.sourceText ?? "").then(() => toast.ok(t("estimates.src.copied"))).catch(() => undefined); }}>{t("estimates.src.copy")}</button>
+            </details>
+          </div>
+        );
+      })()}
 
       {conflict && (
         <div role="alert" className="card border-bad/40 bg-bad/5 p-3 text-small">

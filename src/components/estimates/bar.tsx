@@ -56,7 +56,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
   const pick = (z: string, place: string) => setDoc((d) => { d.delivery.mode = "company"; d.delivery.zone = z; d.delivery.price = null; d.delivery.place = place; delete d.delivery.fx; delete d.delivery.qf; });
   return (
     <div className="sticky bottom-16 z-sticky -mx-4 mt-2 border-t border-line bg-white/95 px-4 py-2 shadow-[0_-4px_16px_rgba(0,0,0,.06)] backdrop-blur lg:bottom-0 md:-mx-8 md:px-8 pb-[max(8px,env(safe-area-inset-bottom))] max-sm:bottom-[calc(7.5rem_+_env(safe-area-inset-bottom))] max-sm:pb-2 print:hidden" data-bar="" data-bar-details={details ? "" : undefined}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:gap-x-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:gap-x-2 md:flex-nowrap">
         <div className="pr-2 max-sm:min-w-0 max-sm:pr-0">
           <div className="text-micro text-muted">{t("estimates.bar.total")} <span className="text-muted max-sm:hidden">({t("estimates.bar.withVat")})</span></div>
           <div className="text-title font-bold tabular-nums" aria-live="polite" data-total="">{eur(r.totalWithDiscount)}</div>
@@ -65,7 +65,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           aria-label={details ? t("estmob.bar.less") : t("estmob.bar.more")} title={details ? t("estmob.bar.less") : t("estmob.bar.more")} onClick={() => setDetails((v) => !v)} data-bar-toggle="">
           <span aria-hidden className="text-micro">{details ? "▾" : "▴"}</span>
         </button>
-        <div className={clsx("pr-1", rest)} data-bar-rest="">
+        <div className={clsx("shrink-0 pr-1", rest)} data-bar-rest="">
           <div className="text-micro text-muted">{t("estimates.bar.vat")}</div>
           <div className="text-body tabular-nums">{eur(r.vat)}</div>
         </div>
@@ -82,7 +82,7 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
           </div>
           {doc.discount > 0 && <p className="mt-2 text-micro text-muted tabular-nums">{eur(r.total)} − {pct(doc.discount)} % ({eur(r.discount)}) = {eur(r.totalWithDiscount)}</p>}
         </Edit>
-        <span className={clsx("text-micro text-muted", rest)}>{t("estimates.bar.incl")}</span>
+        <span className={clsx("text-micro text-muted max-xl:hidden", rest)}>{t("estimates.bar.incl")}</span>
         <Edit cls={rest} label="Montāža" text={t("estimates.bar.montage")} value={doc.montageMode === "with" ? eur(r.montage) : t("estimates.bar.noMontage")} ro={ro} title={t("estimates.bar.montageTitle")} width={340}>
           <fieldset className="space-y-1">
             <legend className="sr-only">{t("estimates.bar.montage")}</legend>
@@ -131,14 +131,15 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
         <div className={clsx("flex items-center gap-1", rest)} data-bar-rest="">
           <IconBtn label={t("estimates.kb.undo")} disabled={!canUndo || ro} onClick={onUndo}><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></IconBtn>
           <IconBtn label={t("estimates.kb.redo")} disabled={!canRedo || ro} onClick={onRedo}><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" /></IconBtn>
-          <span className={clsx("ml-1 min-w-[72px] text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
+          <span className={clsx("ml-1 whitespace-nowrap text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
         </div>
         {/* phone: an unsaved estimate says so in the compact row too */}
         {saveBad && !details && <span className="text-micro text-bad-text sm:hidden" data-bar-unsaved="">{saveText}</span>}
-        <div className="flex items-center gap-2 max-sm:ml-auto">
+        <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto">
           <div ref={pdfBtn} className="flex">
             <button type="button" className="btn-primary min-h-11 rounded-r-none" title={t("estimates.ui.sendHint")} onClick={() => download(pdfLang)} data-pdf="">
-              <span className="max-sm:hidden">{t("estimates.bar.pdfClient")} <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}>{pdfLang.toUpperCase()}</span></span>
+              <span className="max-2xl:hidden">{t("estimates.bar.pdfClient")} <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.ui.pdfLang")}>{t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}</span></span>
+              <span className="max-sm:hidden 2xl:hidden">PDF <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}>{pdfLang.toUpperCase()}</span></span>
               <span className="sm:hidden">{t("estmob.bar.pdf")}</span>
             </button>
             <Menu label={t("estimates.ui.pdfLang")} className="min-h-11 rounded-l-none rounded-r-[10px] border-l border-white/30 bg-ink px-2 text-white hover:bg-ink-2 hover:text-white"
@@ -146,9 +147,9 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
               <span aria-hidden className="text-micro">▾</span>
             </Menu>
           </div>
-          {onShare && <button type="button" className="btn-ghost min-h-11 max-sm:w-11 max-sm:px-0" aria-label={t("estpdf.share")} onClick={() => download(pdfLang, true)} data-pdf-share="">
-            <span className="max-sm:sr-only">{t("estpdf.share")}</span>
-            <svg className="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8" /></svg>
+          {onShare && <button type="button" className="btn-ghost min-h-11 max-2xl:w-11 max-2xl:px-0" aria-label={t("estpdf.share")} onClick={() => download(pdfLang, true)} data-pdf-share="">
+            <span className="max-2xl:sr-only">{t("estpdf.share")}</span>
+            <svg className="2xl:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8" /></svg>
           </button>}
           {more.length > 0 && <span className={clsx("contents", !details && "max-sm:hidden")}><Menu label={t("estimates.bar.more")} items={more} className="h-11 w-11 border border-line" /></span>}
         </div>
@@ -193,7 +194,7 @@ function Edit({ label, text, value, ro, title, children, width = 300, warn, open
         className={clsx("flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left transition-colors hover:border-ink/40 hover:bg-stone/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink", open ? "border-ink/40 bg-stone/60" : "border-line/70", cls)}>
         <span>
           <span className="block text-micro text-muted">{text ?? label}</span>
-          <span className={clsx("block text-body tabular-nums", warn && "text-warn-text")}>{value}</span>
+          <span className={clsx("block max-w-[11rem] truncate text-body tabular-nums", warn && "text-warn-text")}>{value}</span>
         </span>
         <span aria-hidden className="text-micro text-muted">▾</span>
       </button>

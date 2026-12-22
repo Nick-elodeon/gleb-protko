@@ -8,6 +8,8 @@ exec 9>/tmp/gleb-protko-auto-update.lock
 flock -n 9 || exit 0
 # Caddyfile of the repo (already pulled by an earlier deploy) into the running Caddy: a no-op when it is current
 bash deploy/sync-caddy.sh || true
+# fast deploys (deploy/ship-apply.sh) label the running image: those are the source of truth, a GitHub image must not roll them back
+[ -n "$(docker image inspect gleb-protko:latest --format '{{index .Config.Labels "gp.ship"}}' 2>/dev/null || true)" ] && exit 0
 docker pull -q "$IMAGE" >/dev/null
 NEW="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
 CUR="$(docker image inspect gleb-protko:latest --format '{{.Id}}' 2>/dev/null || true)"

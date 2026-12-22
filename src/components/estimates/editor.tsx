@@ -266,6 +266,11 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
   // ---------------------------------------------------------------- «Пересчитать по тексту заново» (the assistant panel offers it)
   const [learned, setLearned] = useState<Learned>(learned0);
   const { ask, dialog: askDialog } = useConfirm();
+  const removeEstimate = async () => {
+    if (!(await ask({ title: t("estimates.ui.deleteTitle", { number: initial.number }), text: t("estimates.ui.deleteText"), ok: t("estimates.ui.deleteOk"), no: t("estimates.ui.deleteNo"), danger: true }))) return;
+    const res = await act<{ estimate: { rev: number } }>({ action: "status", status: "archived" });
+    if (res) { toast.ok(t("estimates.ui.deleted")); router.push("/orders/estimates"); }
+  };
   const reparse = async () => {
     if (!(await ask({ title: t("common.confirm.reparse.title"), text: t("common.confirm.reparse.text"), ok: t("common.confirm.reparse.ok"), no: t("common.confirm.reparse.no") }))) return;
     await flush();
@@ -719,6 +724,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
         setDoc={update} act={act}
         onStatus={(st) => setStatus(st)}
         onRefresh={() => void refreshPrices()}
+        onDelete={() => void removeEstimate()}
         onOrder={(o, e) => { setMeta((m) => ({ ...m, ...o })); if (e) adopt(e); }}
         onClient={(id, e) => { setMeta((m) => ({ ...m, contactId: id })); if (e) adopt(e); }} />
 

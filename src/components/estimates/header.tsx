@@ -20,10 +20,10 @@ export const STATUS_TONE: Record<EstimateStatus, StatusTone> = { draft: "neutral
 
 type Act = <T>(body: unknown, ok?: string) => Promise<T | null>;
 
-export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, orderId, orderNumber, requisites, setDoc, onStatus, onRefresh, onOrder, onClient, act }: {
+export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, orderId, orderNumber, requisites, setDoc, onStatus, onRefresh, onDelete, onOrder, onClient, act }: {
   number: number; status: EstimateStatus; doc: EstimateDoc; ro: boolean; autoKind: string; contactId: string | null; orderId: string | null; orderNumber: number | null; requisites: string;
   setDoc: (fn: (d: EstimateDoc) => void) => void;
-  onStatus: (s: EstimateStatus) => Promise<void>; onRefresh: () => void;
+  onStatus: (s: EstimateStatus) => Promise<void>; onRefresh: () => void; onDelete: () => void;
   onOrder: (o: { orderId: string | null; orderNumber: number | null }, e?: { doc: EstimateDoc; rev: number }) => void;
   onClient: (contactId: string | null, e?: { doc: EstimateDoc; rev: number }) => void;
   act: Act;
@@ -41,6 +41,7 @@ export function EstimateHeader({ number, status, doc, ro, autoKind, contactId, o
           className="rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-small text-muted hover:border-line focus:border-ink focus:outline-none" />
         <span className="flex-1" />
         {!ro && <button type="button" className="btn-quiet" title={t("estimates.ui.refreshHint")} onClick={onRefresh} data-refresh-prices="">↻ {t("estimates.ui.refresh")}</button>}
+        {!ro && status !== "archived" && <button type="button" className="btn-quiet text-bad" data-delete-estimate="" onClick={onDelete}>{t("estimates.ui.delete")}</button>}
       </div>
       <div className="rounded-2xl border border-line bg-white px-4 py-3">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">

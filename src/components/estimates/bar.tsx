@@ -131,14 +131,14 @@ export function BottomBar({ doc, r, rules, ro, setDoc, saveText, saveBad, canUnd
         <div className={clsx("flex items-center gap-1", rest)} data-bar-rest="">
           <IconBtn label={t("estimates.kb.undo")} disabled={!canUndo || ro} onClick={onUndo}><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></IconBtn>
           <IconBtn label={t("estimates.kb.redo")} disabled={!canRedo || ro} onClick={onRedo}><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" /></IconBtn>
-          <span className={clsx("ml-1 min-w-[88px] text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
+          <span className={clsx("ml-1 min-w-[72px] text-micro", saveBad ? "text-bad-text" : "text-muted")} aria-live="polite">{saveText}</span>
         </div>
         {/* phone: an unsaved estimate says so in the compact row too */}
         {saveBad && !details && <span className="text-micro text-bad-text sm:hidden" data-bar-unsaved="">{saveText}</span>}
         <div className="flex items-center gap-2 max-sm:ml-auto">
           <div ref={pdfBtn} className="flex">
             <button type="button" className="btn-primary min-h-11 rounded-r-none" title={t("estimates.ui.sendHint")} onClick={() => download(pdfLang)} data-pdf="">
-              <span className="max-sm:hidden">{t("estimates.bar.pdfClient")} <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.ui.pdfLang")}>{t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}</span></span>
+              <span className="max-sm:hidden">{t("estimates.bar.pdfClient")} <span className="ml-1 rounded bg-white/20 px-1 text-micro" title={t("estimates.bar.langChip", { lang: pdfLang.toUpperCase() })}>{pdfLang.toUpperCase()}</span></span>
               <span className="sm:hidden">{t("estmob.bar.pdf")}</span>
             </button>
             <Menu label={t("estimates.ui.pdfLang")} className="min-h-11 rounded-l-none rounded-r-[10px] border-l border-white/30 bg-ink px-2 text-white hover:bg-ink-2 hover:text-white"

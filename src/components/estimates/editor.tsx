@@ -685,6 +685,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog: catalog0, canW
   const more: MenuItem[] = [
     ...(canWrite ? [{ label: t("estimates.ui.duplicate"), onClick: async () => { const res = await act<{ estimate: { id: string } }>({ action: "duplicate" }, t("estimates.ui.duplicated")); if (res) router.push(`/orders/estimates/${res.estimate.id}`); } }] : []),
     ...(canWrite && meta.orderId ? [{ label: t("estimates.ui.toQuote"), onClick: async () => { const res = await act<{ quoteId: string; orderId: string }>({ action: "to_quote" }, t("estimates.ui.toQuoteDone")); if (res) router.push(`/orders/${res.orderId}/quote?v=${res.quoteId}`); } }] : []),
+    ...(canWrite && initial.sourceText && learned.hasText ? [{ label: t("estimates.learn.reparse"), onClick: () => void reparse() }] : []),
     { label: t("estimates.kb.help"), hint: "?", onClick: () => setKeysOpen(true) },
   ];
   const winWarn = (p: PositionInput) => { const w = r.warnings.find((x) => x.positionId === p.id && x.code === "no_size"); return w ? t("estimates.ui.wNoSize") : null; };
